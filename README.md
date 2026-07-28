@@ -6,9 +6,9 @@ The product follows a deliberately simple account model: one account belongs to 
 
 ## Development status
 
-The repository is currently at **v0.0.1 — Planning and Architecture**. This milestone establishes the documentation needed to guide future implementation and handover.
+The repository has completed **v0.1.0 — Repository and Project Foundation**. The Flutter application foundation now exists under `apps/mobile`, with Android, iOS, and development-preview Web support.
 
-**Production coding has not started.** No Flutter application, backend application, admin dashboard, database schema, or production infrastructure is implemented in this milestone.
+Product features have not started. Authentication, profiles, catalogue functionality, video playback, the backend application, database implementation, admin dashboard, and production infrastructure remain future work.
 
 ## System overview
 
@@ -39,7 +39,7 @@ Version 1 will use a modular-monolith backend architecture. See [ARCHITECTURE.md
 
 ## Setup
 
-Setup instructions will be added during **v0.1.0 — Repository and Project Foundation**, after the project structure and development tooling have been approved. There is currently no application to install or run.
+Flutter setup, validation, Android launch, and Chrome development-preview instructions are available in [`apps/mobile/README.md`](apps/mobile/README.md). Setup guidance for the postponed backend, database, media pipeline, and admin dashboard will be added during their approved milestones.
 
 ## Content policy
 

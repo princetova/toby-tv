@@ -4,9 +4,27 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
+No changes have been recorded since v0.1.0.
+
+## [0.1.0] — Project Foundation — 2026-07-28
+
 ### Added
 
-- Placeholder for changes made after the v0.0.1 planning milestone.
+- Flutter application foundation under `apps/mobile` for Android, iOS, and
+  development-preview Web.
+- Initial Riverpod application scope, GoRouter navigation, Material
+  theming, centralized design tokens, development foundation screen, and
+  smoke test.
+- Mobile setup, validation, platform limitation, and Chrome preview
+  documentation.
+
+### Validated
+
+- Dependency resolution with `flutter pub get`.
+- Static analysis with `flutter analyze`.
+- Automated tests with `flutter test`.
+- Successful Chrome development launch.
+- Repository whitespace validation with `git diff --check`.
 
 ## [0.0.1] — Planning and Architecture — 2026-07-28
 
