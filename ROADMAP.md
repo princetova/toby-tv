@@ -1,0 +1,51 @@
+# TOBY TV Roadmap
+
+This roadmap describes the intended sequence to TOBY TV Version 1. Milestone contents may be refined through reviewed documentation and Architecture Decision Records. A milestone is not complete until its acceptance criteria, tests, and documentation are satisfied.
+
+## v0.0.1 — Planning and architecture
+
+**Status:** Current documentation milestone.
+
+Establish the product rules, five-system architecture, modular-monolith decision, contribution and security policies, documentation structure, roadmap, and handover baseline. No production application code is included.
+
+## v0.1.0 — Repository and project foundation
+
+**Status:** Planned; not started.
+
+Establish the approved repository layout, development tooling, environment configuration approach, automated quality checks, and initial project scaffolds. Record setup and validation instructions without adding product features prematurely.
+
+## v0.2.0 — Flutter design system and onboarding
+
+Create the approved Flutter design tokens, reusable components, responsive foundations, accessibility baseline, and onboarding experience based on reviewed product designs.
+
+## v0.3.0 — Registration, verification and login
+
+Implement secure account registration, user verification, login, session handling, error behavior, and the supporting API contracts and tests.
+
+## v0.4.0 — Account and single profile
+
+Implement account management and the single viewing profile. Enforce that one account belongs to one user and has no more than one profile.
+
+## v0.5.0 — Catalogue, movies, series and episodes
+
+Implement the authorized catalogue model and viewer experiences for movies, series, seasons, episodes, metadata, availability, and publication state.
+
+## v0.6.0 — Home, search, My List and Continue Watching
+
+Implement discovery, search, saved titles, viewing progress, Continue Watching, pagination, and the relevant privacy and retention behavior.
+
+## v0.7.0 — HLS processing and video player
+
+Implement the approved ingest and HLS-processing workflow, object-storage and CDN integration, signed playback authorization, player experience, progress reporting, monitoring, and failure recovery.
+
+## v0.8.0 — Admin dashboard and legal content pipeline
+
+Implement protected administrative workflows for metadata, rights evidence, media processing, review, publication, unpublication, audit events, and operational support.
+
+## v0.9.0 — Testing and release candidate
+
+Complete end-to-end, security, accessibility, performance, resilience, backup and recovery, observability, and release-readiness validation. Resolve release-blocking defects and finalize operational documentation.
+
+## v1.0.0 — TOBY TV Version 1 production release
+
+Release the approved Version 1 product after legal, security, operational, quality, and product acceptance criteria have been met.
