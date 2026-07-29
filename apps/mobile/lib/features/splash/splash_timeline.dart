@@ -17,48 +17,6 @@ class SplashStageConfiguration {
   final double tileRotationTurns;
 }
 
-enum SplashTransitionPhase {
-  inactive,
-  brushExpansion,
-  diagonalFlood,
-  largeTileReform,
-  tileContraction,
-  complete,
-}
-
-@immutable
-class SplashTransitionFrame {
-  const SplashTransitionFrame({
-    required this.phase,
-    required this.phaseProgress,
-    required this.brushOpacity,
-    required this.tileAlignment,
-    required this.tileScale,
-    required this.tileRotationTurns,
-    required this.tileOpacity,
-    required this.floodCoverage,
-    required this.floodOpacity,
-    required this.floodTravel,
-    required this.cornerProgress,
-    required this.orbSurfaceProgress,
-    required this.glowMultiplier,
-  });
-
-  final SplashTransitionPhase phase;
-  final double phaseProgress;
-  final double brushOpacity;
-  final Alignment tileAlignment;
-  final double tileScale;
-  final double tileRotationTurns;
-  final double tileOpacity;
-  final double floodCoverage;
-  final double floodOpacity;
-  final double floodTravel;
-  final double cornerProgress;
-  final double orbSurfaceProgress;
-  final double glowMultiplier;
-}
-
 abstract final class SplashTimeline {
   static const barRevealMilliseconds = 180;
   static const brushStart = 650;
@@ -256,7 +214,7 @@ abstract final class SplashTimeline {
       if (milliseconds < brushEnd) {
         return 1;
       }
-      return transitionFrameAt(timelineValue).brushOpacity;
+      return brushSixTransitionOpacityAt(timelineValue);
     }
     if (milliseconds >= fadeOutEnd) {
       return 0;
@@ -273,156 +231,20 @@ abstract final class SplashTimeline {
     return 1;
   }
 
-  static SplashTransitionFrame transitionFrameAt(double timelineValue) {
-    const expansionAlignment = Alignment(0.18, -0.12);
-    const reformedAlignment = Alignment(0, -0.12);
-    const orbAlignment = Alignment(-0.28, 0);
-    const expandedScale = 4.6;
-    const reformedScale = 3.15;
-    const orbScale = 0.21;
-    final lastStage = stageConfigurations.last;
+  static double brushSixTransitionOpacityAt(double timelineValue) {
     final milliseconds = millisecondsAt(timelineValue);
 
     if (milliseconds < brushEnd) {
-      return SplashTransitionFrame(
-        phase: SplashTransitionPhase.inactive,
-        phaseProgress: 0,
-        brushOpacity: 1,
-        tileAlignment: lastStage.tileAlignment,
-        tileScale: lastStage.tileScale,
-        tileRotationTurns: lastStage.tileRotationTurns,
-        tileOpacity: 1,
-        floodCoverage: 0,
-        floodOpacity: 0,
-        floodTravel: 0,
-        cornerProgress: 0,
-        orbSurfaceProgress: 0,
-        glowMultiplier: 1,
-      );
+      return 1;
+    }
+    if (milliseconds >= brushExpansionEnd) {
+      return 0;
     }
 
-    if (milliseconds < brushExpansionEnd) {
-      final progress = brushExpansion.transform(timelineValue);
-      final brushOpacity = progress <= 0.5
-          ? _lerp(1, 0.72, progress / 0.5)
-          : _lerp(0.72, 0, (progress - 0.5) / 0.5);
-      final floodEntry = Curves.easeOutCubic.transform(
-        ((progress - 0.72) / 0.28).clamp(0.0, 1.0),
-      );
-
-      return SplashTransitionFrame(
-        phase: SplashTransitionPhase.brushExpansion,
-        phaseProgress: progress,
-        brushOpacity: brushOpacity,
-        tileAlignment: Alignment.lerp(
-          lastStage.tileAlignment,
-          expansionAlignment,
-          progress,
-        )!,
-        tileScale: _lerp(lastStage.tileScale, expandedScale, progress),
-        tileRotationTurns: _lerp(lastStage.tileRotationTurns, 0.17, progress),
-        tileOpacity: 1,
-        floodCoverage: 0.58 * floodEntry,
-        floodOpacity: 0.35 * floodEntry,
-        floodTravel: 0,
-        cornerProgress: 0,
-        orbSurfaceProgress: 0,
-        glowMultiplier: _lerp(1, 1.10, progress),
-      );
-    }
-
-    if (milliseconds < diagonalFloodEnd) {
-      final progress = diagonalFlood.transform(timelineValue);
-      final surfaceExit = Curves.easeOutCubic.transform(
-        (progress / 0.22).clamp(0.0, 1.0),
-      );
-      final floodEntry = Curves.easeOutCubic.transform(
-        (progress / 0.18).clamp(0.0, 1.0),
-      );
-      final coverageEntry = Curves.easeOutCubic.transform(
-        (progress / 0.42).clamp(0.0, 1.0),
-      );
-
-      return SplashTransitionFrame(
-        phase: SplashTransitionPhase.diagonalFlood,
-        phaseProgress: progress,
-        brushOpacity: 0,
-        tileAlignment: expansionAlignment,
-        tileScale: expandedScale,
-        tileRotationTurns: _lerp(0.17, 0.20, progress),
-        tileOpacity: 1 - surfaceExit,
-        floodCoverage: _lerp(0.58, 1, coverageEntry),
-        floodOpacity: _lerp(0.35, 1, floodEntry),
-        floodTravel: progress,
-        cornerProgress: 0,
-        orbSurfaceProgress: 0,
-        glowMultiplier: _lerp(1.10, 1.13, floodEntry),
-      );
-    }
-
-    if (milliseconds < largeTileReformEnd) {
-      final progress = largeTileReform.transform(timelineValue);
-
-      return SplashTransitionFrame(
-        phase: SplashTransitionPhase.largeTileReform,
-        phaseProgress: progress,
-        brushOpacity: 0,
-        tileAlignment: Alignment.lerp(
-          expansionAlignment,
-          reformedAlignment,
-          progress,
-        )!,
-        tileScale: _lerp(expandedScale, reformedScale, progress),
-        tileRotationTurns: _lerp(0.20, 0.13, progress),
-        tileOpacity: progress,
-        floodCoverage: _lerp(1, 0.58, progress),
-        floodOpacity: 1 - progress,
-        floodTravel: 1,
-        cornerProgress: 0,
-        orbSurfaceProgress: 0,
-        glowMultiplier: _lerp(1.13, 1.06, progress),
-      );
-    }
-
-    if (milliseconds < tileToOrbEnd) {
-      final progress = tileContraction.transform(timelineValue);
-
-      return SplashTransitionFrame(
-        phase: SplashTransitionPhase.tileContraction,
-        phaseProgress: progress,
-        brushOpacity: 0,
-        tileAlignment: Alignment.lerp(
-          reformedAlignment,
-          orbAlignment,
-          progress,
-        )!,
-        tileScale: _lerp(reformedScale, orbScale, progress),
-        tileRotationTurns: _lerp(0.13, 0, progress),
-        tileOpacity: 1,
-        floodCoverage: 0,
-        floodOpacity: 0,
-        floodTravel: 1,
-        cornerProgress: progress,
-        orbSurfaceProgress: progress,
-        glowMultiplier: _lerp(1.06, 1, progress),
-      );
-    }
-
-    return const SplashTransitionFrame(
-      phase: SplashTransitionPhase.complete,
-      phaseProgress: 1,
-      brushOpacity: 0,
-      tileAlignment: orbAlignment,
-      tileScale: orbScale,
-      tileRotationTurns: 0,
-      tileOpacity: 1,
-      floodCoverage: 0,
-      floodOpacity: 0,
-      floodTravel: 1,
-      cornerProgress: 1,
-      orbSurfaceProgress: 1,
-      glowMultiplier: 1,
-    );
+    final progress = brushExpansion.transform(timelineValue);
+    return progress <= 0.5
+        ? _lerp(1, 0.72, progress / 0.5)
+        : _lerp(0.72, 0, (progress - 0.5) / 0.5);
   }
 
   static double brushScaleAt(double timelineValue, int index) {

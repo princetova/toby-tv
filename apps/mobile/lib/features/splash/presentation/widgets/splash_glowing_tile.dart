@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../splash_timeline.dart';
+import '../../splash_transition_frame.dart';
 import 'splash_luminous_shape.dart';
 
 class SplashGlowingTile extends StatelessWidget {
@@ -145,7 +146,7 @@ class SplashGlowingTile extends StatelessWidget {
     required double squareSize,
     required double orbSize,
   }) {
-    final frame = SplashTimeline.transitionFrameAt(timelineValue);
+    final frame = SplashTransitionFrames.at(timelineValue);
     final diagonal = math.sqrt(
       (viewport.width * viewport.width) + (viewport.height * viewport.height),
     );
