@@ -4,7 +4,35 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
-No changes have been recorded since v0.1.0.
+### Added
+
+- v0.2.0A cinematic splash animation using one coordinated Flutter
+  timeline and the seven approved TOBY TV image assets.
+- Responsive blue-and-black tile, brush sequence, gradient sweep,
+  orb-and-wordmark phase, and final diamond reveal.
+- Reduced-motion splash behaviour and focused splash tests.
+- Initial TOBY TV design-system documentation for brand colour, splash
+  background, approved asset usage, glow, and brand independence.
+
+### Changed
+
+- Application navigation now begins at `/splash` and transitions once to
+  the existing `/foundation` development destination.
+- Splash motion now uses an 11.75-second timeline, a 4.02-second
+  overlapping brush sequence, stage-specific brush and tile positions,
+  and a right-origin diamond cover.
+- The post-brush transition now preserves brush-six overlap while the
+  luminous tile expands, floods the viewport diagonally, reforms as one
+  large tilted tile, and contracts continuously into the wordmark orb.
+- Splash assets are prepared before the coordinated timeline begins so
+  all six brush stages render reliably in order on the Web preview.
+- The larger wordmark now extends from behind the fixed orb through an
+  800-millisecond clipped horizontal reveal, holds for 1.05 seconds,
+  and retracts through a 750-millisecond reverse clip instead of fading
+  away.
+- Splash bar, tile, orb, and diamond rendering now shares dark-core
+  surfaces, directional brand-blue illumination, layered near and
+  atmospheric glow, and subtle timeline-driven light variation.
 
 ## [0.1.0] — Project Foundation — 2026-07-28
 
