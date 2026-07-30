@@ -13,11 +13,17 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 - Reduced-motion splash behaviour and focused splash tests.
 - Initial TOBY TV design-system documentation for brand colour, splash
   background, approved asset usage, glow, and brand independence.
+- Responsive Onboarding Screen 1 with the approved poster collage,
+  corrected free-streaming copy, two-page flow indicator, and accessible
+  Sign In and Get Started actions.
+- Reusable TOBY TV wordmark, primary button, onboarding typography, and
+  responsive hero-card components.
 
 ### Changed
 
 - Application navigation now begins at `/splash` and transitions once to
-  the existing `/foundation` development destination.
+  `/onboarding`; Onboarding Screen 1 actions temporarily continue to the
+  existing `/foundation` development destination.
 - Splash motion now uses an 11.75-second timeline, a 4.02-second
   overlapping brush sequence, stage-specific brush and tile positions,
   and a right-origin diamond cover.
@@ -33,6 +39,9 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 - Splash bar, tile, orb, and diamond rendering now shares dark-core
   surfaces, directional brand-blue illumination, layered near and
   atmospheric glow, and subtle timeline-driven light variation.
+- Onboarding copy now describes movies and shows without “Games” or
+  pricing language, removes the unexplained three-dot menu, and uses a
+  normal forward arrow instead of external-link iconography.
 
 ## [0.1.0] — Project Foundation — 2026-07-28
 

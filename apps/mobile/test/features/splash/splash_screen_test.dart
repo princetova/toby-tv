@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/app.dart';
-import 'package:toby_tv/features/foundation/presentation/foundation_screen.dart';
+import 'package:toby_tv/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:toby_tv/features/splash/presentation/splash_screen.dart';
 import 'package:toby_tv/features/splash/splash_timeline.dart';
 
 import 'splash_test_harness.dart';
 
 void main() {
-  testWidgets('splash navigates to foundation after completion', (
+  testWidgets('splash navigates to onboarding after completion', (
     tester,
   ) async {
     await precacheSplashAssetsForTest(tester);
@@ -20,7 +20,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(FoundationScreen), findsOneWidget);
+    expect(find.byType(OnboardingScreen), findsOneWidget);
     expect(find.byType(SplashScreen), findsNothing);
   });
 

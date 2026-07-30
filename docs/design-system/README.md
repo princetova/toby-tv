@@ -71,6 +71,56 @@ deep-navy illumination toward the upper region, a moving diagonal edge,
 and layered glow. It must not read as a narrow strip, a separate small
 tile, or a flat full-screen blue fade.
 
+## Onboarding Screen 1
+
+Onboarding Screen 1 uses a centred, mobile-width composition on a pure
+black background with controlled brand-blue ambience near the bottom.
+The content column uses a 20 logical-pixel phone gutter and is capped at
+460 logical pixels on wide Chrome previews.
+
+Approved copy:
+
+```text
+Movies and shows,
+ready in just a few
+taps
+
+Stream for free. No subscription required.
+
+New to TOBY TV?
+
+Get Started
+```
+
+The screen does not use “Games”, pricing language, an unexplained
+three-dot menu, or external-link iconography. Get Started uses a normal
+forward arrow.
+
+Reusable foundations introduced for this screen:
+
+- `TobyWordmark` renders the supplied TOBY TV wordmark asset with
+  accessible semantics.
+- `TobyPrimaryButton` centralises primary styling, full-width layout,
+  loading, disabled, focus, pressed, and minimum-touch-target states.
+- `OnboardingPageIndicator` accepts a page count and current index and
+  announces the current page.
+- The hero card uses a width-driven `0.66` aspect ratio, combines the
+  collage artwork with a shallow responsive lower curve, and keeps the
+  approved three-line headline in the lower area.
+- The hero clip and border share one path. Its one-pixel border is
+  brightest across the top and fades into the dark-blue background by
+  the lower curve.
+- Header positioning adds feature-local breathing room after the real
+  safe-area inset and reserves a blank top canvas inset for web
+  previews without drawing fake system interface.
+- The screen-level navy and brand-blue glow begins subtly around the
+  hero's lower region and strengthens toward the actions without a
+  flat colour boundary.
+
+The supplied poster collage is approved only as a development design
+asset. Production artwork must be owned, licensed, authorised, or
+otherwise approved for TOBY TV before release.
+
 ## Brand independence
 
 TOBY TV must not copy Netflix branding. Do not use Netflix red, Netflix typography, copied motion signatures, or visual treatments intended to imply that TOBY TV is a Netflix product.
