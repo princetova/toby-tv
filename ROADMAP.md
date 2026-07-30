@@ -4,21 +4,25 @@ This roadmap describes the intended sequence to TOBY TV Version 1. Milestone con
 
 ## v0.0.1 — Planning and architecture
 
-**Status:** Current documentation milestone.
+**Status:** Completed.
 
 Establish the product rules, five-system architecture, modular-monolith decision, contribution and security policies, documentation structure, roadmap, and handover baseline. No production application code is included.
 
 ## v0.1.0 — Repository and project foundation
 
-**Status:** Planned; not started.
+**Status:** Completed.
 
 Establish the approved repository layout, development tooling, environment configuration approach, automated quality checks, and initial project scaffolds. Record setup and validation instructions without adding product features prematurely.
 
 ## v0.2.0 — Flutter design system and onboarding
 
+**Status:** Completed.
+
 Create the approved Flutter design tokens, reusable components, responsive foundations, accessibility baseline, and onboarding experience based on reviewed product designs.
 
 ## v0.3.0 — Registration, verification and login
+
+**Status:** Next milestone.
 
 Implement secure account registration, user verification, login, session handling, error behavior, and the supporting API contracts and tests.
 

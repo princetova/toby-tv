@@ -4,7 +4,73 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
-No changes have been recorded since v0.1.0.
+No changes have been recorded yet.
+
+## [0.2.0] — Design System and Onboarding — 2026-07-30
+
+### Added
+
+- A cinematic splash animation using one coordinated Flutter
+  timeline and the seven approved TOBY TV image assets.
+- Responsive blue-and-black tile, brush sequence, gradient sweep,
+  orb-and-wordmark phase, and final diamond reveal.
+- Reduced-motion splash behaviour and focused splash tests.
+- Initial TOBY TV design-system documentation for brand colour, splash
+  background, approved asset usage, glow, and brand independence.
+- Responsive Onboarding Screen 1 with the approved poster collage,
+  corrected free-streaming copy, two-page flow indicator, and accessible
+  Sign In and Get Started actions.
+- Reusable TOBY TV wordmark, primary button, onboarding typography, and
+  responsive hero-card components.
+- Onboarding Screen 2 as a bounded carousel card using the development
+  collage, subscription-safe benefits, a semantic heading, and
+  accessible benefit rows.
+- A two-card horizontal `PageView` with local controller state, swipe
+  navigation, and one shared animated page index.
+
+### Changed
+
+- Application navigation now begins at `/splash` and transitions once to
+  `/onboarding`; Sign In and Get Started on both onboarding screens
+  temporarily continue to the existing `/foundation` development
+  destination.
+- Splash motion now uses an 11.75-second timeline, a 4.02-second
+  overlapping brush sequence, stage-specific brush and tile positions,
+  and a right-origin diamond cover.
+- The post-brush transition now preserves brush-six overlap while the
+  luminous tile expands, floods the viewport diagonally, reforms as one
+  large tilted tile, and contracts continuously into the wordmark orb.
+- Splash assets are prepared before the coordinated timeline begins so
+  all six brush stages render reliably in order on the Web preview.
+- The larger wordmark now extends from behind the fixed orb through an
+  800-millisecond clipped horizontal reveal, holds for 1.05 seconds,
+  and retracts through a 750-millisecond reverse clip instead of fading
+  away.
+- Splash bar, tile, orb, and diamond rendering now shares dark-core
+  surfaces, directional brand-blue illumination, layered near and
+  atmospheric glow, and subtle timeline-driven light variation.
+- Onboarding copy now describes movies and shows without “Games” or
+  pricing language, removes the unexplained three-dot menu, and uses a
+  normal forward arrow instead of external-link iconography.
+- Screen 2 uses “No subscription required” instead of “Cancel anytime”
+  and “Fresh titles added regularly” instead of an unconfirmed weekly
+  release promise.
+- The onboarding shell now keeps its header, background, indicator,
+  account prompt, and actions stationary while only the bounded card
+  viewport slides horizontally.
+- The shared indicator announces and displays the active card, while
+  Sign In and Get Started retain the temporary `/foundation`
+  destination.
+
+### Validated
+
+- Source formatting with `dart format lib test`.
+- Dependency resolution with `flutter pub get`.
+- Static analysis with `flutter analyze`.
+- The complete 50-test Flutter suite with `flutter test`.
+- Web compilation with `flutter build web`.
+- Android debug compilation with `flutter build apk --debug`.
+- Repository whitespace and conflict-marker checks.
 
 ## [0.1.0] — Project Foundation — 2026-07-28
 
