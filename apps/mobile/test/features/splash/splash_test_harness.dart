@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/features/splash/presentation/splash_screen.dart';
 import 'package:toby_tv/features/splash/presentation/widgets/splash_brush_sequence.dart';
+import 'package:toby_tv/features/splash/presentation/widgets/splash_diamond_reveal.dart';
 import 'package:toby_tv/features/splash/presentation/widgets/splash_glowing_tile.dart';
 import 'package:toby_tv/features/splash/presentation/widgets/splash_wordmark.dart';
 import 'package:toby_tv/features/splash/splash_assets.dart';
@@ -71,6 +72,29 @@ Widget wordmarkHarness(double timelineValue) {
             fit: StackFit.expand,
             children: [
               SplashWordmark(timelineValue: timelineValue, viewport: viewport),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
+Widget diamondHarness(double timelineValue) {
+  return MaterialApp(
+    home: Scaffold(
+      backgroundColor: Colors.black,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final viewport = Size(constraints.maxWidth, constraints.maxHeight);
+          return Stack(
+            fit: StackFit.expand,
+            clipBehavior: Clip.none,
+            children: [
+              SplashDiamondReveal(
+                timelineValue: timelineValue,
+                viewport: viewport,
+              ),
             ],
           );
         },

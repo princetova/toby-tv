@@ -4,9 +4,13 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
+No changes have been recorded yet.
+
+## [0.2.0] — Design System and Onboarding — 2026-07-30
+
 ### Added
 
-- v0.2.0A cinematic splash animation using one coordinated Flutter
+- A cinematic splash animation using one coordinated Flutter
   timeline and the seven approved TOBY TV image assets.
 - Responsive blue-and-black tile, brush sequence, gradient sweep,
   orb-and-wordmark phase, and final diamond reveal.
@@ -57,6 +61,16 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 - The shared indicator announces and displays the active card, while
   Sign In and Get Started retain the temporary `/foundation`
   destination.
+
+### Validated
+
+- Source formatting with `dart format lib test`.
+- Dependency resolution with `flutter pub get`.
+- Static analysis with `flutter analyze`.
+- The complete 50-test Flutter suite with `flutter test`.
+- Web compilation with `flutter build web`.
+- Android debug compilation with `flutter build apk --debug`.
+- Repository whitespace and conflict-marker checks.
 
 ## [0.1.0] — Project Foundation — 2026-07-28
 

@@ -1,6 +1,6 @@
 # TOBY TV Mobile Application
 
-This directory contains the Flutter foundation for the TOBY TV mobile application. The current interface is a temporary development screen for validating project structure, startup, navigation, theming, and tests. It is not the final TOBY TV user interface.
+This directory contains the Flutter application foundation for TOBY TV. The approved v0.2.0 interface includes the cinematic splash, reusable design-system components, and the two-card onboarding experience. The `/foundation` screen remains a temporary destination until registration and login are implemented in v0.3.0.
 
 ## Requirements
 
@@ -69,8 +69,8 @@ flutter analyze
 
 ## Current limitations
 
-- The screen is a development foundation screen, not final product UI.
-- The full Figma design has not been recreated.
+- The implemented product UI is currently limited to the approved splash and onboarding milestone.
+- Sign In and Get Started temporarily route to the development foundation screen.
 - Authentication, accounts, and the single-profile experience are not implemented.
 - Movies, series, episodes, search, My List, and Continue Watching are not implemented.
 - Video processing, HLS playback, storage, and CDN delivery are not implemented.

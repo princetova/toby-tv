@@ -6,9 +6,9 @@ The product follows a deliberately simple account model: one account belongs to 
 
 ## Development status
 
-The repository has completed **v0.1.0 — Repository and Project Foundation**. The Flutter application foundation now exists under `apps/mobile`, with Android, iOS, and development-preview Web support.
+The repository has completed **v0.2.0 — Design System and Onboarding**. The Flutter application under `apps/mobile` now includes the approved cinematic splash, reusable design-system foundations, and the two-card onboarding experience, with Android, iOS, and development-preview Web support.
 
-Product features have not started. Authentication, profiles, catalogue functionality, video playback, the backend application, database implementation, admin dashboard, and production infrastructure remain future work.
+Authentication, profiles, catalogue functionality, video playback, the backend application, database implementation, admin dashboard, and production infrastructure have not started and remain future milestone work.
 
 ## System overview
 

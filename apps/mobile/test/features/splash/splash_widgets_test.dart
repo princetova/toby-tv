@@ -357,4 +357,62 @@ void main() {
       greaterThan(previousRenderedWordmarkWidth * 1.45),
     );
   });
+
+  testWidgets('final diamond starts on the right and fully covers the screen', (
+    tester,
+  ) async {
+    const viewport = Size(393, 852);
+    await setSurfaceSize(tester, viewport);
+
+    Rect paintedDiamondBounds() {
+      final diamond = tester.renderObject<RenderBox>(
+        find.byKey(const ValueKey('splash-diamond')),
+      );
+      return MatrixUtils.transformRect(
+        diamond.getTransformTo(null),
+        Offset.zero & diamond.size,
+      );
+    }
+
+    await tester.pumpWidget(
+      diamondHarness(
+        SplashTimeline.timelineValueAtMilliseconds(SplashTimeline.orbHoldEnd),
+      ),
+    );
+    final startBounds = paintedDiamondBounds();
+    final diamond = tester.widget<SplashLuminousShape>(
+      find.byKey(const ValueKey('splash-diamond')),
+    );
+
+    expect(diamond.surface, SplashLuminousSurface.diamond);
+    expect(startBounds.center.dx, greaterThan(viewport.width / 2));
+    expect(startBounds.center.dy, closeTo(viewport.height / 2, 0.5));
+
+    await tester.pumpWidget(
+      diamondHarness(
+        SplashTimeline.timelineValueAtMilliseconds(
+          SplashTimeline.orbHoldEnd +
+              (SplashTimeline.diamondRevealMilliseconds ~/ 2),
+        ),
+      ),
+    );
+    final midpointBounds = paintedDiamondBounds();
+
+    expect(midpointBounds.width, greaterThan(startBounds.width));
+    expect(midpointBounds.center.dx, lessThan(startBounds.center.dx));
+
+    await tester.pumpWidget(
+      diamondHarness(
+        SplashTimeline.timelineValueAtMilliseconds(
+          SplashTimeline.totalMilliseconds,
+        ),
+      ),
+    );
+    final finalBounds = paintedDiamondBounds();
+
+    expect(finalBounds.left, lessThanOrEqualTo(0));
+    expect(finalBounds.top, lessThanOrEqualTo(0));
+    expect(finalBounds.right, greaterThanOrEqualTo(viewport.width));
+    expect(finalBounds.bottom, greaterThanOrEqualTo(viewport.height));
+  });
 }
