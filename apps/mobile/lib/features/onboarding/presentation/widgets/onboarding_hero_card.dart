@@ -13,19 +13,16 @@ class OnboardingHeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final supportingText = page.supportingText;
+    assert(supportingText != null);
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
-        final accessibilityHeight = ((textScale - 1).clamp(0.0, 1.5)) * 560;
-        final baseHeight = width / OnboardingLayout.referenceHeroAspectRatio;
-        final height = baseHeight + accessibilityHeight;
         final headlineSize = (width * 0.09).clamp(30.0, 34.0);
 
-        return SizedBox(
+        return SizedBox.expand(
           key: const ValueKey('onboarding-hero-card'),
-          width: double.infinity,
-          height: height,
           child: OnboardingHeroShape(
             child: Stack(
               fit: StackFit.expand,
@@ -85,7 +82,7 @@ class OnboardingHeroCard extends StatelessWidget {
                           ),
                           const SizedBox(height: AppSpacing.medium),
                           Text(
-                            page.supportingText,
+                            supportingText ?? '',
                             key: const ValueKey('onboarding-supporting-text'),
                             textAlign: TextAlign.center,
                             style: AppTextStyles.onboardingBody,

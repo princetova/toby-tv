@@ -121,6 +121,56 @@ The supplied poster collage is approved only as a development design
 asset. Production artwork must be owned, licensed, authorised, or
 otherwise approved for TOBY TV before release.
 
+## Onboarding Screen 2 and flow
+
+The onboarding route uses one static responsive shell. The TOBY TV
+header, black-to-brand-blue background, page indicator, account prompt,
+and Get Started action are rendered once and remain stationary during
+horizontal card swipes.
+
+A local `PageController` and current-card index coordinate a bounded
+two-slide `PageView` in the hero slot. Only the Screen 1 intro card and
+Screen 2 benefits card are children of the `PageView`; no backend or
+product-state provider is used for this local interaction.
+
+Screen 2 approved copy:
+
+```text
+Ready for endless
+entertainment?
+
+Watch movies and shows offline
+Fresh titles added regularly
+No subscription required
+
+New to TOBY TV?
+
+Get Started
+Sign In
+```
+
+“Cancel anytime” is not used because TOBY TV is free, and “Fresh titles
+added regularly” avoids making an unapproved guaranteed-weekly release
+promise.
+
+Screen 2 reuses the development collage inside the same width-driven
+`0.66` carousel footprint as Screen 1. Rounded clipping contains the
+artwork and copy within the card. It does not use the Screen 1 white
+gradient border. Card-local top, middle-to-lower, and radial gradients
+preserve artwork and text contrast without creating a separate
+full-screen background.
+
+The Screen 2 heading has heading semantics. Each benefit is announced
+once in reading order, with a decorative built-in checkmark excluded
+from duplicate semantics. The complete static shell scrolls vertically
+when short screens or large text require it, while horizontal swiping is
+restricted to the carousel region. The indicator is a semantic live
+region and updates its selected dot without changing position.
+
+The same licensing restriction applies to both artwork treatments:
+production artwork must be owned, licensed, authorised, or otherwise
+approved by TOBY TV.
+
 ## Brand independence
 
 TOBY TV must not copy Netflix branding. Do not use Netflix red, Netflix typography, copied motion signatures, or visual treatments intended to imply that TOBY TV is a Netflix product.

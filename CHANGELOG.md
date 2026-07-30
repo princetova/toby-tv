@@ -18,12 +18,18 @@ All notable changes to TOBY TV will be documented in this file. The format follo
   Sign In and Get Started actions.
 - Reusable TOBY TV wordmark, primary button, onboarding typography, and
   responsive hero-card components.
+- Onboarding Screen 2 as a bounded carousel card using the development
+  collage, subscription-safe benefits, a semantic heading, and
+  accessible benefit rows.
+- A two-card horizontal `PageView` with local controller state, swipe
+  navigation, and one shared animated page index.
 
 ### Changed
 
 - Application navigation now begins at `/splash` and transitions once to
-  `/onboarding`; Onboarding Screen 1 actions temporarily continue to the
-  existing `/foundation` development destination.
+  `/onboarding`; Sign In and Get Started on both onboarding screens
+  temporarily continue to the existing `/foundation` development
+  destination.
 - Splash motion now uses an 11.75-second timeline, a 4.02-second
   overlapping brush sequence, stage-specific brush and tile positions,
   and a right-origin diamond cover.
@@ -42,6 +48,15 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 - Onboarding copy now describes movies and shows without “Games” or
   pricing language, removes the unexplained three-dot menu, and uses a
   normal forward arrow instead of external-link iconography.
+- Screen 2 uses “No subscription required” instead of “Cancel anytime”
+  and “Fresh titles added regularly” instead of an unconfirmed weekly
+  release promise.
+- The onboarding shell now keeps its header, background, indicator,
+  account prompt, and actions stationary while only the bounded card
+  viewport slides horizontally.
+- The shared indicator announces and displays the active card, while
+  Sign In and Get Started retain the temporary `/foundation`
+  destination.
 
 ## [0.1.0] — Project Foundation — 2026-07-28
 

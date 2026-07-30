@@ -23,6 +23,7 @@ class OnboardingPageIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       container: true,
+      liveRegion: true,
       label: semanticDescription,
       child: ExcludeSemantics(
         child: Row(

@@ -1,9 +1,10 @@
 class OnboardingPageData {
   const OnboardingPageData({
     required this.headline,
-    required this.supportingText,
     required this.collageAssetPath,
     required this.collageSemanticLabel,
+    this.supportingText,
+    this.benefits = const [],
   });
 
   static const pageOne = OnboardingPageData(
@@ -13,8 +14,20 @@ class OnboardingPageData {
     collageSemanticLabel: 'Collage of approved movie and television artwork',
   );
 
+  static const pageTwo = OnboardingPageData(
+    headline: 'Ready for endless\nentertainment?',
+    benefits: [
+      'Watch movies and shows offline',
+      'Fresh titles added regularly',
+      'No subscription required',
+    ],
+    collageAssetPath: 'assets/images/onboarding/onboarding_page_01_collage.png',
+    collageSemanticLabel: 'Collage of approved movie and television artwork',
+  );
+
   final String headline;
-  final String supportingText;
+  final String? supportingText;
+  final List<String> benefits;
   final String collageAssetPath;
   final String collageSemanticLabel;
 }

@@ -26,9 +26,21 @@ abstract final class OnboardingLayout {
 
   static const double actionPromptToButtonGap = 12;
 
+  static const double benefitsMaximumHeadlineWidth = 330;
+  static const double benefitsMaximumListWidth = 330;
+  static const double benefitsHeadlineToListGap = 24;
+  static const double benefitRowGap = 16;
   static double topContentPaddingFor(double safeTopInset) {
     final missingCanvasInset = minimumSystemCanvasTop - safeTopInset;
     return headerTopBreathingRoom +
         (missingCanvasInset > 0 ? missingCanvasInset : 0);
+  }
+
+  static double carouselHeightFor({
+    required double width,
+    required double textScale,
+  }) {
+    final accessibilityHeight = ((textScale - 1).clamp(0.0, 1.5)) * 720;
+    return (width / referenceHeroAspectRatio) + accessibilityHeight;
   }
 }
