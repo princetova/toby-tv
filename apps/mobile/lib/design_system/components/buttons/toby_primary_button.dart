@@ -5,6 +5,8 @@ import '../../tokens/app_radius.dart';
 import '../../tokens/app_spacing.dart';
 import '../../typography/app_text_styles.dart';
 
+enum TobyPrimaryButtonTreatment { elevated, flat }
+
 class TobyPrimaryButton extends StatelessWidget {
   const TobyPrimaryButton({
     required this.label,
@@ -13,6 +15,7 @@ class TobyPrimaryButton extends StatelessWidget {
     this.isLoading = false,
     this.isEnabled = true,
     this.fullWidth = false,
+    this.treatment = TobyPrimaryButtonTreatment.elevated,
     super.key,
   });
 
@@ -24,8 +27,10 @@ class TobyPrimaryButton extends StatelessWidget {
   final bool isLoading;
   final bool isEnabled;
   final bool fullWidth;
+  final TobyPrimaryButtonTreatment treatment;
 
   bool get _canPress => isEnabled && !isLoading && onPressed != null;
+  bool get _isFlat => treatment == TobyPrimaryButtonTreatment.flat;
 
   @override
   Widget build(BuildContext context) {
@@ -54,9 +59,17 @@ class TobyPrimaryButton extends StatelessWidget {
                   borderRadius: BorderRadius.circular(AppRadius.medium),
                 ),
               ),
-              elevation: WidgetStateProperty.resolveWith(
-                (states) => states.contains(WidgetState.pressed) ? 1 : 4,
-              ),
+              elevation: _isFlat
+                  ? const WidgetStatePropertyAll(0)
+                  : WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.pressed) ? 1 : 4,
+                    ),
+              shadowColor: _isFlat
+                  ? const WidgetStatePropertyAll(Colors.transparent)
+                  : null,
+              surfaceTintColor: _isFlat
+                  ? const WidgetStatePropertyAll(Colors.transparent)
+                  : null,
               backgroundColor: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.disabled)) {
                   return AppColors.brandBlue.withValues(alpha: 0.42);
@@ -76,14 +89,14 @@ class TobyPrimaryButton extends StatelessWidget {
                 }
                 return null;
               }),
-              side: WidgetStateProperty.resolveWith(
-                (states) => BorderSide(
-                  color: states.contains(WidgetState.focused)
-                      ? Colors.white
-                      : Colors.transparent,
-                  width: 1.5,
-                ),
-              ),
+              side: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.focused)) {
+                  return const BorderSide(color: Colors.white, width: 1.5);
+                }
+                return _isFlat
+                    ? BorderSide.none
+                    : const BorderSide(color: Colors.transparent, width: 1.5);
+              }),
             ),
             child: isLoading
                 ? const SizedBox.square(

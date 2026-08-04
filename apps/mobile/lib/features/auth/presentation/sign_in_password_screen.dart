@@ -1,0 +1,135 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../design_system/components/buttons/toby_primary_button.dart';
+import '../../../design_system/tokens/app_colors.dart';
+import '../../../design_system/tokens/app_spacing.dart';
+import '../application/auth_controller.dart';
+import 'widgets/auth_error_banner.dart';
+import 'widgets/auth_help_disclosure.dart';
+import 'widgets/auth_identity_row.dart';
+import 'widgets/auth_scaffold.dart';
+import 'widgets/auth_text_field.dart';
+
+class SignInPasswordScreen extends ConsumerStatefulWidget {
+  const SignInPasswordScreen({
+    required this.email,
+    required this.onSignedIn,
+    required this.onChangeEmail,
+    this.onForgotPassword,
+    super.key,
+  });
+
+  final String email;
+  final VoidCallback onSignedIn;
+  final VoidCallback onChangeEmail;
+  final VoidCallback? onForgotPassword;
+
+  @override
+  ConsumerState<SignInPasswordScreen> createState() =>
+      _SignInPasswordScreenState();
+}
+
+class _SignInPasswordScreenState extends ConsumerState<SignInPasswordScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _passwordController = TextEditingController();
+  var _hidePassword = true;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signIn() async {
+    FocusScope.of(context).unfocus();
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+    final success = await ref
+        .read(authControllerProvider.notifier)
+        .login(email: widget.email, password: _passwordController.text);
+    if (success && mounted) {
+      widget.onSignedIn();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = ref.watch(authControllerProvider);
+    return AuthScaffold(
+      title: 'Enter your password',
+      subtitle: '',
+      onBack: widget.onChangeEmail,
+      layout: AuthScaffoldLayout.plain,
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (auth.hasError) ...[
+              AuthErrorBanner(error: auth.error!),
+              const SizedBox(height: AppSpacing.medium),
+            ],
+            AuthIdentityRow(
+              email: widget.email,
+              onChange: widget.onChangeEmail,
+              enabled: !auth.isLoading,
+            ),
+            const SizedBox(height: AppSpacing.large),
+            AuthTextField(
+              key: const ValueKey('sign-in-password'),
+              controller: _passwordController,
+              label: 'Password',
+              obscureText: _hidePassword,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.password],
+              validator: (value) =>
+                  (value?.isEmpty ?? true) ? 'Enter your password.' : null,
+              onToggleObscure: () =>
+                  setState(() => _hidePassword = !_hidePassword),
+              onFieldSubmitted: (_) => _signIn(),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: const ValueKey('forgot-password'),
+                onPressed: auth.isLoading ? null : widget.onForgotPassword,
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                child: const Text(
+                  'Forgot password?',
+                  style: TextStyle(
+                    decoration: TextDecoration.underline,
+                    decorationColor: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.small),
+            TobyPrimaryButton(
+              label: 'Sign In',
+              fullWidth: true,
+              treatment: TobyPrimaryButtonTreatment.flat,
+              isLoading: auth.isLoading,
+              onPressed: _signIn,
+            ),
+            const SizedBox(height: 32),
+            const AuthHelpDisclosure(
+              message: 'Check your email and password, then try again.',
+            ),
+            const SizedBox(height: AppSpacing.large),
+            const Text(
+              'By signing in, you acknowledge the TOBY TV Terms of Use and '
+              'Privacy Policy.',
+              style: TextStyle(
+                color: AppColors.muted,
+                fontSize: 13,
+                height: 1.4,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

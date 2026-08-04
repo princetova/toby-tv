@@ -4,6 +4,7 @@ class TobyWordmark extends StatelessWidget {
   const TobyWordmark({
     this.width = 112,
     this.alignment = Alignment.centerLeft,
+    this.color,
     super.key,
   });
 
@@ -12,6 +13,7 @@ class TobyWordmark extends StatelessWidget {
 
   final double width;
   final Alignment alignment;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +32,8 @@ class TobyWordmark extends StatelessWidget {
               alignment: alignment,
               fit: BoxFit.contain,
               filterQuality: FilterQuality.high,
+              color: color,
+              colorBlendMode: color == null ? null : BlendMode.srcIn,
             ),
           ),
         ),

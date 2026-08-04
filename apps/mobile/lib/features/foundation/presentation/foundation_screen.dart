@@ -3,9 +3,17 @@ import 'package:flutter/material.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
+import '../../auth/domain/auth_models.dart';
 
 class FoundationScreen extends StatelessWidget {
-  const FoundationScreen({super.key});
+  const FoundationScreen({
+    required this.user,
+    required this.onSignOut,
+    super.key,
+  });
+
+  final AuthUser user;
+  final VoidCallback onSignOut;
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +39,7 @@ class FoundationScreen extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Development foundation screen',
+                      'Authenticated development destination',
                       style: textTheme.labelLarge?.copyWith(
                         color: AppColors.muted,
                       ),
@@ -56,19 +64,24 @@ class FoundationScreen extends StatelessWidget {
                         borderRadius: BorderRadius.circular(AppRadius.medium),
                       ),
                       child: Text(
-                        'Version 0.1.0 Foundation',
+                        'v0.3.0 Authentication',
                         style: textTheme.titleMedium,
                         textAlign: TextAlign.center,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.large),
                     Text(
-                      'The design system and real TOBY TV screens will be '
-                      'introduced in the next milestone.',
+                      'Signed in as ${user.displayName}\n${user.email}',
                       style: textTheme.bodyLarge?.copyWith(
                         color: AppColors.muted,
                       ),
                       textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: AppSpacing.large),
+                    OutlinedButton.icon(
+                      onPressed: onSignOut,
+                      icon: const Icon(Icons.logout_rounded),
+                      label: const Text('Sign Out'),
                     ),
                   ],
                 ),
