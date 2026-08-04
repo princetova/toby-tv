@@ -22,7 +22,7 @@ Create the approved Flutter design tokens, reusable components, responsive found
 
 ## v0.3.0 — Registration, verification and login
 
-**Status:** Next milestone.
+**Status:** In progress.
 
 Implement secure account registration, user verification, login, session handling, error behavior, and the supporting API contracts and tests.
 

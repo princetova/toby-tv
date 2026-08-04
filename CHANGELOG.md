@@ -4,7 +4,24 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
-No changes have been recorded yet.
+### Added
+
+- The approved NestJS, Prisma ORM, and PostgreSQL backend architecture for
+  v0.3.0 authentication.
+- Reviewed authentication API, database, session, and security contracts.
+- A PostgreSQL migration for users, email-verification challenges, and rotating
+  authentication sessions.
+- NestJS registration, resend, email verification, login, refresh, logout, and
+  current-user endpoints with validation and rate limiting.
+- Flutter Create Account, Verify Email, Sign In Email, and Sign In Password
+  screens using the TOBY TV authentication visual system.
+- Secure Flutter session persistence, startup refresh, protected navigation,
+  and sign out.
+
+### Changed
+
+- Onboarding Sign In and Get Started actions now open their real v0.3.0 flows
+  instead of the temporary foundation destination.
 
 ## [0.2.0] — Design System and Onboarding — 2026-07-30
 

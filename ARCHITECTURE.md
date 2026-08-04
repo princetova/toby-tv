@@ -22,7 +22,11 @@ Planned responsibilities and boundaries will be refined during the relevant road
 
 The backend will expose application APIs, authenticate users and administrators, enforce authorization, coordinate business workflows, and issue protected playback access when the user and content are eligible.
 
-The internal module map, runtime, framework, and deployment topology remain future decisions. Public and administrative surfaces must be separated by authorization policy even when they are deployed together.
+The Version 1 backend runtime is Node.js with TypeScript, NestJS, Prisma ORM,
+and PostgreSQL. The decision is recorded in
+[`ADR-002`](docs/adr/ADR-002-nestjs-prisma-postgresql.md). Public and
+administrative surfaces must be separated by authorization policy even when
+they are deployed together.
 
 ## 3. PostgreSQL content and metadata database
 

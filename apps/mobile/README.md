@@ -1,11 +1,14 @@
 # TOBY TV Mobile Application
 
-This directory contains the Flutter application foundation for TOBY TV. The approved v0.2.0 interface includes the cinematic splash, reusable design-system components, and the two-card onboarding experience. The `/foundation` screen remains a temporary destination until registration and login are implemented in v0.3.0.
+This directory contains the Flutter application for TOBY TV. In addition to the
+approved v0.2.0 splash and onboarding experience, the active v0.3.0 work adds
+account creation, email verification, password login, secure session
+restoration, protected navigation, and sign out.
 
 ## Requirements
 
-- Flutter 3.44.1 stable or a compatible approved version
-- Dart 3.12.1 or the version bundled with the approved Flutter SDK
+- Flutter 3.44.3 stable or a compatible approved 3.44 patch version
+- Dart 3.12.2 or the version bundled with the approved Flutter SDK
 - Android SDK and an Android device for Android development
 - Xcode and macOS for iOS builds and device testing
 - Google Chrome for the local Web development preview
@@ -39,7 +42,9 @@ Launch the development preview:
 flutter run -d chrome
 ```
 
-Web support is included only for local development and Chrome UI preview. Web is not an approved TOBY TV production platform.
+The development API defaults to `http://localhost:3000/api/v1` in Chrome. Web
+support is included only for local development and Chrome UI preview. Web is
+not an approved TOBY TV production platform.
 
 ## Run on Android
 
@@ -55,6 +60,16 @@ Run using the selected device identifier:
 flutter run -d <android-device-id>
 ```
 
+The Android emulator defaults to `http://10.0.2.2:3000/api/v1`. For a physical
+device or another environment, provide the API base URL explicitly:
+
+```text
+flutter run --dart-define=API_BASE_URL=http://<development-host>:3000/api/v1/
+```
+
+Only the debug Android manifest permits cleartext HTTP for local development.
+Production endpoints must use HTTPS.
+
 ## Run tests
 
 ```text
@@ -67,12 +82,26 @@ flutter test
 flutter analyze
 ```
 
+## Authentication development notes
+
+- Start PostgreSQL and the API using [`apps/api/README.md`](../api/README.md).
+- The development email adapter prints the six-digit verification code in the
+  API terminal.
+- Refresh and access tokens are stored with `flutter_secure_storage`; raw
+  passwords are never persisted by Flutter.
+- Android 23 is the minimum supported SDK for the secure-storage dependency.
+
 ## Current limitations
 
-- The implemented product UI is currently limited to the approved splash and onboarding milestone.
-- Sign In and Get Started temporarily route to the development foundation screen.
-- Authentication, accounts, and the single-profile experience are not implemented.
+- The implemented product UI currently covers splash, onboarding, account
+  creation, email verification, email/password sign-in, and the authenticated
+  foundation placeholder.
+- Password recovery and optional email-code sign-in remain later v0.3.0 slices.
+- Production email delivery and compromised-password screening are not yet
+  connected.
+- Account management and the single-profile experience begin in v0.4.0.
 - Movies, series, episodes, search, My List, and Continue Watching are not implemented.
 - Video processing, HLS playback, storage, and CDN delivery are not implemented.
-- Backend, database, and admin-dashboard applications do not exist yet.
+- The backend currently contains only the authentication and health modules.
+- The admin-dashboard application does not exist yet.
 - Production deployment, signing, monitoring, and release configuration are not included.
