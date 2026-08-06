@@ -9,6 +9,7 @@ export default defineConfig({
   },
   datasource: {
     url:
+      process.env.DIRECT_URL ??
       process.env.DATABASE_URL ??
       'postgresql://toby:toby_local_only@localhost:5432/toby_tv?schema=public',
   },

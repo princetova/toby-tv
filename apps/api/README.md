@@ -6,8 +6,9 @@ session restoration, logout, and the authenticated-user endpoint.
 
 ## Local setup
 
-1. Copy `.env.example` to `.env` and replace both authentication secrets with
-   independent random values of at least 32 bytes.
+1. Copy `.env.example` to `.env`, fill the database connection placeholders,
+   and replace both authentication secrets with independent random values of
+   at least 32 bytes.
 2. From the repository root, start PostgreSQL with `docker compose up -d
    postgres`.
 3. From this directory, run `npm install`.
@@ -17,6 +18,16 @@ session restoration, logout, and the authenticated-user endpoint.
 The API listens at `http://localhost:3000/api/v1` by default. In development,
 verification codes are written to the API console. That adapter cannot start
 when `APP_ENV=production`.
+
+## Database connection secrets
+
+- `DATABASE_URL` is the NestJS runtime connection for normal application
+  database traffic.
+- `DIRECT_URL` is the direct connection used by Prisma migration commands and
+  database administration. The running NestJS application does not use it.
+
+Both values are backend secrets. Keep them in the ignored API `.env` or the
+backend deployment environment; never put them in Flutter or commit them.
 
 ## Validation
 

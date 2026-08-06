@@ -36,6 +36,14 @@ revocation are checked by the server on every refresh.
 The committed Prisma migration is the reviewable source for exact PostgreSQL
 types, foreign keys, enum values, and indexes.
 
+## Database connections
+
+`DATABASE_URL` is reserved for normal NestJS runtime database traffic.
+`DIRECT_URL` is for Prisma migrations and database administration; Prisma
+migration commands prefer it and fall back to `DATABASE_URL`, then the local
+PostgreSQL development default. Both values are backend secrets and must never
+be placed in Flutter or committed.
+
 ## Destructive integration-test guard
 
 Repository integration-test cleanup is allowed only when the URL-decoded
