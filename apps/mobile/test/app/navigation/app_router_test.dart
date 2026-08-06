@@ -125,11 +125,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(VerifyEmailScreen), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const ValueKey('verification-code-input')),
-      '123456',
-    );
-    await tester.tap(find.text('Verify email'));
+    await tester.tap(find.text("I've verified my email"));
     await tester.pumpAndSettle();
 
     expect(find.byType(NotificationInvitationScreen), findsOneWidget);
@@ -332,19 +328,13 @@ class _RouterAuthController extends AuthController {
   }) async {
     registeredMarketingOptIn = marketingOptIn;
     state = AsyncData(
-      AuthState.awaitingVerification(
-        email: email.trim().toLowerCase(),
-        maskedDestination: email,
-      ),
+      AuthState.awaitingVerification(email: email.trim().toLowerCase()),
     );
     return true;
   }
 
   @override
-  Future<bool> verifyEmail({
-    required String email,
-    required String code,
-  }) async {
+  Future<bool> checkEmailVerification() async {
     state = const AsyncData(AuthState.authenticated(restoredUser));
     return true;
   }

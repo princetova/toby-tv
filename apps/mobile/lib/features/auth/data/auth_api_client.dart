@@ -27,14 +27,59 @@ class AuthApiClient {
   Future<Map<String, dynamic>> post(
     String path,
     Map<String, dynamic> body, {
+    required String bearerToken,
     Set<int> acceptedStatuses = const {200},
   }) async {
     try {
       final response = await client
           .post(
             _baseUri.resolve(path),
-            headers: const {'content-type': 'application/json'},
+            headers: {
+              'content-type': 'application/json',
+              'authorization': 'Bearer $bearerToken',
+            },
             body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 15));
+      final decoded = response.body.isEmpty
+          ? <String, dynamic>{}
+          : jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      if (!acceptedStatuses.contains(response.statusCode)) {
+        throw _toApiException(decoded, response.statusCode);
+      }
+      return decoded;
+    } on AuthApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const AuthApiException(
+        code: 'NETWORK_TIMEOUT',
+        message:
+            'The request took too long. Check your connection and try again.',
+      );
+    } on FormatException {
+      throw const AuthApiException(
+        code: 'INVALID_RESPONSE',
+        message: 'TOBY TV received an unexpected server response.',
+      );
+    } catch (_) {
+      throw const AuthApiException(
+        code: 'NETWORK_ERROR',
+        message:
+            'Unable to reach TOBY TV. Check your connection and try again.',
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> get(
+    String path, {
+    required String bearerToken,
+    Set<int> acceptedStatuses = const {200},
+  }) async {
+    try {
+      final response = await client
+          .get(
+            _baseUri.resolve(path),
+            headers: {'authorization': 'Bearer $bearerToken'},
           )
           .timeout(const Duration(seconds: 15));
       final decoded = response.body.isEmpty

@@ -17,11 +17,19 @@ All notable changes to TOBY TV will be documented in this file. The format follo
   screens using the TOBY TV authentication visual system.
 - Secure Flutter session persistence, startup refresh, protected navigation,
   and sign out.
+- Firebase Authentication for email/password registration, verification links,
+  reset links, persisted sessions, and sign-out.
+- Firebase Admin ID-token verification and authenticated PostgreSQL profile
+  synchronization through NestJS.
+- A non-destructive Prisma migration linking users to a unique Firebase uid
+  while retaining historical custom-auth tables.
 
 ### Changed
 
 - Onboarding Sign In and Get Started actions now open their real v0.3.0 flows
   instead of the temporary foundation destination.
+- The active authentication runtime no longer sends raw passwords to NestJS or
+  uses custom verification-code, password-hash, or refresh-session handling.
 
 ## [0.2.0] — Design System and Onboarding — 2026-07-30
 

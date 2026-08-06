@@ -1,9 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../data/auth_api_client.dart';
 import '../data/auth_repository.dart';
-import '../data/auth_session_store.dart';
+import '../data/firebase_auth_gateway.dart';
 import '../domain/auth_models.dart';
 
 final authApiClientProvider = Provider<AuthApiClient>((ref) {
@@ -16,37 +17,38 @@ final authRepositoryProvider = Provider<AuthRepository>(
   (ref) => AuthRepository(ref.watch(authApiClientProvider)),
 );
 
-final authSessionStoreProvider = Provider<AuthSessionStore>(
-  (ref) => SecureAuthSessionStore(),
+final firebaseAuthGatewayProvider = Provider<FirebaseAuthGateway>(
+  (ref) => DefaultFirebaseAuthGateway(FirebaseAuth.instance),
 );
 
 final authControllerProvider = AsyncNotifierProvider<AuthController, AuthState>(
   AuthController.new,
 );
 
+enum LoginOutcome { authenticated, verificationRequired, failed }
+
 class AuthController extends AsyncNotifier<AuthState> {
   late final AuthRepository _repository;
-  late final AuthSessionStore _sessionStore;
+  late final FirebaseAuthGateway _firebase;
 
   @override
   Future<AuthState> build() async {
     _repository = ref.read(authRepositoryProvider);
-    _sessionStore = ref.read(authSessionStoreProvider);
+    _firebase = ref.read(firebaseAuthGatewayProvider);
 
     try {
-      final refreshToken = await _sessionStore.readRefreshToken();
-      if (refreshToken == null) {
+      final identity = await _firebase.waitForInitialUser();
+      if (identity == null) {
         return const AuthState.unauthenticated();
       }
-      final session = await _repository.refresh(refreshToken);
-      await _sessionStore.save(session);
-      return AuthState.authenticated(session.user);
-    } catch (_) {
-      try {
-        await _sessionStore.clear();
-      } catch (_) {
-        // A platform storage failure must not block an unauthenticated launch.
+      if (!identity.emailVerified) {
+        return AuthState.awaitingVerification(email: identity.email);
       }
+      final token = await _firebase.getIdToken(forceRefresh: true);
+      final user = await _repository.getCurrentUser(token);
+      return AuthState.authenticated(user);
+    } catch (_) {
+      await _safeFirebaseSignOut();
       return const AuthState.unauthenticated();
     }
   }
@@ -59,18 +61,19 @@ class AuthController extends AsyncNotifier<AuthState> {
   }) async {
     state = const AsyncLoading();
     try {
-      final delivery = await _repository.register(
+      final identity = await _firebase.register(
         displayName: displayName,
         email: email,
         password: password,
+      );
+      final token = await _firebase.getIdToken(forceRefresh: true);
+      await _repository.syncProfile(
+        idToken: token,
+        displayName: displayName,
         marketingOptIn: marketingOptIn,
       );
-      state = AsyncData(
-        AuthState.awaitingVerification(
-          email: delivery.email,
-          maskedDestination: delivery.maskedDestination,
-        ),
-      );
+      await _firebase.resendVerificationEmail();
+      state = AsyncData(AuthState.awaitingVerification(email: identity.email));
       return true;
     } catch (error, stackTrace) {
       state = AsyncError(error, stackTrace);
@@ -78,15 +81,17 @@ class AuthController extends AsyncNotifier<AuthState> {
     }
   }
 
-  Future<bool> resendVerification(String email) async {
+  Future<bool> resendVerification() async {
+    final email = switch (state) {
+      AsyncData(:final value) => value.pendingEmail,
+      _ => null,
+    };
     state = const AsyncLoading();
     try {
-      final delivery = await _repository.resendVerification(email);
+      await _firebase.resendVerificationEmail();
+      final identity = await _firebase.reloadCurrentUser();
       state = AsyncData(
-        AuthState.awaitingVerification(
-          email: delivery.email,
-          maskedDestination: delivery.maskedDestination,
-        ),
+        AuthState.awaitingVerification(email: identity?.email ?? email ?? ''),
       );
       return true;
     } catch (error, stackTrace) {
@@ -95,28 +100,56 @@ class AuthController extends AsyncNotifier<AuthState> {
     }
   }
 
-  Future<bool> verifyEmail({
+  Future<bool> checkEmailVerification() async {
+    state = const AsyncLoading();
+    try {
+      final identity = await _firebase.reloadCurrentUser();
+      if (identity == null) {
+        state = const AsyncData(AuthState.unauthenticated());
+        return false;
+      }
+      if (!identity.emailVerified) {
+        state = AsyncData(
+          AuthState.awaitingVerification(email: identity.email),
+        );
+        return false;
+      }
+      final token = await _firebase.getIdToken(forceRefresh: true);
+      final user = await _repository.getCurrentUser(token);
+      state = AsyncData(AuthState.authenticated(user));
+      return true;
+    } catch (error, stackTrace) {
+      state = AsyncError(error, stackTrace);
+      return false;
+    }
+  }
+
+  Future<LoginOutcome> login({
     required String email,
-    required String code,
+    required String password,
   }) async {
     state = const AsyncLoading();
     try {
-      final session = await _repository.verifyEmail(email: email, code: code);
-      await _sessionStore.save(session);
-      state = AsyncData(AuthState.authenticated(session.user));
-      return true;
+      final identity = await _firebase.signIn(email: email, password: password);
+      if (!identity.emailVerified) {
+        state = AsyncData(
+          AuthState.awaitingVerification(email: identity.email),
+        );
+        return LoginOutcome.verificationRequired;
+      }
+      final token = await _firebase.getIdToken(forceRefresh: true);
+      final user = await _repository.getCurrentUser(token);
+      state = AsyncData(AuthState.authenticated(user));
+      return LoginOutcome.authenticated;
     } catch (error, stackTrace) {
       state = AsyncError(error, stackTrace);
-      return false;
+      return LoginOutcome.failed;
     }
   }
 
-  Future<bool> login({required String email, required String password}) async {
-    state = const AsyncLoading();
+  Future<bool> sendPasswordResetEmail(String email) async {
     try {
-      final session = await _repository.login(email: email, password: password);
-      await _sessionStore.save(session);
-      state = AsyncData(AuthState.authenticated(session.user));
+      await _firebase.sendPasswordResetEmail(email);
       return true;
     } catch (error, stackTrace) {
       state = AsyncError(error, stackTrace);
@@ -126,24 +159,15 @@ class AuthController extends AsyncNotifier<AuthState> {
 
   Future<void> signOut() async {
     state = const AsyncLoading();
-    String? refreshToken;
-    try {
-      refreshToken = await _sessionStore.readRefreshToken();
-    } catch (_) {
-      refreshToken = null;
-    }
-    if (refreshToken != null) {
-      try {
-        await _repository.logout(refreshToken);
-      } catch (_) {
-        // Local credentials are still cleared when the network is unavailable.
-      }
-    }
-    try {
-      await _sessionStore.clear();
-    } catch (_) {
-      // The in-memory state is still cleared when platform storage fails.
-    }
+    await _safeFirebaseSignOut();
     state = const AsyncData(AuthState.unauthenticated());
+  }
+
+  Future<void> _safeFirebaseSignOut() async {
+    try {
+      await _firebase.signOut();
+    } catch (_) {
+      // The local app still returns to an unauthenticated state.
+    }
   }
 }

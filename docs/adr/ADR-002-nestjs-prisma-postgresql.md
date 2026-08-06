@@ -30,9 +30,10 @@ The backend lives at `apps/api`. Business modules must expose application
 interfaces and must not share persistence details casually. Prisma remains an
 infrastructure adapter rather than the domain model.
 
-The authentication module uses Argon2id password hashes, short-lived signed
-access tokens, and rotating opaque refresh tokens. Refresh tokens and email
-verification codes are stored only as cryptographic hashes.
+Firebase Authentication owns credentials, verification links, reset links,
+and client sessions. NestJS verifies Firebase ID tokens and retains ownership
+of TOBY TV profile data in PostgreSQL through Prisma. Historical custom-auth
+tables remain intact but are retired from the active runtime.
 
 ## Consequences
 
@@ -41,14 +42,14 @@ verification codes are stored only as cryptographic hashes.
 - NestJS reinforces the modular-monolith boundaries already approved.
 - TypeScript is shared across the API contract and backend implementation.
 - Prisma provides explicit schema migrations and typed database queries.
-- PostgreSQL transactions protect verification and session-rotation workflows.
+- PostgreSQL transactions protect profile linking and synchronization.
 - The application remains one primary deployment for Version 1.
 
 ### Trade-offs and risks
 
 - Prisma-generated code is a build prerequisite.
-- Native Argon2 packages require supported build artifacts for each deployment
-  platform.
+- Firebase availability and Admin credential management become runtime
+  dependencies.
 - An in-memory development rate-limit store does not coordinate multiple API
   instances; production scale-out requires a shared store.
 - Framework and ORM upgrades require deliberate compatibility testing.
@@ -57,9 +58,8 @@ verification codes are stored only as cryptographic hashes.
 
 - **TypeORM:** integrates closely with NestJS, but its entity model would more
   easily leak persistence concerns into feature code for this project.
-- **A hosted authentication product:** reduces implementation work but creates
-  early vendor coupling and does not remove the need for TOBY TV account and
-  session policy.
+- **Custom credentials and sessions:** offer direct control but duplicate
+  security-sensitive verification, recovery, and session infrastructure.
 - **Microservices:** rejected by ADR-001 for Version 1.
 
 ## Review conditions

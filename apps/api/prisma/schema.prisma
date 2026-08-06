@@ -16,9 +16,10 @@ enum UserStatus {
 
 model User {
   id               String                  @id @default(uuid()) @db.Uuid
+  firebaseUid      String?                 @unique @map("firebase_uid") @db.VarChar(128)
   displayName      String                  @map("display_name") @db.VarChar(80)
   email            String                  @unique @db.VarChar(254)
-  passwordHash     String                  @map("password_hash") @db.Text
+  passwordHash     String?                 @map("password_hash") @db.Text
   status           UserStatus              @default(PENDING_VERIFICATION)
   emailVerifiedAt  DateTime?               @map("email_verified_at") @db.Timestamptz(3)
   termsVersion     String                  @map("terms_version") @db.VarChar(32)

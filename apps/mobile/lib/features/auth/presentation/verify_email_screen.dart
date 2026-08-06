@@ -5,12 +5,10 @@ import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../application/auth_controller.dart';
-import 'auth_validators.dart';
 import 'widgets/auth_error_banner.dart';
 import 'widgets/auth_help_disclosure.dart';
 import 'widgets/auth_identity_row.dart';
 import 'widgets/auth_scaffold.dart';
-import 'widgets/verification_code_field.dart';
 
 class VerifyEmailScreen extends ConsumerStatefulWidget {
   const VerifyEmailScreen({
@@ -29,156 +27,119 @@ class VerifyEmailScreen extends ConsumerStatefulWidget {
 }
 
 class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _codeController = TextEditingController();
-  var _isVerifying = false;
+  var _isChecking = false;
   var _isResending = false;
 
-  @override
-  void dispose() {
-    _codeController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _verify() async {
-    if (_isVerifying || _isResending) {
-      return;
-    }
-    FocusScope.of(context).unfocus();
-    if (!(_formKey.currentState?.validate() ?? false)) {
-      return;
-    }
-    setState(() => _isVerifying = true);
+  Future<void> _checkStatus() async {
+    if (_isChecking || _isResending) return;
+    setState(() => _isChecking = true);
     try {
-      final success = await ref
+      final verified = await ref
           .read(authControllerProvider.notifier)
-          .verifyEmail(email: widget.email, code: _codeController.text);
-      if (success && mounted) {
+          .checkEmailVerification();
+      if (verified && mounted) {
         widget.onVerified();
+      } else if (mounted && !ref.read(authControllerProvider).hasError) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Your email is not verified yet. Open the link and try again.',
+            ),
+          ),
+        );
       }
     } finally {
-      if (mounted) {
-        setState(() => _isVerifying = false);
-      }
+      if (mounted) setState(() => _isChecking = false);
     }
   }
 
   Future<void> _resend() async {
-    if (_isVerifying || _isResending) {
-      return;
-    }
+    if (_isChecking || _isResending) return;
     setState(() => _isResending = true);
     try {
-      final success = await ref
+      final sent = await ref
           .read(authControllerProvider.notifier)
-          .resendVerification(widget.email);
-      if (success && mounted) {
+          .resendVerification();
+      if (sent && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('A new verification code was sent.')),
+          const SnackBar(content: Text('A new verification email was sent.')),
         );
       }
     } finally {
-      if (mounted) {
-        setState(() => _isResending = false);
-      }
+      if (mounted) setState(() => _isResending = false);
     }
+  }
+
+  Future<void> _changeEmail() async {
+    if (_isChecking || _isResending) return;
+    await ref.read(authControllerProvider.notifier).signOut();
+    if (mounted) widget.onChangeEmail();
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
-    final isBusy = _isVerifying || _isResending;
+    final isBusy = _isChecking || _isResending;
     return AuthScaffold(
-      title: 'Enter the code we sent to your email',
+      title: 'Check your email',
       subtitle: '',
-      onBack: widget.onChangeEmail,
+      onBack: _changeEmail,
       layout: AuthScaffoldLayout.plain,
-      child: Form(
-        key: _formKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (auth.hasError) ...[
-              AuthErrorBanner(error: auth.error!),
-              const SizedBox(height: AppSpacing.medium),
-            ],
-            AuthIdentityRow(
-              email: widget.email,
-              onChange: widget.onChangeEmail,
-              enabled: !isBusy,
-            ),
-            const SizedBox(height: AppSpacing.large),
-            VerificationCodeField(
-              key: const ValueKey('verify-email-code'),
-              controller: _codeController,
-              validator: AuthValidators.verificationCode,
-              autofocus: true,
-              enabled: !isBusy,
-              onFieldSubmitted: (_) => _verify(),
-            ),
-            const SizedBox(height: AppSpacing.small),
-            const Text(
-              'This code will expire in 15 minutes.',
-              style: TextStyle(
-                color: AppColors.muted,
-                fontSize: 13,
-                height: 1.35,
-              ),
-            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (auth.hasError) ...[
+            AuthErrorBanner(error: auth.error!),
             const SizedBox(height: AppSpacing.medium),
-            TobyPrimaryButton(
-              label: 'Verify email',
-              fullWidth: true,
-              isLoading: _isVerifying,
-              isEnabled: !_isResending,
-              treatment: TobyPrimaryButtonTreatment.flat,
-              onPressed: _verify,
-            ),
-            const SizedBox(height: AppSpacing.small),
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const Text(
-                  'Didn’t get a code?',
-                  style: TextStyle(color: AppColors.muted, fontSize: 13),
-                ),
-                TextButton(
-                  onPressed: isBusy ? null : _resend,
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    disabledForegroundColor: AppColors.muted,
-                  ),
-                  child: _isResending
-                      ? const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            ),
-                            SizedBox(width: AppSpacing.small),
-                            Text('Resending…'),
-                          ],
-                        )
-                      : const Text(
-                          'Resend code',
-                          style: TextStyle(
-                            decoration: TextDecoration.underline,
-                            decorationColor: Colors.white,
-                          ),
-                        ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.medium),
-            const AuthHelpDisclosure(
-              message: 'Check your inbox and spam folder, or resend the code.',
-            ),
           ],
-        ),
+          AuthIdentityRow(
+            email: widget.email,
+            onChange: _changeEmail,
+            enabled: !isBusy,
+          ),
+          const SizedBox(height: AppSpacing.large),
+          const Icon(
+            Icons.mark_email_read_outlined,
+            color: AppColors.brandBlue,
+            size: 58,
+            semanticLabel: 'Verification email sent',
+          ),
+          const SizedBox(height: AppSpacing.medium),
+          const Text(
+            'We sent a verification link to your email. Open the link, then return to TOBY TV and check your status.',
+            style: TextStyle(color: Colors.white, fontSize: 16, height: 1.45),
+          ),
+          const SizedBox(height: AppSpacing.large),
+          TobyPrimaryButton(
+            label: "I've verified my email",
+            fullWidth: true,
+            isLoading: _isChecking,
+            isEnabled: !_isResending,
+            treatment: TobyPrimaryButtonTreatment.flat,
+            onPressed: _checkStatus,
+          ),
+          const SizedBox(height: AppSpacing.small),
+          TextButton(
+            onPressed: isBusy ? null : _resend,
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white,
+              disabledForegroundColor: AppColors.muted,
+            ),
+            child: _isResending
+                ? const Text('Sending...')
+                : const Text(
+                    'Resend verification email',
+                    style: TextStyle(
+                      decoration: TextDecoration.underline,
+                      decorationColor: Colors.white,
+                    ),
+                  ),
+          ),
+          const SizedBox(height: AppSpacing.medium),
+          const AuthHelpDisclosure(
+            message: 'Check your inbox and spam folder before resending.',
+          ),
+        ],
       ),
     );
   }

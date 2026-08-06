@@ -8,19 +8,11 @@ export interface AppConfig {
   readonly port: number;
   readonly corsOrigins: readonly string[];
   readonly databaseUrl: string;
-  readonly auth: {
-    readonly accessTokenSecret: string;
-    readonly accessTokenTtlSeconds: number;
-    readonly refreshTokenTtlDays: number;
-    readonly verificationCodeTtlMinutes: number;
-    readonly verificationCodePepper: string;
-    readonly issuer: string;
-    readonly audience: string;
-    readonly termsVersion: string;
+  readonly firebase: {
+    readonly projectId: string;
   };
-  readonly email: {
-    readonly provider: 'console';
-    readonly fromAddress: string;
+  readonly auth: {
+    readonly termsVersion: string;
   };
 }
 
@@ -50,28 +42,6 @@ export function createAppConfig(config: ConfigService): AppConfig {
     throw new Error('APP_ENV must be development, test, or production');
   }
 
-  const accessTokenSecret = required(config, 'AUTH_ACCESS_TOKEN_SECRET');
-  const verificationCodePepper = required(
-    config,
-    'AUTH_VERIFICATION_CODE_PEPPER',
-  );
-  if (Buffer.byteLength(accessTokenSecret) < 32) {
-    throw new Error('AUTH_ACCESS_TOKEN_SECRET must contain at least 32 bytes');
-  }
-  if (Buffer.byteLength(verificationCodePepper) < 32) {
-    throw new Error(
-      'AUTH_VERIFICATION_CODE_PEPPER must contain at least 32 bytes',
-    );
-  }
-
-  const emailProvider = config.get<string>('EMAIL_PROVIDER') ?? 'console';
-  if (emailProvider !== 'console') {
-    throw new Error('Only the development console email provider is available');
-  }
-  if (environment === 'production' && emailProvider === 'console') {
-    throw new Error('The console email provider cannot run in production');
-  }
-
   return {
     environment: environment as AppConfig['environment'],
     port: positiveInteger(config, 'PORT', 3000),
@@ -80,31 +50,11 @@ export function createAppConfig(config: ConfigService): AppConfig {
       .map((origin) => origin.trim())
       .filter(Boolean),
     databaseUrl: required(config, 'DATABASE_URL'),
-    auth: {
-      accessTokenSecret,
-      accessTokenTtlSeconds: positiveInteger(
-        config,
-        'AUTH_ACCESS_TOKEN_TTL_SECONDS',
-        900,
-      ),
-      refreshTokenTtlDays: positiveInteger(
-        config,
-        'AUTH_REFRESH_TOKEN_TTL_DAYS',
-        30,
-      ),
-      verificationCodeTtlMinutes: positiveInteger(
-        config,
-        'AUTH_VERIFICATION_CODE_TTL_MINUTES',
-        15,
-      ),
-      verificationCodePepper,
-      issuer: config.get<string>('AUTH_ISSUER') ?? 'toby-tv-api',
-      audience: config.get<string>('AUTH_AUDIENCE') ?? 'toby-tv-mobile',
-      termsVersion: required(config, 'AUTH_TERMS_VERSION'),
+    firebase: {
+      projectId: required(config, 'FIREBASE_PROJECT_ID'),
     },
-    email: {
-      provider: emailProvider,
-      fromAddress: required(config, 'EMAIL_FROM_ADDRESS'),
+    auth: {
+      termsVersion: required(config, 'AUTH_TERMS_VERSION'),
     },
   };
 }

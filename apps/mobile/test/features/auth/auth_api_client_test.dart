@@ -6,41 +6,39 @@ import 'package:toby_tv/features/auth/data/auth_repository.dart';
 import 'package:toby_tv/features/auth/domain/auth_models.dart';
 
 void main() {
-  test('registration maps the reviewed verification response', () async {
-    final client = MockClient((request) async {
-      expect(request.url.path, '/api/v1/auth/register');
-      return http.Response(
-        '{"status":"verification_required","email":"viewer@example.com",'
-        '"delivery":{"channel":"email","destination":"vi••••@example.com"},'
-        '"expiresInSeconds":900}',
-        202,
-        headers: {'content-type': 'application/json'},
+  test(
+    'profile synchronization uses a Firebase bearer token and no password',
+    () async {
+      final client = MockClient((request) async {
+        expect(request.url.path, '/api/v1/auth/profile');
+        expect(request.headers['authorization'], 'Bearer firebase-id-token');
+        expect(request.body, isNot(contains('password')));
+        return http.Response(
+          '{"id":"profile-1","displayName":"Viewer","email":"viewer@example.com"}',
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final repository = AuthRepository(
+        AuthApiClient(
+          client: client,
+          baseUri: Uri.parse('https://example.test/api/v1/'),
+        ),
       );
-    });
-    final repository = AuthRepository(
-      AuthApiClient(
-        client: client,
-        baseUri: Uri.parse('https://example.test/api/v1/'),
-      ),
-    );
 
-    final delivery = await repository.register(
-      displayName: 'Viewer',
-      email: 'viewer@example.com',
-      password: 'a long memorable passphrase',
-      marketingOptIn: false,
-    );
-
-    expect(delivery.email, 'viewer@example.com');
-    expect(delivery.maskedDestination, 'vi••••@example.com');
-    expect(delivery.expiresInSeconds, 900);
-  });
+      final user = await repository.syncProfile(
+        idToken: 'firebase-id-token',
+        displayName: 'Viewer',
+        marketingOptIn: true,
+      );
+      expect(user.id, 'profile-1');
+    },
+  );
 
   test('API errors preserve safe server code and message', () async {
     final client = MockClient(
       (_) async => http.Response(
-        '{"error":{"code":"INVALID_CREDENTIALS",'
-        '"message":"The email or password is incorrect.","details":[]}}',
+        '{"error":{"code":"UNAUTHORIZED","message":"Authentication is required.","details":[]}}',
         401,
         headers: {'content-type': 'application/json'},
       ),
@@ -53,15 +51,13 @@ void main() {
     );
 
     await expectLater(
-      repository.login(email: 'viewer@example.com', password: 'wrong'),
+      repository.getCurrentUser('invalid-token'),
       throwsA(
-        isA<AuthApiException>()
-            .having((error) => error.code, 'code', 'INVALID_CREDENTIALS')
-            .having(
-              (error) => error.message,
-              'message',
-              'The email or password is incorrect.',
-            ),
+        isA<AuthApiException>().having(
+          (error) => error.code,
+          'code',
+          'UNAUTHORIZED',
+        ),
       ),
     );
   });

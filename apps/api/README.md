@@ -1,23 +1,24 @@
 # TOBY TV API
 
-NestJS modular-monolith backend for TOBY TV. The current v0.3.0 slice provides
-registration, email verification, password login, refresh-token rotation,
-session restoration, logout, and the authenticated-user endpoint.
+NestJS modular-monolith backend for TOBY TV. Firebase Authentication owns
+registration, email verification, password sign-in, password reset, persisted
+sessions, and sign-out. NestJS verifies Firebase ID tokens and stores the TOBY
+TV profile and marketing preference in PostgreSQL.
 
 ## Local setup
 
 1. Copy `.env.example` to `.env`, fill the database connection placeholders,
-   and replace both authentication secrets with independent random values of
-   at least 32 bytes.
+   set the Firebase project ID, and point `GOOGLE_APPLICATION_CREDENTIALS` to a
+   private Firebase Admin service-account JSON outside this repository.
 2. From the repository root, start PostgreSQL with `docker compose up -d
    postgres`.
 3. From this directory, run `npm install`.
 4. Apply migrations with `npm run prisma:migrate`.
 5. Start the API with `npm run start:dev`.
 
-The API listens at `http://localhost:3000/api/v1` by default. In development,
-verification codes are written to the API console. That adapter cannot start
-when `APP_ENV=production`.
+The API listens at `http://localhost:3000/api/v1` by default. Flutter sends a
+Firebase ID token as a Bearer token. Raw passwords and Firebase refresh tokens
+must never be sent to this API or stored in PostgreSQL.
 
 ## Database connection secrets
 
@@ -37,7 +38,7 @@ npm test
 npm run build
 ```
 
-The refresh-rotation integration suite can reset data only when both safety
+The PostgreSQL repository integration suite can reset data only when both safety
 requirements are satisfied:
 
 - the URL-decoded database name in `TEST_DATABASE_URL` equals exactly
@@ -47,8 +48,8 @@ requirements are satisfied:
 Names that merely contain `test` are rejected, including `test`,
 `contest_production`, and `toby_tv_auth_test_backup`. The guard is evaluated
 before `PrismaService` is constructed and before any `deleteMany()` call. If
-`TEST_DATABASE_URL` is absent, the five PostgreSQL repository tests are
-reported as skipped. If it is present but either safety requirement fails,
+`TEST_DATABASE_URL` is absent, the PostgreSQL repository test is reported as
+skipped. If it is present but either safety requirement fails,
 the test run stops without connecting to or resetting the database.
 
 API behavior is documented in

@@ -8,14 +8,15 @@ import type { Request } from 'express';
 
 import { ApiHttpException } from '../../common/http/api-http.exception.js';
 import {
-  TOKEN_ISSUER,
-  type TokenIssuer,
+  FIREBASE_TOKEN_VERIFIER,
+  type FirebaseTokenVerifier,
 } from '../domain/auth.ports.js';
 
 @Injectable()
 export class AccessTokenGuard implements CanActivate {
   constructor(
-    @Inject(TOKEN_ISSUER) private readonly tokenIssuer: TokenIssuer,
+    @Inject(FIREBASE_TOKEN_VERIFIER)
+    private readonly tokenVerifier: FirebaseTokenVerifier,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -29,7 +30,15 @@ export class AccessTokenGuard implements CanActivate {
         401,
       );
     }
-    request.authenticatedUserId = await this.tokenIssuer.verifyAccessToken(token);
-    return true;
+    try {
+      request.firebaseIdentity = await this.tokenVerifier.verifyIdToken(token);
+      return true;
+    } catch {
+      throw new ApiHttpException(
+        'UNAUTHORIZED',
+        'Authentication is required.',
+        401,
+      );
+    }
   }
 }

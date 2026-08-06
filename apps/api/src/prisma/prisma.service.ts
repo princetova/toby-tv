@@ -9,6 +9,10 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
   constructor(@Inject(APP_CONFIG) config: AppConfig) {
     super({
       adapter: new PrismaPg({ connectionString: config.databaseUrl }),
+      transactionOptions: {
+        maxWait: 15_000,
+        timeout: 15_000,
+      },
     });
   }
 

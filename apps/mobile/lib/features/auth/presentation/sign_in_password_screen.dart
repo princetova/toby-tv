@@ -15,6 +15,7 @@ class SignInPasswordScreen extends ConsumerStatefulWidget {
   const SignInPasswordScreen({
     required this.email,
     required this.onSignedIn,
+    required this.onVerificationRequired,
     required this.onChangeEmail,
     this.onForgotPassword,
     super.key,
@@ -22,6 +23,7 @@ class SignInPasswordScreen extends ConsumerStatefulWidget {
 
   final String email;
   final VoidCallback onSignedIn;
+  final ValueChanged<String> onVerificationRequired;
   final VoidCallback onChangeEmail;
   final VoidCallback? onForgotPassword;
 
@@ -46,11 +48,17 @@ class _SignInPasswordScreenState extends ConsumerState<SignInPasswordScreen> {
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }
-    final success = await ref
+    final outcome = await ref
         .read(authControllerProvider.notifier)
         .login(email: widget.email, password: _passwordController.text);
-    if (success && mounted) {
-      widget.onSignedIn();
+    if (!mounted) return;
+    switch (outcome) {
+      case LoginOutcome.authenticated:
+        widget.onSignedIn();
+      case LoginOutcome.verificationRequired:
+        widget.onVerificationRequired(widget.email);
+      case LoginOutcome.failed:
+        break;
     }
   }
 

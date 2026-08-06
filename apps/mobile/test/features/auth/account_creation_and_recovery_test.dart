@@ -9,7 +9,6 @@ import 'package:toby_tv/features/auth/presentation/account_details_screen.dart';
 import 'package:toby_tv/features/auth/presentation/finish_sign_up_screen.dart';
 import 'package:toby_tv/features/auth/presentation/notification_invitation_screen.dart';
 import 'package:toby_tv/features/auth/presentation/password_recovery_flow.dart';
-import 'package:toby_tv/features/auth/presentation/password_recovery_service.dart';
 import 'package:toby_tv/features/auth/presentation/profile_education_screen.dart';
 
 final _completedDraft = CreateAccountDraft(
@@ -223,117 +222,23 @@ void main() {
     expect(continued, isTrue);
   });
 
-  testWidgets('production recovery does not pretend a code was sent', (
+  testWidgets('password recovery sends a real Firebase reset email', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      _harness(PasswordRecoveryFlow(onBackToSignIn: () {})),
-    );
-    await _enter(tester, 'recovery-email', 'viewer@example.com');
-    await tester.tap(find.text('Continue'));
-    await tester.pump();
-
-    expect(
-      find.text('Password recovery is not available yet.'),
-      findsOneWidget,
-    );
-    expect(find.text('Enter the code we sent to your email'), findsNothing);
-  });
-
-  testWidgets('injected recovery callbacks drive the complete UI flow', (
-    tester,
-  ) async {
-    final service = _FakeRecoveryService();
-    var returnedToSignIn = false;
+    final controller = _RegistrationController();
     await tester.pumpWidget(
       _harness(
-        PasswordRecoveryFlow(
-          service: service,
-          onBackToSignIn: () => returnedToSignIn = true,
-        ),
+        PasswordRecoveryFlow(onBackToSignIn: () {}),
+        controller: controller,
       ),
     );
-
     await _enter(tester, 'recovery-email', 'Viewer@Example.com');
-    await tester.tap(find.text('Continue'));
+    await tester.tap(find.text('Send reset email'));
     await tester.pump();
-    expect(service.requestedEmail, 'viewer@example.com');
-    expect(find.text('Enter the code we sent to your email'), findsOneWidget);
 
-    await tester.enterText(
-      find.byKey(const ValueKey('verification-code-input')),
-      '123456',
-    );
-    await tester.tap(find.text('Continue'));
-    await tester.pump();
-    expect(service.verifiedCode, '123456');
-    expect(find.text('Create a new password'), findsOneWidget);
-
-    await _enter(
-      tester,
-      'recovery-new-password',
-      'a long memorable passphrase',
-    );
-    await _enter(
-      tester,
-      'recovery-confirm-password',
-      'a long memorable passphrase',
-    );
-    await tester.tap(find.text('Change password'));
-    await tester.pump();
-    expect(service.resetPasswordValue, 'a long memorable passphrase');
-    expect(find.text('Password changed'), findsOneWidget);
-
-    await tester.tap(find.text('Back to sign in'));
-    expect(returnedToSignIn, isTrue);
-  });
-
-  testWidgets('recovery displays expired-code errors inline', (tester) async {
-    await tester.pumpWidget(
-      _harness(
-        RecoveryCodeScreen(
-          email: 'viewer@example.com',
-          onBack: () {},
-          onChangeEmail: () {},
-          onVerifyCode: (_) async =>
-              throw const PasswordRecoveryPresentationException(
-                'That code is invalid or has expired.',
-              ),
-          onVerified: (_) {},
-        ),
-      ),
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('verification-code-input')),
-      '123456',
-    );
-    await tester.tap(find.text('Continue'));
-    await tester.pump();
-    expect(find.text('That code is invalid or has expired.'), findsOneWidget);
-  });
-
-  testWidgets('recovery resend exposes and completes its cooldown', (
-    tester,
-  ) async {
-    var resendCount = 0;
-    await tester.pumpWidget(
-      _harness(
-        RecoveryCodeScreen(
-          email: 'viewer@example.com',
-          onBack: () {},
-          onChangeEmail: () {},
-          onResend: () async => resendCount += 1,
-          onVerified: (_) {},
-          resendCooldown: const Duration(seconds: 1),
-        ),
-      ),
-    );
-    await tester.tap(find.text('Resend code'));
-    await tester.pump();
-    expect(resendCount, 1);
-    expect(find.text('Resend code in 1s'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Resend code'), findsOneWidget);
+    expect(controller.resetEmail, 'Viewer@Example.com');
+    expect(find.text('Check your email'), findsOneWidget);
+    expect(find.textContaining('verification code'), findsNothing);
   });
 }
 
@@ -362,6 +267,7 @@ class _RegistrationController extends AuthController {
   String? email;
   String? password;
   bool? marketingOptIn;
+  String? resetEmail;
 
   @override
   Future<AuthState> build() async => const AuthState.unauthenticated();
@@ -377,35 +283,13 @@ class _RegistrationController extends AuthController {
     this.email = email;
     this.password = password;
     this.marketingOptIn = marketingOptIn;
-    state = AsyncData(
-      AuthState.awaitingVerification(email: email, maskedDestination: email),
-    );
+    state = AsyncData(AuthState.awaitingVerification(email: email));
     return true;
   }
-}
-
-class _FakeRecoveryService implements PasswordRecoveryService {
-  String? requestedEmail;
-  String? verifiedCode;
-  String? resetPasswordValue;
 
   @override
-  Future<void> requestCode(String email) async => requestedEmail = email;
-
-  @override
-  Future<void> verifyCode({required String email, required String code}) async {
-    verifiedCode = code;
-  }
-
-  @override
-  Future<void> resendCode(String email) async {}
-
-  @override
-  Future<void> resetPassword({
-    required String email,
-    required String code,
-    required String password,
-  }) async {
-    resetPasswordValue = password;
+  Future<bool> sendPasswordResetEmail(String email) async {
+    resetEmail = email;
+    return true;
   }
 }

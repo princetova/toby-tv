@@ -216,6 +216,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => SignInPasswordScreen(
           email: state.extra as String? ?? '',
           onSignedIn: () => context.goNamed(AppRoutes.foundationName),
+          onVerificationRequired: (email) =>
+              context.goNamed(AppRoutes.verifyEmailName, extra: email),
           onChangeEmail: () => context.goNamed(AppRoutes.signInEmailName),
           onForgotPassword: () =>
               context.goNamed(AppRoutes.passwordRecoveryName),

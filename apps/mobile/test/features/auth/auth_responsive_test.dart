@@ -56,6 +56,7 @@ void main() {
         SignInPasswordScreen(
           email: 'viewer@example.com',
           onSignedIn: () {},
+          onVerificationRequired: (_) {},
           onChangeEmail: () {},
           onForgotPassword: () {},
         ),
@@ -66,15 +67,7 @@ void main() {
         ),
         NotificationInvitationScreen(onBack: () {}, onContinue: () {}),
         ProfileEducationScreen(onContinue: () {}),
-        ForgotPasswordScreen(onBack: () {}, onCodeRequested: (_) {}),
-        RecoveryCodeScreen(
-          email: 'a-very-long-viewer-address-that-cannot-fit@example.com',
-          onBack: () {},
-          onChangeEmail: () {},
-          onVerified: (_) {},
-        ),
-        CreateNewPasswordScreen(onBack: () {}, onPasswordChanged: () {}),
-        PasswordChangedScreen(onBackToSignIn: () {}),
+        PasswordRecoveryFlow(onBackToSignIn: () {}),
       ];
 
       for (final screen in screens) {

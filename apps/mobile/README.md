@@ -85,20 +85,21 @@ flutter analyze
 ## Authentication development notes
 
 - Start PostgreSQL and the API using [`apps/api/README.md`](../api/README.md).
-- The development email adapter prints the six-digit verification code in the
-  API terminal.
-- Refresh and access tokens are stored with `flutter_secure_storage`; raw
-  passwords are never persisted by Flutter.
-- Android 23 is the minimum supported SDK for the secure-storage dependency.
+- Firebase Authentication sends verification and password-reset links and
+  persists the signed-in user using its platform SDK.
+- Flutter sends only a Firebase ID token to NestJS for TOBY TV profile access;
+  raw passwords and Firebase refresh tokens never reach the API.
+- `google-services.json` configures the registered Android application, while
+  `firebase_options.dart` configures the existing Web and Android apps.
 
 ## Current limitations
 
 - The implemented product UI currently covers splash, onboarding, account
   creation, email verification, email/password sign-in, and the authenticated
   foundation placeholder.
-- Password recovery and optional email-code sign-in remain later v0.3.0 slices.
-- Production email delivery and compromised-password screening are not yet
-  connected.
+- Optional email-code/passwordless sign-in remains disabled.
+- Firebase password-reset email is implemented; compromised-password screening
+  remains a future production control.
 - Account management and the single-profile experience begin in v0.4.0.
 - Movies, series, episodes, search, My List, and Continue Watching are not implemented.
 - Video processing, HLS playback, storage, and CDN delivery are not implemented.
