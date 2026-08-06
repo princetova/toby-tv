@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "426505902524",
+    "project_id": "toby-tv-development",
+    "storage_bucket": "toby-tv-development.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:426505902524:android:6b5de7b8de80a872c633b9",
+        "android_client_info": {
+          "package_name": "com.princetova.tobytv"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAkpZl9je3_PuZabzJbYv4bi-x9_8RrVVc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

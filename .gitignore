@@ -25,6 +25,7 @@ yarn-error.log*
 pnpm-debug.log*
 .next/
 dist/
+apps/api/src/generated/
 
 # Editors and IDEs
 .idea/

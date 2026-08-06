@@ -1,0 +1,136 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import '../domain/auth_models.dart';
+
+class AuthApiClient {
+  AuthApiClient({required this.client, Uri? baseUri})
+    : _baseUri = baseUri ?? _defaultBaseUri;
+
+  static Uri get _defaultBaseUri {
+    const configured = String.fromEnvironment('API_BASE_URL');
+    if (configured.isNotEmpty) {
+      return _withTrailingSlash(Uri.parse(configured));
+    }
+    final host = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+        ? '10.0.2.2'
+        : 'localhost';
+    return Uri.parse('http://$host:3000/api/v1/');
+  }
+
+  final http.Client client;
+  final Uri _baseUri;
+
+  Future<Map<String, dynamic>> post(
+    String path,
+    Map<String, dynamic> body, {
+    required String bearerToken,
+    Set<int> acceptedStatuses = const {200},
+  }) async {
+    try {
+      final response = await client
+          .post(
+            _baseUri.resolve(path),
+            headers: {
+              'content-type': 'application/json',
+              'authorization': 'Bearer $bearerToken',
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 15));
+      final decoded = response.body.isEmpty
+          ? <String, dynamic>{}
+          : jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      if (!acceptedStatuses.contains(response.statusCode)) {
+        throw _toApiException(decoded, response.statusCode);
+      }
+      return decoded;
+    } on AuthApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const AuthApiException(
+        code: 'NETWORK_TIMEOUT',
+        message:
+            'The request took too long. Check your connection and try again.',
+      );
+    } on FormatException {
+      throw const AuthApiException(
+        code: 'INVALID_RESPONSE',
+        message: 'TOBY TV received an unexpected server response.',
+      );
+    } catch (_) {
+      throw const AuthApiException(
+        code: 'NETWORK_ERROR',
+        message:
+            'Unable to reach TOBY TV. Check your connection and try again.',
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> get(
+    String path, {
+    required String bearerToken,
+    Set<int> acceptedStatuses = const {200},
+  }) async {
+    try {
+      final response = await client
+          .get(
+            _baseUri.resolve(path),
+            headers: {'authorization': 'Bearer $bearerToken'},
+          )
+          .timeout(const Duration(seconds: 15));
+      final decoded = response.body.isEmpty
+          ? <String, dynamic>{}
+          : jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      if (!acceptedStatuses.contains(response.statusCode)) {
+        throw _toApiException(decoded, response.statusCode);
+      }
+      return decoded;
+    } on AuthApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const AuthApiException(
+        code: 'NETWORK_TIMEOUT',
+        message:
+            'The request took too long. Check your connection and try again.',
+      );
+    } on FormatException {
+      throw const AuthApiException(
+        code: 'INVALID_RESPONSE',
+        message: 'TOBY TV received an unexpected server response.',
+      );
+    } catch (_) {
+      throw const AuthApiException(
+        code: 'NETWORK_ERROR',
+        message:
+            'Unable to reach TOBY TV. Check your connection and try again.',
+      );
+    }
+  }
+
+  AuthApiException _toApiException(Map<String, dynamic> body, int statusCode) {
+    final error = body['error'];
+    if (error is Map<String, dynamic>) {
+      return AuthApiException(
+        code: error['code'] as String? ?? 'REQUEST_FAILED',
+        message:
+            error['message'] as String? ??
+            'The request could not be completed.',
+        details: error['details'] as List<dynamic>? ?? const [],
+      );
+    }
+    return AuthApiException(
+      code: 'HTTP_$statusCode',
+      message: 'The request could not be completed.',
+    );
+  }
+
+  static Uri _withTrailingSlash(Uri value) {
+    return value.path.endsWith('/')
+        ? value
+        : value.replace(path: '${value.path}/');
+  }
+}

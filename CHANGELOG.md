@@ -2,9 +2,41 @@
 
 All notable changes to TOBY TV will be documented in this file. The format follows the principles of Keep a Changelog, and the project intends to use Semantic Versioning once release artifacts exist.
 
-## [Unreleased]
+## [0.3.0] - 2026-08-06
 
-No changes have been recorded yet.
+### Added
+
+- The approved NestJS, Prisma ORM, and PostgreSQL backend architecture for
+  v0.3.0 authentication.
+- Reviewed authentication API, database, session, and security contracts.
+- A PostgreSQL migration for users, email-verification challenges, and rotating
+  authentication sessions.
+- NestJS registration, resend, email verification, login, refresh, logout, and
+  current-user endpoints with validation and rate limiting.
+- Flutter Create Account, Verify Email, Sign In Email, and Sign In Password
+  screens using the TOBY TV authentication visual system.
+- Secure Flutter session persistence, startup refresh, protected navigation,
+  and sign out.
+- Firebase Authentication for email/password registration, verification links,
+  reset links, persisted sessions, and sign-out.
+- Firebase Admin ID-token verification and authenticated PostgreSQL profile
+  synchronization through NestJS.
+- A non-destructive Prisma migration linking users to a unique Firebase uid
+  while retaining historical custom-auth tables.
+
+### Changed
+
+- Onboarding Sign In and Get Started actions now open their real v0.3.0 flows
+  instead of the temporary foundation destination.
+- The active authentication runtime no longer sends raw passwords to NestJS or
+  uses custom verification-code, password-hash, or refresh-session handling.
+
+### Validated
+
+- Completed a manual Flutter Web end-to-end flow covering registration,
+  Firebase account creation, NestJS ID-token verification, Supabase PostgreSQL
+  profile synchronization, verification-email delivery, email-link
+  verification, authenticated navigation, sign-out, and sign-in.
 
 ## [0.2.0] — Design System and Onboarding — 2026-07-30
 

@@ -8,11 +8,13 @@ The product follows a deliberately simple account model: one account belongs to 
 
 The repository has completed **v0.2.0 — Design System and Onboarding**. The Flutter application under `apps/mobile` now includes the approved cinematic splash, reusable design-system foundations, and the two-card onboarding experience, with Android, iOS, and development-preview Web support.
 
-Authentication, profiles, catalogue functionality, video playback, the backend application, database implementation, admin dashboard, and production infrastructure have not started and remain future milestone work.
+Authentication is in progress on `feature/authentication`. Profiles, catalogue
+functionality, video playback, the admin dashboard, and production
+infrastructure remain future milestone work.
 
 ## System overview
 
-TOBY TV is planned as five cooperating systems:
+TOBY TV is organized as five cooperating systems:
 
 1. **Flutter mobile application** — the mobile-first viewer experience.
 2. **Backend API and authentication** — business rules, accounts, authorization, and application APIs.
@@ -31,15 +33,18 @@ Version 1 will use a modular-monolith backend architecture. See [ARCHITECTURE.md
 - [SECURITY.md](SECURITY.md) — security policy and responsible reporting guidance.
 - [`docs/adr/`](docs/adr/) — Architecture Decision Records.
 - [`docs/versions/`](docs/versions/) — milestone definitions and status records.
-- [`docs/database/`](docs/database/) — planned database documentation.
-- [`docs/api/`](docs/api/) — planned API contracts and conventions.
-- [`docs/security/`](docs/security/) — planned security architecture.
+- [`docs/database/`](docs/database/) — database design and persistence notes.
+- [`docs/api/`](docs/api/) — API contracts and conventions.
+- [`docs/security/`](docs/security/) — security architecture and controls.
 - [`docs/video-pipeline/`](docs/video-pipeline/) — planned media-processing and delivery pipeline.
 - [`docs/handover/`](docs/handover/) — project handover guidance.
 
 ## Setup
 
-Flutter setup, validation, Android launch, and Chrome development-preview instructions are available in [`apps/mobile/README.md`](apps/mobile/README.md). Setup guidance for the postponed backend, database, media pipeline, and admin dashboard will be added during their approved milestones.
+Flutter setup, authentication API connection, validation, Android launch, and
+Chrome development-preview instructions are available in
+[`apps/mobile/README.md`](apps/mobile/README.md). Backend and PostgreSQL setup is
+documented in [`apps/api/README.md`](apps/api/README.md).
 
 ## Content policy
 

@@ -64,6 +64,29 @@ void main() {
     await tester.tap(find.byType(FilledButton));
     expect(callbackCount, 0);
   });
+
+  testWidgets('flat primary button has a focus-only outline', (tester) async {
+    await tester.pumpWidget(
+      _buttonHarness(
+        TobyPrimaryButton(
+          label: 'Continue',
+          treatment: TobyPrimaryButtonTreatment.flat,
+          onPressed: () {},
+        ),
+      ),
+    );
+
+    final button = tester.widget<FilledButton>(find.byType(FilledButton));
+    final style = button.style!;
+
+    expect(style.elevation!.resolve(<WidgetState>{}), 0);
+    expect(style.shadowColor!.resolve(<WidgetState>{}), Colors.transparent);
+    expect(style.side!.resolve(<WidgetState>{}), BorderSide.none);
+    expect(
+      style.side!.resolve(<WidgetState>{WidgetState.focused}),
+      const BorderSide(color: Colors.white, width: 1.5),
+    );
+  });
 }
 
 Widget _buttonHarness(Widget child) {
