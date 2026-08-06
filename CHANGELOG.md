@@ -2,7 +2,7 @@
 
 All notable changes to TOBY TV will be documented in this file. The format follows the principles of Keep a Changelog, and the project intends to use Semantic Versioning once release artifacts exist.
 
-## [Unreleased]
+## [0.3.0] - 2026-08-06
 
 ### Added
 
@@ -30,6 +30,13 @@ All notable changes to TOBY TV will be documented in this file. The format follo
   instead of the temporary foundation destination.
 - The active authentication runtime no longer sends raw passwords to NestJS or
   uses custom verification-code, password-hash, or refresh-session handling.
+
+### Validated
+
+- Completed a manual Flutter Web end-to-end flow covering registration,
+  Firebase account creation, NestJS ID-token verification, Supabase PostgreSQL
+  profile synchronization, verification-email delivery, email-link
+  verification, authenticated navigation, sign-out, and sign-in.
 
 ## [0.2.0] — Design System and Onboarding — 2026-07-30
 

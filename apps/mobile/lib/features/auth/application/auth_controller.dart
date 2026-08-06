@@ -60,24 +60,41 @@ class AuthController extends AsyncNotifier<AuthState> {
     required bool marketingOptIn,
   }) async {
     state = const AsyncLoading();
+    var createdNewFirebaseUser = false;
+    var profileSynchronized = false;
     try {
       final identity = await _firebase.register(
         displayName: displayName,
         email: email,
         password: password,
       );
+      createdNewFirebaseUser = true;
       final token = await _firebase.getIdToken(forceRefresh: true);
       await _repository.syncProfile(
         idToken: token,
         displayName: displayName,
         marketingOptIn: marketingOptIn,
       );
+      profileSynchronized = true;
       await _firebase.resendVerificationEmail();
       state = AsyncData(AuthState.awaitingVerification(email: identity.email));
       return true;
     } catch (error, stackTrace) {
+      if (createdNewFirebaseUser && !profileSynchronized) {
+        await _rollbackNewFirebaseUser();
+      }
       state = AsyncError(error, stackTrace);
       return false;
+    }
+  }
+
+  Future<void> _rollbackNewFirebaseUser() async {
+    try {
+      await _firebase.deleteCurrentUser();
+    } catch (_) {
+      // Preserve the profile-sync failure while still clearing local auth.
+    } finally {
+      await _safeFirebaseSignOut();
     }
   }
 

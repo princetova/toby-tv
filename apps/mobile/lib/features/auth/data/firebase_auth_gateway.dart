@@ -32,6 +32,7 @@ abstract interface class FirebaseAuthGateway {
   Future<void> resendVerificationEmail();
   Future<void> sendPasswordResetEmail(String email);
   Future<String> getIdToken({bool forceRefresh = false});
+  Future<void> deleteCurrentUser();
   Future<void> signOut();
 }
 
@@ -138,6 +139,14 @@ class DefaultFirebaseAuthGateway implements FirebaseAuthGateway {
       );
     }
     return token;
+  }
+
+  @override
+  Future<void> deleteCurrentUser() async {
+    final user = _auth.currentUser;
+    if (user != null) {
+      await user.delete();
+    }
   }
 
   @override

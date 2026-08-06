@@ -39,7 +39,7 @@ flutter devices
 Launch the development preview:
 
 ```text
-flutter run -d chrome
+flutter run -d chrome --web-port 5000
 ```
 
 The development API defaults to `http://localhost:3000/api/v1` in Chrome. Web
