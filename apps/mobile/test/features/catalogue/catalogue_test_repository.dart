@@ -1,0 +1,163 @@
+import 'package:toby_tv/features/catalogue/data/catalogue_repository.dart';
+import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
+
+const drama = CatalogueGenre(name: 'Drama', slug: 'drama');
+const scienceFiction = CatalogueGenre(
+  name: 'Science Fiction',
+  slug: 'science-fiction',
+);
+
+const lumenDrift = CatalogueTitle(
+  id: 'movie-1',
+  kind: CatalogueKind.movie,
+  title: 'Lumen Drift',
+  slug: 'lumen-drift',
+  synopsis: 'A survey pilot follows a ribbon of light beyond the mapped edge.',
+  releaseYear: 2026,
+  maturityRating: 'PG',
+  runtimeMinutes: 104,
+  genres: [drama, scienceFiction],
+);
+
+const quietCircuit = CatalogueTitle(
+  id: 'movie-2',
+  kind: CatalogueKind.movie,
+  title: 'The Quiet Circuit',
+  slug: 'the-quiet-circuit',
+  synopsis: 'Two engineers decode a pattern inside a silent city.',
+  releaseYear: 2025,
+  maturityRating: '12',
+  runtimeMinutes: 96,
+  genres: [drama],
+);
+
+const atlasStation = CatalogueTitle(
+  id: 'series-1',
+  kind: CatalogueKind.series,
+  title: 'Atlas Station',
+  slug: 'atlas-station',
+  synopsis:
+      'An orbital archive safeguards memories of worlds that never existed.',
+  releaseYear: 2026,
+  maturityRating: 'PG',
+  genres: [drama, scienceFiction],
+);
+
+const atlasSeasons = [
+  CatalogueSeason(
+    id: 'season-1',
+    seasonNumber: 1,
+    title: 'First Orbit',
+    synopsis: 'A message arrives.',
+    episodeCount: 2,
+  ),
+  CatalogueSeason(
+    id: 'season-2',
+    seasonNumber: 2,
+    title: 'Second Orbit',
+    synopsis: 'A new route opens.',
+    episodeCount: 1,
+  ),
+];
+
+const atlasEpisodes = [
+  CatalogueEpisode(
+    id: 'episode-1',
+    seasonNumber: 1,
+    episodeNumber: 1,
+    title: 'The Unsent Map',
+    synopsis: 'The crew discovers an impossible map.',
+    runtimeMinutes: 45,
+    isAvailable: true,
+  ),
+  CatalogueEpisode(
+    id: 'episode-2',
+    seasonNumber: 1,
+    episodeNumber: 2,
+    title: 'A Borrowed Horizon',
+    synopsis: 'A horizon appears inside the archive.',
+    runtimeMinutes: 46,
+    isAvailable: true,
+  ),
+  CatalogueEpisode(
+    id: 'episode-3',
+    seasonNumber: 2,
+    episodeNumber: 1,
+    title: 'Signal Garden',
+    synopsis: 'A field of signals changes the station.',
+    runtimeMinutes: 47,
+    isAvailable: true,
+  ),
+];
+
+class FakeCatalogueRepository implements CatalogueRepository {
+  FakeCatalogueRepository({
+    this.items = const [lumenDrift, quietCircuit, atlasStation],
+    this.failBrowseOnce = false,
+  });
+
+  final List<CatalogueTitle> items;
+  bool failBrowseOnce;
+  int browseCalls = 0;
+
+  @override
+  Future<CataloguePage> browse({
+    CatalogueKind? kind,
+    String? genre,
+    String? cursor,
+    int limit = 20,
+  }) async {
+    browseCalls++;
+    if (failBrowseOnce) {
+      failBrowseOnce = false;
+      throw StateError('offline');
+    }
+    final filtered = items
+        .where((item) => kind == null || item.kind == kind)
+        .where(
+          (item) =>
+              genre == null || item.genres.any((value) => value.slug == genre),
+        )
+        .toList();
+    final start = cursor == null ? 0 : 2;
+    final pageItems = filtered.skip(start).take(2).toList();
+    return CataloguePage(
+      items: pageItems,
+      genres: const [drama, scienceFiction],
+      nextCursor: start + pageItems.length < filtered.length ? 'next' : null,
+    );
+  }
+
+  @override
+  Future<CatalogueTitle> movie(String slug) async => items.firstWhere(
+    (item) => item.slug == slug && item.kind == CatalogueKind.movie,
+  );
+
+  @override
+  Future<CatalogueTitle> series(String slug) async => items.firstWhere(
+    (item) => item.slug == slug && item.kind == CatalogueKind.series,
+  );
+
+  @override
+  Future<List<CatalogueSeason>> seasons(String seriesSlug) async =>
+      atlasSeasons;
+
+  @override
+  Future<List<CatalogueEpisode>> episodes(
+    String seriesSlug,
+    int seasonNumber,
+  ) async => atlasEpisodes
+      .where((episode) => episode.seasonNumber == seasonNumber)
+      .toList();
+
+  @override
+  Future<CatalogueEpisode> episode(
+    String seriesSlug,
+    int seasonNumber,
+    int episodeNumber,
+  ) async => atlasEpisodes.firstWhere(
+    (episode) =>
+        episode.seasonNumber == seasonNumber &&
+        episode.episodeNumber == episodeNumber,
+  );
+}

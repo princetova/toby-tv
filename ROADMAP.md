@@ -34,6 +34,8 @@ Implement account management and the single viewing profile. Enforce that one ac
 
 ## v0.5.0 — Catalogue, movies, series and episodes
 
+**Status:** In progress.
+
 Implement the authorized catalogue model and viewer experiences for movies, series, seasons, episodes, metadata, availability, and publication state.
 
 ## v0.6.0 — Home, search, My List and Continue Watching

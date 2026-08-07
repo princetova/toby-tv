@@ -4,6 +4,24 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
+### Added
+
+- An authenticated non-personalized catalogue browser with movie/series and
+  genre filters, responsive fictional title artwork and stable pagination.
+- Cinematic movie and series details, an accessible season selector, ordered
+  episode lists and individual episode information.
+- Additive PostgreSQL catalogue, genre, season and episode models with durable
+  ordering, publication and availability constraints.
+- Firebase-protected NestJS catalogue browsing and detail endpoints that expose
+  only published, currently available viewer metadata.
+- A fail-closed, insert-only fictional development catalogue seed command.
+
+### Changed
+
+- The v0.4 Home placeholder now hosts the v0.5 non-personalized catalogue while
+  Search, personalized discovery, downloads and playback remain bounded later
+  milestones.
+
 ## [0.4.0] - 2026-08-07
 
 ### Added

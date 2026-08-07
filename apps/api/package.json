@@ -1,6 +1,6 @@
 {
   "name": "@toby-tv/api",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -15,7 +15,8 @@
     "typecheck": "prisma generate && tsc --noEmit",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:deploy": "prisma migrate deploy"
+    "prisma:deploy": "prisma migrate deploy",
+    "catalogue:seed:development": "npm run build && node dist/catalogue/development/seed-development-catalogue.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.28",

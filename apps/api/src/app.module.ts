@@ -7,6 +7,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { minutes, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
 import { AuthModule } from './auth/auth.module.js';
+import { CatalogueModule } from './catalogue/catalogue.module.js';
 import { RequestIdMiddleware } from './common/http/request-id.middleware.js';
 import { AppConfigModule } from './config/app-config.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -21,6 +22,7 @@ import { ProfileModule } from './profile/profile.module.js';
     }),
     PrismaModule,
     AuthModule,
+    CatalogueModule,
     ProfileModule,
     HealthModule,
   ],

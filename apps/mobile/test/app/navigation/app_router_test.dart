@@ -13,6 +13,7 @@ import 'package:toby_tv/features/auth/presentation/finish_sign_up_screen.dart';
 import 'package:toby_tv/features/auth/presentation/notification_invitation_screen.dart';
 import 'package:toby_tv/features/auth/presentation/profile_education_screen.dart';
 import 'package:toby_tv/features/auth/presentation/verify_email_screen.dart';
+import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
 import 'package:toby_tv/features/foundation/presentation/foundation_screen.dart';
 import 'package:toby_tv/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:toby_tv/features/profile/application/viewing_profile_controller.dart';
@@ -52,8 +53,7 @@ void main() {
     container.read(appRouterProvider).go(AppRoutes.foundationPath);
     await tester.pump();
     controller.complete(const AuthState.unauthenticated());
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.byType(FoundationScreen), findsNothing);
     expect(find.byType(OnboardingScreen), findsOneWidget);
@@ -283,6 +283,7 @@ Future<ProviderContainer> _pumpApp(
       viewingProfileControllerProvider.overrideWith(
         _RouterProfileController.new,
       ),
+      catalogueControllerProvider.overrideWith(_RouterCatalogueController.new),
     ],
   );
   addTearDown(container.dispose);
@@ -291,6 +292,12 @@ Future<ProviderContainer> _pumpApp(
   );
   await tester.pump();
   return container;
+}
+
+class _RouterCatalogueController extends CatalogueController {
+  @override
+  Future<CatalogueState> build() async =>
+      const CatalogueState(items: [], genres: [], filter: CatalogueFilter());
 }
 
 class _RouterProfileController extends ViewingProfileController {

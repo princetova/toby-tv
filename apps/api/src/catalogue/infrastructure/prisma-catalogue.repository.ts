@@ -1,0 +1,246 @@
+import { Injectable } from '@nestjs/common';
+
+import { Prisma } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import type {
+  CatalogueBrowseInput,
+  CatalogueBrowseResult,
+  CatalogueEpisodeSummary,
+  CatalogueGenre,
+  CatalogueSeasonSummary,
+  CatalogueSummary,
+} from '../domain/catalogue.models.js';
+import type { CatalogueRepository } from '../domain/catalogue.ports.js';
+
+const titleSelect = {
+  id: true,
+  kind: true,
+  title: true,
+  slug: true,
+  synopsis: true,
+  releaseYear: true,
+  maturityRating: true,
+  runtimeMinutes: true,
+  posterRef: true,
+  backdropRef: true,
+  availableFrom: true,
+  availableUntil: true,
+  genres: {
+    select: { genre: { select: { name: true, slug: true } } },
+  },
+} satisfies Prisma.CatalogueTitleSelect;
+
+type TitleRow = Prisma.CatalogueTitleGetPayload<{ select: typeof titleSelect }>;
+
+function publicationWindow(now: Date) {
+  return {
+    publicationState: 'PUBLISHED' as const,
+    AND: [
+      { OR: [{ availableFrom: null }, { availableFrom: { lte: now } }] },
+      { OR: [{ availableUntil: null }, { availableUntil: { gt: now } }] },
+    ],
+  };
+}
+
+function mapTitle(row: TitleRow): CatalogueSummary {
+  const genres = row.genres
+    .map(({ genre }) => genre)
+    .sort((left, right) => left.name.localeCompare(right.name));
+  return { ...row, genres };
+}
+
+@Injectable()
+export class PrismaCatalogueRepository implements CatalogueRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async browse(input: CatalogueBrowseInput): Promise<CatalogueBrowseResult> {
+    const visibility = publicationWindow(input.now);
+    const where: Prisma.CatalogueTitleWhereInput = {
+      AND: [
+        visibility,
+        ...(input.kind ? [{ kind: input.kind }] : []),
+        ...(input.genre
+          ? [{ genres: { some: { genre: { slug: input.genre } } } }]
+          : []),
+        ...(input.after
+          ? [
+              {
+                OR: [
+                  { releaseYear: { lt: input.after.releaseYear } },
+                  {
+                    releaseYear: input.after.releaseYear,
+                    id: { gt: input.after.id },
+                  },
+                ],
+              },
+            ]
+          : []),
+      ],
+    };
+    const rows = await this.prisma.catalogueTitle.findMany({
+      where,
+      orderBy: [{ releaseYear: 'desc' }, { id: 'asc' }],
+      take: input.limit + 1,
+      select: titleSelect,
+    });
+    const genres = await this.availableGenres(input.kind, input.now);
+    return {
+      items: rows.slice(0, input.limit).map(mapTitle),
+      genres,
+      hasMore: rows.length > input.limit,
+    };
+  }
+
+  async findMovie(slug: string, now: Date): Promise<CatalogueSummary | null> {
+    return this.findTitle('MOVIE', slug, now);
+  }
+
+  async findSeries(slug: string, now: Date): Promise<CatalogueSummary | null> {
+    return this.findTitle('SERIES', slug, now);
+  }
+
+  async findSeasons(
+    seriesSlug: string,
+    now: Date,
+  ): Promise<readonly CatalogueSeasonSummary[] | null> {
+    const series = await this.findVisibleSeriesId(seriesSlug, now);
+    if (!series) return null;
+    const rows = await this.prisma.catalogueSeason.findMany({
+      where: { seriesId: series.id, AND: [publicationWindow(now)] },
+      orderBy: { seasonNumber: 'asc' },
+      select: {
+        id: true,
+        seasonNumber: true,
+        title: true,
+        synopsis: true,
+        posterRef: true,
+        availableFrom: true,
+        availableUntil: true,
+        _count: {
+          select: { episodes: { where: publicationWindow(now) } },
+        },
+      },
+    });
+    return rows.map(({ _count, ...row }) => ({
+      ...row,
+      episodeCount: _count.episodes,
+    }));
+  }
+
+  async findEpisodes(
+    seriesSlug: string,
+    seasonNumber: number,
+    now: Date,
+  ): Promise<readonly CatalogueEpisodeSummary[] | null> {
+    const season = await this.findVisibleSeason(seriesSlug, seasonNumber, now);
+    if (!season) return null;
+    const rows = await this.prisma.catalogueEpisode.findMany({
+      where: { seasonId: season.id, AND: [publicationWindow(now)] },
+      orderBy: { episodeNumber: 'asc' },
+      select: {
+        id: true,
+        episodeNumber: true,
+        title: true,
+        synopsis: true,
+        runtimeMinutes: true,
+        artworkRef: true,
+        availableFrom: true,
+        availableUntil: true,
+      },
+    });
+    return rows.map((row) => ({
+      ...row,
+      seasonNumber,
+      isAvailable: true,
+    }));
+  }
+
+  async findEpisode(
+    seriesSlug: string,
+    seasonNumber: number,
+    episodeNumber: number,
+    now: Date,
+  ): Promise<CatalogueEpisodeSummary | null> {
+    const season = await this.findVisibleSeason(seriesSlug, seasonNumber, now);
+    if (!season) return null;
+    const row = await this.prisma.catalogueEpisode.findFirst({
+      where: {
+        seasonId: season.id,
+        episodeNumber,
+        AND: [publicationWindow(now)],
+      },
+      select: {
+        id: true,
+        episodeNumber: true,
+        title: true,
+        synopsis: true,
+        runtimeMinutes: true,
+        artworkRef: true,
+        availableFrom: true,
+        availableUntil: true,
+      },
+    });
+    return row ? { ...row, seasonNumber, isAvailable: true } : null;
+  }
+
+  private async findTitle(
+    kind: 'MOVIE' | 'SERIES',
+    slug: string,
+    now: Date,
+  ): Promise<CatalogueSummary | null> {
+    const row = await this.prisma.catalogueTitle.findFirst({
+      where: { kind, slug, AND: [publicationWindow(now)] },
+      select: titleSelect,
+    });
+    return row ? mapTitle(row) : null;
+  }
+
+  private async findVisibleSeriesId(slug: string, now: Date) {
+    return this.prisma.catalogueTitle.findFirst({
+      where: { slug, kind: 'SERIES', AND: [publicationWindow(now)] },
+      select: { id: true },
+    });
+  }
+
+  private async findVisibleSeason(
+    seriesSlug: string,
+    seasonNumber: number,
+    now: Date,
+  ) {
+    return this.prisma.catalogueSeason.findFirst({
+      where: {
+        seasonNumber,
+        AND: [publicationWindow(now)],
+        series: {
+          slug: seriesSlug,
+          kind: 'SERIES',
+          AND: [publicationWindow(now)],
+        },
+      },
+      select: { id: true },
+    });
+  }
+
+  private async availableGenres(
+    kind: 'MOVIE' | 'SERIES' | undefined,
+    now: Date,
+  ): Promise<readonly CatalogueGenre[]> {
+    const rows = await this.prisma.catalogueGenre.findMany({
+      where: {
+        titles: {
+          some: {
+            title: {
+              AND: [
+                publicationWindow(now),
+                ...(kind ? [{ kind }] : []),
+              ],
+            },
+          },
+        },
+      },
+      orderBy: { name: 'asc' },
+      select: { name: true, slug: true },
+    });
+    return rows;
+  }
+}

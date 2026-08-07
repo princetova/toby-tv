@@ -1,6 +1,7 @@
 # Database Documentation
 
-This directory will contain the approved PostgreSQL design for TOBY TV. No production schema or migration is defined in v0.0.1.
+This directory contains the reviewed PostgreSQL designs implemented milestone
+by milestone for TOBY TV.
 
 ## Planned contents
 
@@ -21,4 +22,10 @@ This directory will contain the approved PostgreSQL design for TOBY TV. No produ
 - Video binaries are stored outside PostgreSQL; the database stores controlled metadata and references.
 - Module ownership and database constraints must protect critical business rules.
 
-Detailed schemas will be added only after review during the relevant implementation milestone.
+Detailed schemas are added only after review during the relevant implementation
+milestone.
+
+Implemented designs:
+
+- [Authentication database](authentication.md)
+- [Catalogue database](catalogue.md)

@@ -6,6 +6,8 @@ sessions, and sign-out. NestJS verifies Firebase ID tokens and stores the TOBY
 TV profile and marketing preference in PostgreSQL.
 The v0.4.0 slice adds the account's sole viewing profile, scoped by the
 verified Firebase uid and enforced by a unique PostgreSQL owner constraint.
+The v0.5.0 slice adds authenticated, availability-safe movie, series, season
+and episode catalogue reads.
 
 ## Local setup
 
@@ -55,4 +57,10 @@ skipped. If it is present but either safety requirement fails,
 the test run stops without connecting to or resetting the database.
 
 API behavior is documented in
-[`docs/api/authentication-v1.md`](../../docs/api/authentication-v1.md).
+[`docs/api/authentication-v1.md`](../../docs/api/authentication-v1.md) and
+[`docs/api/catalogue-v1.md`](../../docs/api/catalogue-v1.md).
+
+The optional fictional development seed is insert-only and fails before a
+database connection unless both `CATALOGUE_SEED_TARGET=development` and
+`ALLOW_DEVELOPMENT_CATALOGUE_SEED=true` are exact. Never enable it for an
+unidentified database.

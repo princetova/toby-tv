@@ -14,19 +14,30 @@ enum UserStatus {
   DISABLED
 }
 
+enum CatalogueKind {
+  MOVIE
+  SERIES
+}
+
+enum PublicationState {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
 model User {
-  id               String                  @id @default(uuid()) @db.Uuid
-  firebaseUid      String?                 @unique @map("firebase_uid") @db.VarChar(128)
-  displayName      String                  @map("display_name") @db.VarChar(80)
-  email            String                  @unique @db.VarChar(254)
-  passwordHash     String?                 @map("password_hash") @db.Text
-  status           UserStatus              @default(PENDING_VERIFICATION)
-  emailVerifiedAt  DateTime?               @map("email_verified_at") @db.Timestamptz(3)
-  termsVersion     String                  @map("terms_version") @db.VarChar(32)
-  termsAcceptedAt  DateTime                @map("terms_accepted_at") @db.Timestamptz(3)
-  marketingOptIn   Boolean                 @default(false) @map("marketing_opt_in")
-  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id               String                 @id @default(uuid()) @db.Uuid
+  firebaseUid      String?                @unique @map("firebase_uid") @db.VarChar(128)
+  displayName      String                 @map("display_name") @db.VarChar(80)
+  email            String                 @unique @db.VarChar(254)
+  passwordHash     String?                @map("password_hash") @db.Text
+  status           UserStatus             @default(PENDING_VERIFICATION)
+  emailVerifiedAt  DateTime?              @map("email_verified_at") @db.Timestamptz(3)
+  termsVersion     String                 @map("terms_version") @db.VarChar(32)
+  termsAcceptedAt  DateTime               @map("terms_accepted_at") @db.Timestamptz(3)
+  marketingOptIn   Boolean                @default(false) @map("marketing_opt_in")
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
   verificationCode EmailVerificationCode?
   sessions         AuthSession[]
   viewingProfile   ViewingProfile?
@@ -44,6 +55,95 @@ model ViewingProfile {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("viewing_profiles")
+}
+
+model CatalogueTitle {
+  id               String                @id @default(uuid()) @db.Uuid
+  kind             CatalogueKind
+  title            String                @db.VarChar(200)
+  slug             String                @unique @db.VarChar(220)
+  synopsis         String                @db.Text
+  releaseYear      Int                   @map("release_year") @db.SmallInt
+  maturityRating   String                @map("maturity_rating") @db.VarChar(16)
+  runtimeMinutes   Int?                  @map("runtime_minutes") @db.SmallInt
+  posterRef        String?               @map("poster_ref") @db.VarChar(500)
+  backdropRef      String?               @map("backdrop_ref") @db.VarChar(500)
+  publicationState PublicationState      @default(DRAFT) @map("publication_state")
+  availableFrom    DateTime?             @map("available_from") @db.Timestamptz(3)
+  availableUntil   DateTime?             @map("available_until") @db.Timestamptz(3)
+  publishedAt      DateTime?             @map("published_at") @db.Timestamptz(3)
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  genres           CatalogueTitleGenre[]
+  seasons          CatalogueSeason[]
+
+  @@index([kind, publicationState, releaseYear(sort: Desc), id])
+  @@index([publicationState, availableFrom, availableUntil])
+  @@map("catalogue_titles")
+}
+
+model CatalogueGenre {
+  id     String                @id @default(uuid()) @db.Uuid
+  name   String                @unique @db.VarChar(80)
+  slug   String                @unique @db.VarChar(80)
+  titles CatalogueTitleGenre[]
+
+  @@map("catalogue_genres")
+}
+
+model CatalogueTitleGenre {
+  titleId String         @map("title_id") @db.Uuid
+  genreId String         @map("genre_id") @db.Uuid
+  title   CatalogueTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  genre   CatalogueGenre @relation(fields: [genreId], references: [id], onDelete: Restrict)
+
+  @@id([titleId, genreId])
+  @@index([genreId, titleId])
+  @@map("catalogue_title_genres")
+}
+
+model CatalogueSeason {
+  id               String             @id @default(uuid()) @db.Uuid
+  seriesId         String             @map("series_id") @db.Uuid
+  seasonNumber     Int                @map("season_number") @db.SmallInt
+  title            String             @db.VarChar(200)
+  synopsis         String?            @db.Text
+  posterRef        String?            @map("poster_ref") @db.VarChar(500)
+  publicationState PublicationState   @default(DRAFT) @map("publication_state")
+  availableFrom    DateTime?          @map("available_from") @db.Timestamptz(3)
+  availableUntil   DateTime?          @map("available_until") @db.Timestamptz(3)
+  publishedAt      DateTime?          @map("published_at") @db.Timestamptz(3)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  series           CatalogueTitle     @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  episodes         CatalogueEpisode[]
+
+  @@unique([seriesId, seasonNumber])
+  @@index([seriesId, publicationState, seasonNumber])
+  @@index([publicationState, availableFrom, availableUntil])
+  @@map("catalogue_seasons")
+}
+
+model CatalogueEpisode {
+  id               String           @id @default(uuid()) @db.Uuid
+  seasonId         String           @map("season_id") @db.Uuid
+  episodeNumber    Int              @map("episode_number") @db.SmallInt
+  title            String           @db.VarChar(200)
+  synopsis         String           @db.Text
+  runtimeMinutes   Int              @map("runtime_minutes") @db.SmallInt
+  artworkRef       String?          @map("artwork_ref") @db.VarChar(500)
+  publicationState PublicationState @default(DRAFT) @map("publication_state")
+  availableFrom    DateTime?        @map("available_from") @db.Timestamptz(3)
+  availableUntil   DateTime?        @map("available_until") @db.Timestamptz(3)
+  publishedAt      DateTime?        @map("published_at") @db.Timestamptz(3)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  season           CatalogueSeason  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+
+  @@unique([seasonId, episodeNumber])
+  @@index([seasonId, publicationState, episodeNumber])
+  @@index([publicationState, availableFrom, availableUntil])
+  @@map("catalogue_episodes")
 }
 
 model EmailVerificationCode {

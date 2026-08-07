@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/auth/domain/auth_models.dart';
+import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
 import 'package:toby_tv/features/foundation/presentation/foundation_screen.dart';
 import 'package:toby_tv/features/profile/application/viewing_profile_controller.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
@@ -125,6 +126,7 @@ Widget _harness(
   return ProviderScope(
     overrides: [
       viewingProfileControllerProvider.overrideWith(() => controller),
+      catalogueControllerProvider.overrideWith(_EmptyCatalogueController.new),
     ],
     child: MaterialApp(
       theme: AppTheme.dark,
@@ -137,6 +139,12 @@ Widget _harness(
       home: FoundationScreen(user: user, onSignOut: onSignOut),
     ),
   );
+}
+
+class _EmptyCatalogueController extends CatalogueController {
+  @override
+  Future<CatalogueState> build() async =>
+      const CatalogueState(items: [], genres: [], filter: CatalogueFilter());
 }
 
 class _FailingProfileController extends ViewingProfileController {
