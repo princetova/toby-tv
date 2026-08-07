@@ -35,7 +35,7 @@ void main() {
     expect(find.byType(ProfileLoadingScreen), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 700));
     expect(find.byType(ProfileAppShell), findsOneWidget);
-    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Home'), findsNWidgets(2));
     expect(find.text('More'), findsOneWidget);
   });
 

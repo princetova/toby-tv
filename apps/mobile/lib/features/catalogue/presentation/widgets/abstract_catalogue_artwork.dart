@@ -16,7 +16,7 @@ class AbstractCatalogueArtwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = _palette(seed);
+    final palette = catalogueArtworkPalette(seed);
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
       child: DecoratedBox(
@@ -42,7 +42,7 @@ class AbstractCatalogueArtwork extends StatelessWidget {
   }
 }
 
-List<Color> _palette(String seed) {
+List<Color> catalogueArtworkPalette(String seed) {
   const palettes = [
     [Color(0xFF143C91), Color(0xFF091126), Color(0xFF4D1A78)],
     [Color(0xFF006F8E), Color(0xFF081B2A), Color(0xFF163A8D)],
