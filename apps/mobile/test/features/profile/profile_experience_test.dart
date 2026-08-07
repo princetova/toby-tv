@@ -1,0 +1,165 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:toby_tv/app/theme/app_theme.dart';
+import 'package:toby_tv/features/auth/domain/auth_models.dart';
+import 'package:toby_tv/features/foundation/presentation/foundation_screen.dart';
+import 'package:toby_tv/features/profile/application/viewing_profile_controller.dart';
+import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
+import 'package:toby_tv/features/profile/presentation/account_screen.dart';
+import 'package:toby_tv/features/profile/presentation/manage_profile_screen.dart';
+import 'package:toby_tv/features/profile/presentation/more_sheet.dart';
+import 'package:toby_tv/features/profile/presentation/profile_app_shell.dart';
+import 'package:toby_tv/features/profile/presentation/profile_entry_screen.dart';
+import 'package:toby_tv/features/profile/presentation/profile_loading_screen.dart';
+
+const user = AuthUser(
+  id: 'user-1',
+  displayName: 'Toby Viewer',
+  email: 'viewer@example.com',
+);
+const profile = ViewingProfile(id: 'profile-1', name: 'Toby Viewer');
+
+void main() {
+  testWidgets('profile entry transitions into the bottom-navigation shell', (
+    tester,
+  ) async {
+    final controller = _ProfileController();
+    await tester.pumpWidget(_harness(controller, onSignOut: () {}));
+    await tester.pump();
+
+    expect(find.byType(ProfileEntryScreen), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
+    await tester.pump();
+    expect(find.byType(ProfileLoadingScreen), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(find.byType(ProfileAppShell), findsOneWidget);
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('More'), findsOneWidget);
+  });
+
+  testWidgets('More opens functional profile, account and sign-out actions', (
+    tester,
+  ) async {
+    final controller = _ProfileController();
+    var signedOut = false;
+    await tester.pumpWidget(
+      _harness(controller, onSignOut: () => signedOut = true),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
+    await tester.pump(const Duration(milliseconds: 700));
+
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MoreSheet), findsOneWidget);
+    await tester.tap(find.text('Manage Profile'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ManageProfileScreen), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('profile-name-field')),
+      'Updated Viewer',
+    );
+    await tester.tap(find.text('Save profile'));
+    await tester.pumpAndSettle();
+    expect(controller.updatedName, 'Updated Viewer');
+    expect(find.byType(ManageProfileScreen), findsNothing);
+
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AccountScreen), findsOneWidget);
+    expect(find.text('viewer@example.com'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign Out'));
+    expect(signedOut, isTrue);
+  });
+
+  testWidgets('profile load failure presents a working retry state', (
+    tester,
+  ) async {
+    final controller = _FailingProfileController();
+    await tester.pumpWidget(_harness(controller, onSignOut: () {}));
+    await tester.pump();
+
+    expect(find.text('We couldn’t load your profile'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    expect(find.byType(ProfileEntryScreen), findsOneWidget);
+  });
+
+  for (final testCase in [
+    (const Size(393, 852), 1.0),
+    (const Size(430, 932), 1.0),
+    (const Size(393, 852), 2.0),
+  ]) {
+    testWidgets(
+      '${testCase.$1} at ${testCase.$2}x keeps profile entry responsive',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = testCase.$1;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        final controller = _ProfileController();
+        await tester.pumpWidget(
+          _harness(controller, onSignOut: () {}, textScale: testCase.$2),
+        );
+        await tester.pump();
+        expect(find.byType(ProfileEntryScreen), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+}
+
+Widget _harness(
+  ViewingProfileController controller, {
+  required VoidCallback onSignOut,
+  double textScale = 1,
+}) {
+  return ProviderScope(
+    overrides: [
+      viewingProfileControllerProvider.overrideWith(() => controller),
+    ],
+    child: MaterialApp(
+      theme: AppTheme.dark,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
+      home: FoundationScreen(user: user, onSignOut: onSignOut),
+    ),
+  );
+}
+
+class _FailingProfileController extends ViewingProfileController {
+  @override
+  Future<ViewingProfile> build() async => throw StateError('offline');
+
+  @override
+  Future<void> retry() async {
+    state = const AsyncData(profile);
+  }
+}
+
+class _ProfileController extends ViewingProfileController {
+  String? updatedName;
+
+  @override
+  Future<ViewingProfile> build() async => profile;
+
+  @override
+  Future<ViewingProfile> updateName(String name) async {
+    updatedName = name.trim();
+    final updated = ViewingProfile(id: profile.id, name: name.trim());
+    state = AsyncData(updated);
+    return updated;
+  }
+}

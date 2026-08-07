@@ -22,11 +22,13 @@ Create the approved Flutter design tokens, reusable components, responsive found
 
 ## v0.3.0 — Registration, verification and login
 
-**Status:** In progress.
+**Status:** Completed.
 
 Implement secure account registration, user verification, login, session handling, error behavior, and the supporting API contracts and tests.
 
 ## v0.4.0 — Account and single profile
+
+**Status:** In progress.
 
 Implement account management and the single viewing profile. Enforce that one account belongs to one user and has no more than one profile.
 

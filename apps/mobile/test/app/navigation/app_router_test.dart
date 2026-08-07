@@ -15,6 +15,8 @@ import 'package:toby_tv/features/auth/presentation/profile_education_screen.dart
 import 'package:toby_tv/features/auth/presentation/verify_email_screen.dart';
 import 'package:toby_tv/features/foundation/presentation/foundation_screen.dart';
 import 'package:toby_tv/features/onboarding/presentation/onboarding_screen.dart';
+import 'package:toby_tv/features/profile/application/viewing_profile_controller.dart';
+import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 import 'package:toby_tv/features/splash/presentation/splash_screen.dart';
 
 const restoredUser = AuthUser(
@@ -70,10 +72,7 @@ void main() {
     await tester.pump();
 
     expect(find.byType(FoundationScreen), findsOneWidget);
-    expect(
-      find.text('Signed in as Toby Viewer\nviewer@example.com'),
-      findsOneWidget,
-    );
+    expect(find.text('Who’s watching?'), findsOneWidget);
   });
 
   testWidgets('signing out returns to onboarding', (tester) async {
@@ -86,6 +85,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(FoundationScreen), findsOneWidget);
 
+    await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Sign Out'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 2));
@@ -274,7 +278,12 @@ Future<ProviderContainer> _pumpApp(
   _RouterAuthController controller,
 ) async {
   final container = ProviderContainer(
-    overrides: [authControllerProvider.overrideWith(() => controller)],
+    overrides: [
+      authControllerProvider.overrideWith(() => controller),
+      viewingProfileControllerProvider.overrideWith(
+        _RouterProfileController.new,
+      ),
+    ],
   );
   addTearDown(container.dispose);
   await tester.pumpWidget(
@@ -282,6 +291,12 @@ Future<ProviderContainer> _pumpApp(
   );
   await tester.pump();
   return container;
+}
+
+class _RouterProfileController extends ViewingProfileController {
+  @override
+  Future<ViewingProfile> build() async =>
+      const ViewingProfile(id: 'profile-1', name: 'Toby Viewer');
 }
 
 class _RouterAuthController extends AuthController {
