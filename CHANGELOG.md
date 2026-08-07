@@ -4,6 +4,8 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-08-07
+
 ### Added
 
 - A Firebase-owned single viewing profile experience with profile entry,
@@ -19,7 +21,12 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 - The protected post-authentication destination now enters the account's sole
   viewing profile instead of the v0.3 authenticated foundation placeholder.
-- The roadmap marks v0.3.0 complete and v0.4.0 in progress.
+- The roadmap marks v0.3.0 and v0.4.0 complete.
+
+### Product review
+
+- The Account and Single Profile milestone was accepted for this checkpoint;
+  additional visual polish was intentionally deferred.
 
 ## [0.3.0] - 2026-08-06
 

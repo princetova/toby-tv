@@ -28,7 +28,7 @@ Implement secure account registration, user verification, login, session handlin
 
 ## v0.4.0 — Account and single profile
 
-**Status:** In progress.
+**Status:** Completed.
 
 Implement account management and the single viewing profile. Enforce that one account belongs to one user and has no more than one profile.
 
