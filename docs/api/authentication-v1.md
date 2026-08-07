@@ -40,3 +40,15 @@ and invalid or revoked Firebase tokens fail with the shared safe error envelope.
 
 Historical custom verification and session tables remain in PostgreSQL for
 migration safety, but their endpoints and credential logic are not active.
+
+## Single viewing profile
+
+The following endpoints require a verified Firebase ID token and derive the
+owner solely from its `uid`; request bodies never accept a user or owner id.
+
+- `GET /profile` returns the caller's sole viewing profile.
+- `POST /profile` creates it and returns `409` if one already exists.
+- `PATCH /profile` updates its name or future-facing avatar key.
+
+The profile name contains 1-80 characters. Another Firebase user receives
+`404` rather than access to a profile they do not own.

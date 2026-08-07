@@ -2,6 +2,32 @@
 
 All notable changes to TOBY TV will be documented in this file. The format follows the principles of Keep a Changelog, and the project intends to use Semantic Versioning once release artifacts exist.
 
+## [Unreleased]
+
+## [0.4.0] - 2026-08-07
+
+### Added
+
+- A Firebase-owned single viewing profile experience with profile entry,
+  loading transition, responsive bottom navigation and a More account sheet.
+- Functional Manage Profile, Account and Sign Out destinations, plus bounded
+  App Settings and Help placeholders for later milestones.
+- Authenticated viewing-profile GET, create and update endpoints scoped only
+  by the verified Firebase uid.
+- A non-destructive `viewing_profiles` migration whose unique `user_id`
+  constraint enforces one profile per TOBY TV account.
+
+### Changed
+
+- The protected post-authentication destination now enters the account's sole
+  viewing profile instead of the v0.3 authenticated foundation placeholder.
+- The roadmap marks v0.3.0 and v0.4.0 complete.
+
+### Product review
+
+- The Account and Single Profile milestone was accepted for this checkpoint;
+  additional visual polish was intentionally deferred.
+
 ## [0.3.0] - 2026-08-06
 
 ### Added

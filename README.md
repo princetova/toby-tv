@@ -6,11 +6,13 @@ The product follows a deliberately simple account model: one account belongs to 
 
 ## Development status
 
-The repository has completed **v0.2.0 — Design System and Onboarding**. The Flutter application under `apps/mobile` now includes the approved cinematic splash, reusable design-system foundations, and the two-card onboarding experience, with Android, iOS, and development-preview Web support.
+The repository has released **v0.3.0 — Authentication** with Firebase-backed
+registration, verification, password reset, session restoration and protected
+NestJS profile synchronization.
 
-Authentication is in progress on `feature/authentication`. Profiles, catalogue
-functionality, video playback, the admin dashboard, and production
-infrastructure remain future milestone work.
+Account management and the single viewing profile are in progress on
+`feature/account-single-profile`. Catalogue functionality, video playback, the
+admin dashboard and production infrastructure remain future milestone work.
 
 ## System overview
 

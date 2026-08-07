@@ -4,6 +4,8 @@ NestJS modular-monolith backend for TOBY TV. Firebase Authentication owns
 registration, email verification, password sign-in, password reset, persisted
 sessions, and sign-out. NestJS verifies Firebase ID tokens and stores the TOBY
 TV profile and marketing preference in PostgreSQL.
+The v0.4.0 slice adds the account's sole viewing profile, scoped by the
+verified Firebase uid and enforced by a unique PostgreSQL owner constraint.
 
 ## Local setup
 

@@ -21,5 +21,6 @@ import { AuthController } from './presentation/auth.controller.js';
       useClass: FirebaseAdminTokenVerifier,
     },
   ],
+  exports: [AccessTokenGuard, FIREBASE_TOKEN_VERIFIER],
 })
 export class AuthModule {}

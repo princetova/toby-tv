@@ -94,15 +94,17 @@ flutter analyze
 
 ## Current limitations
 
-- The implemented product UI currently covers splash, onboarding, account
-  creation, email verification, email/password sign-in, and the authenticated
-  foundation placeholder.
+- The implemented product UI covers splash, onboarding, account creation,
+  email verification, email/password sign-in, profile entry, profile editing,
+  account details, responsive bottom navigation and sign out.
 - Optional email-code/passwordless sign-in remains disabled.
 - Firebase password-reset email is implemented; compromised-password screening
   remains a future production control.
-- Account management and the single-profile experience begin in v0.4.0.
+- Profile avatar uploads remain future work; v0.4.0 uses a neutral generated
+  placeholder without adding a storage service.
 - Movies, series, episodes, search, My List, and Continue Watching are not implemented.
 - Video processing, HLS playback, storage, and CDN delivery are not implemented.
-- The backend currently contains only the authentication and health modules.
+- The backend currently contains authentication, single-profile and health
+  modules.
 - The admin-dashboard application does not exist yet.
 - Production deployment, signing, monitoring, and release configuration are not included.
