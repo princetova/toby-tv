@@ -6,13 +6,14 @@ The product follows a deliberately simple account model: one account belongs to 
 
 ## Development status
 
-The repository has released **v0.3.0 — Authentication** with Firebase-backed
-registration, verification, password reset, session restoration and protected
-NestJS profile synchronization.
+The repository has completed **v0.5.0 — Catalogue and Licensed Demo
+Playback**, building on Firebase-backed authentication and the protected,
+one-profile-per-account viewer experience. It includes catalogue browsing and
+a public CC BY 3.0 Big Buck Bunny Mux playback demonstration.
 
-Account management and the single viewing profile are in progress on
-`feature/account-single-profile`. Catalogue functionality, video playback, the
-admin dashboard and production infrastructure remain future milestone work.
+Personalized Home, Search, My List, Continue Watching, protected production
+playback, the admin dashboard and production infrastructure remain future
+milestone work.
 
 ## System overview
 

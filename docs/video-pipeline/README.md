@@ -1,6 +1,10 @@
 # Video Pipeline Documentation
 
-This directory will describe the authorized media-ingestion, processing, storage, and delivery pipeline. No video pipeline is implemented in v0.0.1.
+This directory describes the planned production media-ingestion, processing,
+storage and delivery pipeline. v0.5.0 includes only a public Mux HLS
+demonstration of CC BY 3.0 Big Buck Bunny; it does not implement protected
+ingest, signed authorization, commercial-rights enforcement or production
+monitoring.
 
 ## Planned workflow
 

@@ -21,12 +21,17 @@ class ProfileLoadingScreen extends StatelessWidget {
       backgroundColor: Colors.black,
       body: SafeArea(
         child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.large),
+          child: Semantics(
+            label: message,
+            liveRegion: true,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ProfileAvatar(name: profile?.name ?? 'TOBY', size: 138),
+                ProfileAvatar(
+                  name: profile?.name ?? 'TOBY',
+                  avatarRef: profile?.avatarKey,
+                  size: 138,
+                ),
                 const SizedBox(height: AppSpacing.extraLarge),
                 const SizedBox(
                   width: 54,
@@ -36,14 +41,6 @@ class ProfileLoadingScreen extends StatelessWidget {
                     strokeWidth: 6,
                     semanticsLabel: 'Loading profile',
                   ),
-                ),
-                const SizedBox(height: AppSpacing.medium),
-                Text(
-                  message,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyLarge?.copyWith(color: AppColors.muted),
-                  textAlign: TextAlign.center,
                 ),
               ],
             ),

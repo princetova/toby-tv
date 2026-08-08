@@ -96,15 +96,20 @@ flutter analyze
 
 - The implemented product UI covers splash, onboarding, account creation,
   email verification, email/password sign-in, profile entry, profile editing,
-  account details, responsive bottom navigation and sign out.
+  account details, responsive bottom navigation, catalogue browsing, movie and
+  series details, season selection, episode information and sign out.
 - Optional email-code/passwordless sign-in remains disabled.
 - Firebase password-reset email is implemented; compromised-password screening
   remains a future production control.
-- Profile avatar uploads remain future work; v0.4.0 uses a neutral generated
-  placeholder without adding a storage service.
-- Movies, series, episodes, search, My List, and Continue Watching are not implemented.
+- Profile avatar uploads remain future work; a saved resolved HTTPS avatar is
+  displayed when available, otherwise the profile uses neutral initials.
+- Search, personalized Home, My List, and Continue Watching are not implemented.
+- Catalogue artwork slots consume fully resolved HTTPS references returned by
+  NestJS and remain independent of the eventual storage or CDN provider.
+- Missing, invalid or failed artwork references use a neutral branded fallback;
+  media upload and production artwork management remain future work.
 - Video processing, HLS playback, storage, and CDN delivery are not implemented.
-- The backend currently contains authentication, single-profile and health
-  modules.
+- The backend currently contains authentication, single-profile, catalogue and
+  health modules.
 - The admin-dashboard application does not exist yet.
 - Production deployment, signing, monitoring, and release configuration are not included.

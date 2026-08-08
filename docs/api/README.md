@@ -1,6 +1,7 @@
 # API Documentation
 
-This directory will contain TOBY TV API contracts and conventions. No production endpoint is implemented or promised by v0.0.1.
+This directory contains the versioned TOBY TV API contracts and conventions
+implemented through reviewed milestones.
 
 ## Planned contents
 
@@ -16,3 +17,8 @@ This directory will contain TOBY TV API contracts and conventions. No production
 - generated or reviewed OpenAPI documentation.
 
 Contracts must distinguish viewer, administrator, worker, and internal responsibilities. Clients may request operations, but trusted backend rules remain authoritative for account access, publication, content rights, and playback eligibility.
+
+Implemented contracts:
+
+- [Authentication API v1](authentication-v1.md)
+- [Catalogue API v1](catalogue-v1.md)

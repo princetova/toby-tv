@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../design_system/tokens/app_colors.dart';
-
 class TobyBottomNavigation extends StatelessWidget {
   const TobyBottomNavigation({
     required this.currentIndex,
@@ -22,27 +20,45 @@ class TobyBottomNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFF171717),
-      elevation: 18,
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 72,
-          child: Row(
-            children: [
-              for (var index = 0; index < _items.length; index++)
-                Expanded(
-                  child: _NavigationItem(
-                    icon: currentIndex == index
-                        ? _items[index].$2
-                        : _items[index].$1,
-                    label: _items[index].$3,
-                    selected: currentIndex == index,
-                    onTap: () => onSelected(index),
-                  ),
-                ),
-            ],
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(10, 0, 10, 9),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xFF171719),
+          borderRadius: BorderRadius.circular(17),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0xB8000000),
+              blurRadius: 24,
+              spreadRadius: 3,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(17),
+          child: SizedBox(
+            height: 66,
+            child: Material(
+              color: Colors.transparent,
+              child: Row(
+                children: [
+                  for (var index = 0; index < _items.length; index++)
+                    Expanded(
+                      child: _NavigationItem(
+                        icon: currentIndex == index
+                            ? _items[index].$2
+                            : _items[index].$1,
+                        label: _items[index].$3,
+                        selected: currentIndex == index,
+                        onTap: () => onSelected(index),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -65,29 +81,43 @@ class _NavigationItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? Colors.white : AppColors.muted;
+    final color = selected ? Colors.white : const Color(0xFF8E8E93);
     return Semantics(
       selected: selected,
       button: true,
       label: label,
-      child: InkResponse(
+      child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 7),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? Colors.white.withValues(alpha: 0.055)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(13),
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: color, size: 28),
+              Icon(icon, color: color, size: selected ? 26 : 25),
               const SizedBox(height: 2),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 11,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              Expanded(
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 10.5,
+                        height: 1,
+                        fontWeight: selected
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
               ),
