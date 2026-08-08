@@ -7,7 +7,8 @@ catalogue module.
 
 - `catalogue_titles`: common movie/series metadata, kind, unique slug,
   publication state, availability, poster/backdrop references and movie
-  runtime.
+  runtime. Optional playback-provider/reference and licence, attribution and
+  rights-source fields describe authorized playable media.
 - `catalogue_genres`: unique normalized genre names and slugs.
 - `catalogue_title_genres`: composite-key many-to-many title membership.
 - `catalogue_seasons`: ordered series children with unique
@@ -15,8 +16,10 @@ catalogue module.
 - `catalogue_episodes`: ordered season children with unique
   `(season_id, episode_number)`.
 
-PostgreSQL stores only metadata and asset-reference strings. No image, video,
-Firebase credential or playback token is stored in these tables.
+PostgreSQL stores only metadata and asset-reference strings. The Mux playback
+reference used by the public Big Buck Bunny demo is public. No image, video,
+Firebase credential, Mux secret or private playback token is stored in these
+tables.
 
 ## Visibility rules
 
@@ -37,6 +40,7 @@ and series to satisfy the same rules. Published records require `published_at`.
   null.
 - Availability end must be later than availability start when both exist.
 - Composite uniqueness preserves deterministic season and episode ordering.
+- Playback provider and reference are either both present or both null.
 - Kind/publication/order, publication/window, genre joins and parent/order paths
   are indexed for bounded viewer reads.
 

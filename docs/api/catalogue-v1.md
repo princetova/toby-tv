@@ -32,6 +32,10 @@ series and season visibility is required before episodes are returned.
       "runtimeMinutes": 104,
       "posterRef": "abstract://catalogue/lumen-drift/poster",
       "backdropRef": "abstract://catalogue/lumen-drift/backdrop",
+      "playback": null,
+      "licenceName": null,
+      "attributionText": null,
+      "rightsSourceUrl": null,
       "availableFrom": "2026-01-01T00:00:00.000Z",
       "availableUntil": "2028-01-01T00:00:00.000Z",
       "genres": [{ "name": "Drama", "slug": "drama" }]
@@ -50,6 +54,13 @@ series and season visibility is required before episodes are returned.
 Both return the title representation shown above. A wrong kind, unknown slug,
 or unavailable record returns the normal API error envelope with
 `MOVIE_NOT_FOUND` or `SERIES_NOT_FOUND` and status 404.
+
+For the v0.5 Big Buck Bunny demonstration, `playback` contains `provider`, the
+public `playbackId`, and the fully resolved HTTPS `streamUrl`. The title also
+returns `licenceName`, `attributionText` and `rightsSourceUrl`. These values are
+public delivery and attribution metadata; the API never returns Mux credentials
+or a private signing secret. Other titles return `null` playback and rights
+fields when no authorized playable media is attached.
 
 ## Seasons and episodes
 

@@ -6,13 +6,14 @@ The product follows a deliberately simple account model: one account belongs to 
 
 ## Development status
 
-The repository has released **v0.4.0 — Account and Single Profile**, building
-on Firebase-backed authentication with a protected, one-profile-per-account
-viewer experience.
+The repository has completed **v0.5.0 — Catalogue and Licensed Demo
+Playback**, building on Firebase-backed authentication and the protected,
+one-profile-per-account viewer experience. It includes catalogue browsing and
+a public CC BY 3.0 Big Buck Bunny Mux playback demonstration.
 
-Catalogue, movie, series, season and episode foundations are in progress on
-`feature/catalogue`. Personalized discovery, playback, the admin dashboard and
-production infrastructure remain future milestone work.
+Personalized Home, Search, My List, Continue Watching, protected production
+playback, the admin dashboard and production infrastructure remain future
+milestone work.
 
 ## System overview
 

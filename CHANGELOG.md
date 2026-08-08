@@ -4,6 +4,8 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-08-08
+
 ### Added
 
 - An authenticated non-personalized catalogue browser with movie/series and
@@ -15,12 +17,33 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 - Firebase-protected NestJS catalogue browsing and detail endpoints that expose
   only published, currently available viewer metadata.
 - A fail-closed, insert-only fictional development catalogue seed command.
+- Public Mux HLS playback of the CC BY 3.0 Big Buck Bunny demonstration without
+  storing the source video, Mux credentials or private playback tokens.
+- A responsive Flutter movie player with loading and error states, play/pause,
+  seeking, elapsed and total duration, Retry, Back, fullscreen presentation and
+  lifecycle-safe controller cleanup on Android and Web.
+- Catalogue playback and rights metadata for provider, public playback ID,
+  licence, attribution and source URL, including visible Blender Foundation
+  attribution on the Big Buck Bunny details screen.
 
 ### Changed
 
 - The v0.4 Home placeholder now hosts the v0.5 non-personalized catalogue while
-  Search, personalized discovery, downloads and playback remain bounded later
-  milestones.
+  Search, personalized discovery, downloads and protected production playback
+  remain bounded later milestones.
+
+### Validated
+
+- Completed manual Chrome playback of Big Buck Bunny through the authenticated
+  Flutter Web, NestJS catalogue and Supabase PostgreSQL development path.
+- Confirmed formatting, Flutter analysis, all 120 Flutter tests, the Flutter
+  Web release build, API health, additive migration status and repository
+  hygiene.
+
+### Boundaries
+
+- This release does not claim production DRM, signed playback authorization,
+  downloads, protected ingest or licensed commercial catalogue content.
 
 ## [0.4.0] - 2026-08-07
 

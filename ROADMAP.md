@@ -34,9 +34,12 @@ Implement account management and the single viewing profile. Enforce that one ac
 
 ## v0.5.0 — Catalogue, movies, series and episodes
 
-**Status:** In progress.
+**Status:** Completed.
 
-Implement the authorized catalogue model and viewer experiences for movies, series, seasons, episodes, metadata, availability, and publication state.
+Implement the authorized catalogue model and viewer experiences for movies,
+series, seasons, episodes, metadata, availability, and publication state. This
+milestone includes a public CC-licensed Big Buck Bunny demonstration through
+Mux; it is not the production protected-playback architecture.
 
 ## v0.6.0 — Home, search, My List and Continue Watching
 
@@ -44,7 +47,10 @@ Implement discovery, search, saved titles, viewing progress, Continue Watching, 
 
 ## v0.7.0 — HLS processing and video player
 
-Implement the approved ingest and HLS-processing workflow, object-storage and CDN integration, signed playback authorization, player experience, progress reporting, monitoring, and failure recovery.
+Implement the production-grade protected ingest and HLS-processing workflow,
+object-storage and CDN integration, signed playback authorization, monitoring,
+and playback failure recovery. The public v0.5 demo does not satisfy these
+production security, rights-enforcement, or operational requirements.
 
 ## v0.8.0 — Admin dashboard and legal content pipeline
 
