@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../design_system/tokens/app_colors.dart';
 import '../../domain/catalogue_models.dart';
-import 'abstract_catalogue_artwork.dart';
+import 'catalogue_artwork.dart';
 
 class CatalogueTitleCard extends StatelessWidget {
   const CatalogueTitleCard({
@@ -28,8 +28,10 @@ class CatalogueTitleCard extends StatelessWidget {
           Expanded(
             child: SizedBox(
               width: double.infinity,
-              child: AbstractCatalogueArtwork(
-                seed: title.posterRef ?? title.slug,
+              child: CatalogueArtwork(
+                reference: title.posterRef,
+                variant: CatalogueArtworkVariant.poster,
+                borderRadius: 18,
               ),
             ),
           ),

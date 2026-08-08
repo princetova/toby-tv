@@ -72,7 +72,11 @@ void main() {
     await tester.pump();
 
     expect(find.byType(FoundationScreen), findsOneWidget);
-    expect(find.text('Who’s watching?'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('profile-entry-cinematic-layout')),
+      findsOneWidget,
+    );
+    expect(find.text('Who’s watching?'), findsNothing);
   });
 
   testWidgets('signing out returns to onboarding', (tester) async {

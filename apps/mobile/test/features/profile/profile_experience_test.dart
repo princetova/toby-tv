@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/auth/domain/auth_models.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
+import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
 import 'package:toby_tv/features/foundation/presentation/foundation_screen.dart';
 import 'package:toby_tv/features/profile/application/viewing_profile_controller.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
@@ -13,6 +14,7 @@ import 'package:toby_tv/features/profile/presentation/more_sheet.dart';
 import 'package:toby_tv/features/profile/presentation/profile_app_shell.dart';
 import 'package:toby_tv/features/profile/presentation/profile_entry_screen.dart';
 import 'package:toby_tv/features/profile/presentation/profile_loading_screen.dart';
+import 'package:toby_tv/features/profile/presentation/toby_bottom_navigation.dart';
 
 const user = AuthUser(
   id: 'user-1',
@@ -30,6 +32,20 @@ void main() {
     await tester.pump();
 
     expect(find.byType(ProfileEntryScreen), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('profile-entry-cinematic-layout')),
+      findsOneWidget,
+    );
+    expect(find.text('Who’s watching?'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('profile-entry-hero-fallback')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('profile-avatar-initials')),
+      findsOneWidget,
+    );
+    expect(find.text('Toby Viewer'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
     await tester.pump();
     expect(find.byType(ProfileLoadingScreen), findsOneWidget);
@@ -37,6 +53,82 @@ void main() {
     expect(find.byType(ProfileAppShell), findsOneWidget);
     expect(find.text('Home'), findsNWidgets(2));
     expect(find.text('More'), findsOneWidget);
+  });
+
+  testWidgets('profile entry uses catalogue and saved viewing-profile state', (
+    tester,
+  ) async {
+    const savedProfile = ViewingProfile(
+      id: 'profile-saved',
+      name: 'Amina Viewer',
+      avatarKey: 'https://media.example.test/amina-avatar.webp',
+    );
+    final controller = _StaticProfileController(savedProfile);
+    await tester.pumpWidget(
+      _harness(
+        controller,
+        onSignOut: () {},
+        catalogueController: _FeaturedCatalogueController(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Amina Viewer'), findsOneWidget);
+    expect(
+      find.byKey(
+        const ValueKey(
+          'profile-avatar-network-https://media.example.test/amina-avatar.webp',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(
+        const ValueKey(
+          'catalogue-artwork-network-https://media.example.test/feature-backdrop.webp',
+        ),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('floating bottom navigation preserves all five destinations', (
+    tester,
+  ) async {
+    final controller = _ProfileController();
+    await tester.pumpWidget(_harness(controller, onSignOut: () {}));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
+    await tester.pump(const Duration(milliseconds: 700));
+
+    final navigation = find.byType(TobyBottomNavigation);
+    expect(navigation, findsOneWidget);
+    for (final label in [
+      'Home',
+      'Search',
+      'Coming Soon',
+      'Downloads',
+      'More',
+    ]) {
+      expect(find.text(label), label == 'Home' ? findsWidgets : findsOneWidget);
+    }
+    final safeArea = tester.widget<SafeArea>(
+      find.descendant(of: navigation, matching: find.byType(SafeArea)).first,
+    );
+    expect(safeArea.minimum.left, 10);
+    expect(safeArea.minimum.right, 10);
+    expect(safeArea.minimum.bottom, 9);
+
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Search is planned for the next discovery milestone.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing here just yet'), findsOneWidget);
   });
 
   testWidgets('More opens functional profile, account and sign-out actions', (
@@ -97,6 +189,8 @@ void main() {
   for (final testCase in [
     (const Size(393, 852), 1.0),
     (const Size(430, 932), 1.0),
+    (const Size(320, 640), 1.0),
+    (const Size(768, 1024), 1.0),
     (const Size(393, 852), 2.0),
   ]) {
     testWidgets(
@@ -121,12 +215,17 @@ void main() {
 Widget _harness(
   ViewingProfileController controller, {
   required VoidCallback onSignOut,
+  CatalogueController? catalogueController,
   double textScale = 1,
 }) {
+  final resolvedCatalogueController =
+      catalogueController ?? _EmptyCatalogueController();
   return ProviderScope(
     overrides: [
       viewingProfileControllerProvider.overrideWith(() => controller),
-      catalogueControllerProvider.overrideWith(_EmptyCatalogueController.new),
+      catalogueControllerProvider.overrideWith(
+        () => resolvedCatalogueController,
+      ),
     ],
     child: MaterialApp(
       theme: AppTheme.dark,
@@ -145,6 +244,36 @@ class _EmptyCatalogueController extends CatalogueController {
   @override
   Future<CatalogueState> build() async =>
       const CatalogueState(items: [], genres: [], filter: CatalogueFilter());
+}
+
+class _FeaturedCatalogueController extends CatalogueController {
+  @override
+  Future<CatalogueState> build() async => const CatalogueState(
+    items: [
+      CatalogueTitle(
+        id: 'feature',
+        kind: CatalogueKind.movie,
+        title: 'Featured title',
+        slug: 'featured-title',
+        synopsis: 'A dynamically supplied featured catalogue title.',
+        releaseYear: 2026,
+        maturityRating: 'PG',
+        backdropRef: 'https://media.example.test/feature-backdrop.webp',
+        genres: [],
+      ),
+    ],
+    genres: [],
+    filter: CatalogueFilter(),
+  );
+}
+
+class _StaticProfileController extends ViewingProfileController {
+  _StaticProfileController(this.profile);
+
+  final ViewingProfile profile;
+
+  @override
+  Future<ViewingProfile> build() async => profile;
 }
 
 class _FailingProfileController extends ViewingProfileController {

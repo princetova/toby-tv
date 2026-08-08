@@ -106,6 +106,7 @@ class _ProfileAppShellState extends State<ProfileAppShell> {
     ];
     return Scaffold(
       backgroundColor: Colors.black,
+      extendBody: true,
       body: IndexedStack(index: _index, children: screens),
       bottomNavigationBar: TobyBottomNavigation(
         currentIndex: _index,

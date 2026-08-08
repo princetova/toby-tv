@@ -101,11 +101,13 @@ flutter analyze
 - Optional email-code/passwordless sign-in remains disabled.
 - Firebase password-reset email is implemented; compromised-password screening
   remains a future production control.
-- Profile avatar uploads remain future work; v0.4.0 uses a neutral generated
-  placeholder without adding a storage service.
+- Profile avatar uploads remain future work; a saved resolved HTTPS avatar is
+  displayed when available, otherwise the profile uses neutral initials.
 - Search, personalized Home, My List, and Continue Watching are not implemented.
-- Catalogue artwork uses abstract Flutter-rendered placeholders; media upload
-  and production artwork delivery remain future work.
+- Catalogue artwork slots consume fully resolved HTTPS references returned by
+  NestJS and remain independent of the eventual storage or CDN provider.
+- Missing, invalid or failed artwork references use a neutral branded fallback;
+  media upload and production artwork management remain future work.
 - Video processing, HLS playback, storage, and CDN delivery are not implemented.
 - The backend currently contains authentication, single-profile, catalogue and
   health modules.

@@ -10,7 +10,7 @@ import 'catalogue_home_selector.dart';
 import 'categories_overlay.dart';
 import 'movie_details_screen.dart';
 import 'series_details_screen.dart';
-import 'widgets/abstract_catalogue_artwork.dart';
+import 'widgets/catalogue_artwork.dart';
 import 'widgets/catalogue_home_widgets.dart';
 import 'widgets/catalogue_states.dart';
 
@@ -56,7 +56,8 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
               .toList(growable: false)
         : CatalogueHomeSelector.forCategory(state.items, _category);
     final palette = catalogueArtworkPalette(
-      visibleTitles.isEmpty ? 'toby-tv-home' : visibleTitles.first.slug,
+      variant: CatalogueArtworkVariant.backdrop,
+      seed: visibleTitles.isEmpty ? 0 : visibleTitles.first.id.hashCode,
     );
 
     return DecoratedBox(
@@ -69,13 +70,10 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
               palette.first.withValues(alpha: 0.76),
               Colors.black,
             ),
-            Color.alphaBlend(
-              palette.last.withValues(alpha: 0.38),
-              Colors.black,
-            ),
+            Color.alphaBlend(palette[1].withValues(alpha: 0.5), Colors.black),
             Colors.black,
           ],
-          stops: const [0, 0.24, 0.55],
+          stops: const [0, 0.34, 0.68],
         ),
       ),
       child: SafeArea(
@@ -93,18 +91,25 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
               )
             else ...[
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.screenHorizontal,
-                    AppSpacing.small,
-                    AppSpacing.screenHorizontal,
-                    AppSpacing.large,
-                  ),
-                  child: CatalogueFeaturedHero(
-                    title: visibleTitles.first,
-                    onOpen: () => _openTitle(visibleTitles.first),
-                    onPlay: () => _showMessage('Playback coming in v0.7'),
-                    onMyList: () => _showMessage('My List is coming in v0.6'),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 470),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.screenHorizontal,
+                        AppSpacing.small,
+                        AppSpacing.screenHorizontal,
+                        AppSpacing.large,
+                      ),
+                      child: CatalogueFeaturedHero(
+                        title: visibleTitles.first,
+                        onOpen: () => _openTitle(visibleTitles.first),
+                        onPlay: () => _showMessage('Playback coming in v0.7'),
+                        onMyList: () =>
+                            _showMessage('My List is coming in v0.6'),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -119,6 +124,7 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
                     padding: const EdgeInsets.only(bottom: AppSpacing.large),
                     child: CatalogueHomeRail(
                       title: title,
+                      presentationIndex: index,
                       titles: CatalogueHomeSelector.forRail(
                         visibleTitles,
                         index,
@@ -132,7 +138,7 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
                   );
                 },
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              const SliverToBoxAdapter(child: SizedBox(height: 110)),
             ],
           ],
         ),
@@ -152,13 +158,13 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
       children: [
         const Row(
           children: [
-            TobyTvCompactMark(),
-            SizedBox(width: 13),
+            TobyHomeBrand(),
+            SizedBox(width: 9),
             Text(
               'Home',
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 22,
+                fontSize: 18,
                 height: 1,
                 fontWeight: FontWeight.w800,
               ),
@@ -278,20 +284,23 @@ class _CatalogueHomeLoading extends StatelessWidget {
         children: [
           const Row(
             children: [
-              TobyTvCompactMark(),
-              SizedBox(width: 13),
+              TobyHomeBrand(),
+              SizedBox(width: 9),
               Text(
                 'Home',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
               ),
             ],
           ),
           const SizedBox(height: 68),
-          Container(
-            height: 255,
-            decoration: BoxDecoration(
-              color: const Color(0xFF202534),
-              borderRadius: BorderRadius.circular(18),
+          Center(
+            child: Container(
+              width: 390,
+              height: 500,
+              decoration: BoxDecoration(
+                color: const Color(0xFF202534),
+                borderRadius: BorderRadius.circular(18),
+              ),
             ),
           ),
           const SizedBox(height: 28),

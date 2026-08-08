@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../domain/catalogue_models.dart';
-import 'widgets/abstract_catalogue_artwork.dart';
+import 'widgets/catalogue_artwork.dart';
 
 class EpisodeList extends StatelessWidget {
   const EpisodeList({
@@ -54,15 +54,15 @@ class _EpisodeTile extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxWidth < 340;
+            final artworkWidth = compact ? 102.0 : 132.0;
             final artwork = SizedBox(
-              width: compact ? 102 : 132,
-              height: compact ? 68 : 82,
-              child: AbstractCatalogueArtwork(
-                seed: episode.artworkRef ?? episode.id,
+              width: artworkWidth,
+              height:
+                  artworkWidth / CatalogueArtworkVariant.backdrop.aspectRatio,
+              child: CatalogueArtwork(
+                reference: episode.artworkRef,
+                variant: CatalogueArtworkVariant.backdrop,
                 borderRadius: 12,
-                icon: episode.isAvailable
-                    ? Icons.play_arrow_rounded
-                    : Icons.lock_outline_rounded,
               ),
             );
             final details = Expanded(

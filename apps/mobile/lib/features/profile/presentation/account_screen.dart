@@ -38,7 +38,13 @@ class AccountScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const SizedBox(height: AppSpacing.medium),
-                  Center(child: ProfileAvatar(name: profile.name, size: 112)),
+                  Center(
+                    child: ProfileAvatar(
+                      name: profile.name,
+                      avatarRef: profile.avatarKey,
+                      size: 112,
+                    ),
+                  ),
                   const SizedBox(height: AppSpacing.large),
                   _AccountCard(
                     children: [

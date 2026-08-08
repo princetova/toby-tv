@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../design_system/tokens/app_colors.dart';
 import '../../../../design_system/tokens/app_spacing.dart';
 import '../../domain/catalogue_models.dart';
-import 'abstract_catalogue_artwork.dart';
+import 'catalogue_artwork.dart';
 
 class CatalogueDetailLayout extends StatelessWidget {
   const CatalogueDetailLayout({
@@ -82,12 +82,9 @@ class _Hero extends StatelessWidget {
     child: Stack(
       fit: StackFit.expand,
       children: [
-        AbstractCatalogueArtwork(
-          seed: title.backdropRef ?? title.slug,
-          borderRadius: 0,
-          icon: title.kind == CatalogueKind.movie
-              ? Icons.local_movies_outlined
-              : Icons.tv_rounded,
+        CatalogueArtwork(
+          reference: title.backdropRef,
+          variant: CatalogueArtworkVariant.backdrop,
         ),
         const DecoratedBox(
           decoration: BoxDecoration(

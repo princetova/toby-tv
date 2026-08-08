@@ -88,6 +88,7 @@ class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
                     Center(
                       child: ProfileAvatar(
                         name: _nameController.text,
+                        avatarRef: widget.profile.avatarKey,
                         size: 132,
                       ),
                     ),

@@ -5,7 +5,7 @@ import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../application/catalogue_controller.dart';
 import '../domain/catalogue_models.dart';
-import 'widgets/abstract_catalogue_artwork.dart';
+import 'widgets/catalogue_artwork.dart';
 import 'widgets/catalogue_states.dart';
 
 class EpisodeInformationScreen extends ConsumerWidget {
@@ -39,19 +39,14 @@ class EpisodeInformationScreen extends ConsumerWidget {
         error: (_, _) => CatalogueErrorState(
           onRetry: () => ref.invalidate(episodeDetailsProvider(request)),
         ),
-        data: (value) =>
-            _EpisodeInformationBody(seriesSlug: seriesSlug, episode: value),
+        data: (value) => _EpisodeInformationBody(episode: value),
       ),
     );
   }
 }
 
 class _EpisodeInformationBody extends StatelessWidget {
-  const _EpisodeInformationBody({
-    required this.seriesSlug,
-    required this.episode,
-  });
-  final String seriesSlug;
+  const _EpisodeInformationBody({required this.episode});
   final CatalogueEpisode episode;
 
   @override
@@ -72,9 +67,10 @@ class _EpisodeInformationBody extends StatelessWidget {
             children: [
               AspectRatio(
                 aspectRatio: 16 / 9,
-                child: AbstractCatalogueArtwork(
-                  seed: episode.artworkRef ?? '$seriesSlug-${episode.id}',
-                  icon: Icons.tv_rounded,
+                child: CatalogueArtwork(
+                  reference: episode.artworkRef,
+                  variant: CatalogueArtworkVariant.backdrop,
+                  borderRadius: 18,
                 ),
               ),
               const SizedBox(height: AppSpacing.large),
