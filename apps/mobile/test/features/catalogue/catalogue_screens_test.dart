@@ -208,7 +208,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('catalogue-hero-play')));
     await tester.pump();
-    expect(find.text('Playback coming in v0.7'), findsOneWidget);
+    expect(
+      find.text('Playback is not available for this title.'),
+      findsOneWidget,
+    );
 
     await _pumpHome(tester, FakeCatalogueRepository());
     await tester.pumpAndSettle();

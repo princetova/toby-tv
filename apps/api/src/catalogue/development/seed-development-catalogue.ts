@@ -11,9 +11,11 @@ const ids = {
   drama: '10000000-0000-4000-8000-000000000001',
   mystery: '10000000-0000-4000-8000-000000000002',
   scienceFiction: '10000000-0000-4000-8000-000000000003',
+  animation: '10000000-0000-4000-8000-000000000004',
   lumenDrift: '20000000-0000-4000-8000-000000000001',
   quietCircuit: '20000000-0000-4000-8000-000000000002',
   atlasStation: '20000000-0000-4000-8000-000000000003',
+  bigBuckBunny: '20000000-0000-4000-8000-000000000004',
   atlasSeasonOne: '30000000-0000-4000-8000-000000000001',
   atlasSeasonTwo: '30000000-0000-4000-8000-000000000002',
 } as const;
@@ -40,6 +42,7 @@ export async function seedDevelopmentCatalogue(
             name: 'Science Fiction',
             slug: 'science-fiction',
           },
+          { id: ids.animation, name: 'Animation', slug: 'animation' },
         ],
       }),
       prisma.catalogueTitle.createMany({
@@ -163,6 +166,43 @@ export async function seedDevelopmentCatalogue(
         })),
       }),
     ]);
+    const existingBigBuckBunny = await prisma.catalogueTitle.findUnique({
+      where: { slug: 'big-buck-bunny' },
+      select: { id: true },
+    });
+    if (!existingBigBuckBunny) {
+      await prisma.catalogueTitle.create({
+        data: {
+          id: ids.bigBuckBunny,
+          kind: 'MOVIE',
+          title: 'Big Buck Bunny',
+          slug: 'big-buck-bunny',
+          synopsis:
+            'Big Buck Bunny is a 2008 open animated short created by the Blender Foundation.',
+          releaseYear: 2008,
+          maturityRating: 'G',
+          runtimeMinutes: 10,
+          posterRef:
+            'https://image.mux.com/O5EdQFELKI1GDL5p3GUPzcB8A9cR003GZVf6Eegoh3R8/thumbnail.jpg',
+          backdropRef:
+            'https://image.mux.com/O5EdQFELKI1GDL5p3GUPzcB8A9cR003GZVf6Eegoh3R8/thumbnail.jpg',
+          playbackProvider: 'MUX',
+          playbackRef: 'O5EdQFELKI1GDL5p3GUPzcB8A9cR003GZVf6Eegoh3R8',
+          licenceName: 'Creative Commons Attribution 3.0',
+          attributionText:
+            'Big Buck Bunny\n© 2008 Blender Foundation | www.bigbuckbunny.org\nLicensed under CC BY 3.0',
+          rightsSourceUrl: 'https://www.bigbuckbunny.org/',
+          publicationState: 'PUBLISHED',
+          availableFrom,
+          availableUntil,
+          publishedAt: now,
+          updatedAt: now,
+          genres: {
+            create: { genre: { connect: { slug: 'animation' } } },
+          },
+        },
+      });
+    }
   } finally {
     await prisma.$disconnect();
   }

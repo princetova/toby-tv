@@ -10,6 +10,24 @@ export interface CatalogueAvailability {
   readonly availableUntil: Date | null;
 }
 
+export interface CataloguePlayback {
+  readonly provider: 'MUX';
+  readonly playbackId: string;
+  readonly streamUrl: string;
+}
+
+export function resolveCataloguePlayback(
+  provider: 'MUX' | null,
+  playbackId: string | null,
+): CataloguePlayback | null {
+  if (provider !== 'MUX' || !playbackId) return null;
+  return {
+    provider,
+    playbackId,
+    streamUrl: `https://stream.mux.com/${encodeURIComponent(playbackId)}.m3u8`,
+  };
+}
+
 export interface CatalogueSummary extends CatalogueAvailability {
   readonly id: string;
   readonly kind: CatalogueKind;
@@ -21,6 +39,10 @@ export interface CatalogueSummary extends CatalogueAvailability {
   readonly runtimeMinutes: number | null;
   readonly posterRef: string | null;
   readonly backdropRef: string | null;
+  readonly playback: CataloguePlayback | null;
+  readonly licenceName: string | null;
+  readonly attributionText: string | null;
+  readonly rightsSourceUrl: string | null;
   readonly genres: readonly CatalogueGenre[];
 }
 

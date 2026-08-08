@@ -21,6 +21,30 @@ class CatalogueGenre {
   final String slug;
 }
 
+class CataloguePlayback {
+  const CataloguePlayback({
+    required this.provider,
+    required this.playbackId,
+    required this.streamUrl,
+  });
+
+  factory CataloguePlayback.fromJson(Map<String, dynamic> json) =>
+      CataloguePlayback(
+        provider: json['provider'] as String,
+        playbackId: json['playbackId'] as String,
+        streamUrl: json['streamUrl'] as String,
+      );
+
+  final String provider;
+  final String playbackId;
+  final String streamUrl;
+
+  Uri? get secureStreamUri {
+    final uri = Uri.tryParse(streamUrl);
+    return uri?.scheme == 'https' ? uri : null;
+  }
+}
+
 class CatalogueTitle {
   const CatalogueTitle({
     required this.id,
@@ -34,6 +58,10 @@ class CatalogueTitle {
     this.runtimeMinutes,
     this.posterRef,
     this.backdropRef,
+    this.playback,
+    this.licenceName,
+    this.attributionText,
+    this.rightsSourceUrl,
     this.availableFrom,
     this.availableUntil,
   });
@@ -49,6 +77,12 @@ class CatalogueTitle {
     runtimeMinutes: json['runtimeMinutes'] as int?,
     posterRef: json['posterRef'] as String?,
     backdropRef: json['backdropRef'] as String?,
+    playback: json['playback'] is Map<String, dynamic>
+        ? CataloguePlayback.fromJson(json['playback'] as Map<String, dynamic>)
+        : null,
+    licenceName: json['licenceName'] as String?,
+    attributionText: json['attributionText'] as String?,
+    rightsSourceUrl: json['rightsSourceUrl'] as String?,
     availableFrom: _date(json['availableFrom']),
     availableUntil: _date(json['availableUntil']),
     genres: (json['genres'] as List<dynamic>? ?? const [])
@@ -66,6 +100,10 @@ class CatalogueTitle {
   final int? runtimeMinutes;
   final String? posterRef;
   final String? backdropRef;
+  final CataloguePlayback? playback;
+  final String? licenceName;
+  final String? attributionText;
+  final String? rightsSourceUrl;
   final DateTime? availableFrom;
   final DateTime? availableUntil;
   final List<CatalogueGenre> genres;

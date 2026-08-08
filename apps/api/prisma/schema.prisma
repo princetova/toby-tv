@@ -25,6 +25,10 @@ enum PublicationState {
   ARCHIVED
 }
 
+enum PlaybackProvider {
+  MUX
+}
+
 model User {
   id               String                 @id @default(uuid()) @db.Uuid
   firebaseUid      String?                @unique @map("firebase_uid") @db.VarChar(128)
@@ -68,6 +72,11 @@ model CatalogueTitle {
   runtimeMinutes   Int?                  @map("runtime_minutes") @db.SmallInt
   posterRef        String?               @map("poster_ref") @db.VarChar(500)
   backdropRef      String?               @map("backdrop_ref") @db.VarChar(500)
+  playbackProvider PlaybackProvider?     @map("playback_provider")
+  playbackRef      String?               @map("playback_ref") @db.VarChar(255)
+  licenceName      String?               @map("licence_name") @db.VarChar(160)
+  attributionText  String?               @map("attribution_text") @db.Text
+  rightsSourceUrl  String?               @map("rights_source_url") @db.VarChar(500)
   publicationState PublicationState      @default(DRAFT) @map("publication_state")
   availableFrom    DateTime?             @map("available_from") @db.Timestamptz(3)
   availableUntil   DateTime?             @map("available_until") @db.Timestamptz(3)

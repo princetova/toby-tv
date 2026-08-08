@@ -43,6 +43,29 @@ const atlasStation = CatalogueTitle(
   genres: [drama, scienceFiction],
 );
 
+const bigBuckBunny = CatalogueTitle(
+  id: 'movie-3',
+  kind: CatalogueKind.movie,
+  title: 'Big Buck Bunny',
+  slug: 'big-buck-bunny',
+  synopsis: 'An open animated short created by the Blender Foundation.',
+  releaseYear: 2008,
+  maturityRating: 'G',
+  runtimeMinutes: 10,
+  posterRef: 'https://image.mux.com/public-id/thumbnail.jpg',
+  backdropRef: 'https://image.mux.com/public-id/thumbnail.jpg',
+  playback: CataloguePlayback(
+    provider: 'MUX',
+    playbackId: 'public-id',
+    streamUrl: 'https://stream.mux.com/public-id.m3u8',
+  ),
+  licenceName: 'Creative Commons Attribution 3.0',
+  attributionText:
+      'Big Buck Bunny\n© 2008 Blender Foundation | www.bigbuckbunny.org\nLicensed under CC BY 3.0',
+  rightsSourceUrl: 'https://www.bigbuckbunny.org/',
+  genres: [drama],
+);
+
 const atlasSeasons = [
   CatalogueSeason(
     id: 'season-1',

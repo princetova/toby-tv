@@ -4,6 +4,7 @@ import type { FirebaseIdentity } from '../src/auth/domain/auth.models.js';
 import { CatalogueService } from '../src/catalogue/application/catalogue.service.js';
 import {
   isVisibleAt,
+  resolveCataloguePlayback,
   type CatalogueBrowseInput,
   type CatalogueEpisodeSummary,
   type CatalogueSeasonSummary,
@@ -47,6 +48,10 @@ function title(
     runtimeMinutes: kind === 'MOVIE' ? 98 : null,
     posterRef: null,
     backdropRef: null,
+    playback: null,
+    licenceName: null,
+    attributionText: null,
+    rightsSourceUrl: null,
     genres: genres.map((genre) => ({
       name: genre,
       slug: genre.toLowerCase(),
@@ -223,6 +228,17 @@ describe('catalogue publication and availability', () => {
   });
 });
 
+describe('catalogue playback resolution', () => {
+  it('resolves a public Mux ID without credentials', () => {
+    expect(resolveCataloguePlayback('MUX', 'public-playback-id')).toEqual({
+      provider: 'MUX',
+      playbackId: 'public-playback-id',
+      streamUrl: 'https://stream.mux.com/public-playback-id.m3u8',
+    });
+    expect(resolveCataloguePlayback(null, null)).toBeNull();
+  });
+});
+
 describe('CatalogueService viewer reads', () => {
   it('filters movies, series and genres without viewer ownership coupling', async () => {
     const repository = new MemoryCatalogueRepository([series, movie]);
@@ -267,6 +283,35 @@ describe('CatalogueService viewer reads', () => {
       service.episodes(viewerA, series.slug, 1),
     ).resolves.toMatchObject({
       items: [{ episodeNumber: 1 }, { episodeNumber: 2 }],
+    });
+  });
+
+  it('returns public playback and rights metadata for an available movie', async () => {
+    const playableMovie: FixtureTitle = {
+      ...movie,
+      title: 'Big Buck Bunny',
+      slug: 'big-buck-bunny',
+      playback: {
+        provider: 'MUX',
+        playbackId: 'public-playback-id',
+        streamUrl: 'https://stream.mux.com/public-playback-id.m3u8',
+      },
+      licenceName: 'Creative Commons Attribution 3.0',
+      attributionText: 'Licensed under CC BY 3.0',
+      rightsSourceUrl: 'https://www.bigbuckbunny.org/',
+    };
+    const service = new CatalogueService(
+      new MemoryCatalogueRepository([playableMovie]),
+    );
+
+    await expect(service.movie(viewerA, playableMovie.slug)).resolves.toMatchObject({
+      playback: {
+        provider: 'MUX',
+        playbackId: 'public-playback-id',
+        streamUrl: 'https://stream.mux.com/public-playback-id.m3u8',
+      },
+      licenceName: 'Creative Commons Attribution 3.0',
+      rightsSourceUrl: 'https://www.bigbuckbunny.org/',
     });
   });
 

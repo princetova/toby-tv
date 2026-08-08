@@ -9,6 +9,7 @@ import '../domain/catalogue_models.dart';
 import 'catalogue_home_selector.dart';
 import 'categories_overlay.dart';
 import 'movie_details_screen.dart';
+import 'movie_player_screen.dart';
 import 'series_details_screen.dart';
 import 'widgets/catalogue_artwork.dart';
 import 'widgets/catalogue_home_widgets.dart';
@@ -105,7 +106,7 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
                       child: CatalogueFeaturedHero(
                         title: visibleTitles.first,
                         onOpen: () => _openTitle(visibleTitles.first),
-                        onPlay: () => _showMessage('Playback coming in v0.7'),
+                        onPlay: () => _playTitle(visibleTitles.first),
                         onMyList: () =>
                             _showMessage('My List is coming in v0.6'),
                       ),
@@ -232,6 +233,20 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
           : SeriesDetailsScreen(slug: title.slug),
     ),
   );
+
+  void _playTitle(CatalogueTitle title) {
+    final streamUri = title.playback?.secureStreamUri;
+    if (streamUri == null) {
+      _showMessage('Playback is not available for this title.');
+      return;
+    }
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            MoviePlayerScreen(title: title.title, streamUri: streamUri),
+      ),
+    );
+  }
 
   void _showMessage(String message) => ScaffoldMessenger.of(
     context,
