@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { resolveCataloguePlayback } from '../domain/catalogue.models.js';
+import { resolvePlaybackAvailability } from '../domain/catalogue.models.js';
 import type {
   CatalogueBrowseInput,
   CatalogueBrowseResult,
@@ -25,7 +25,7 @@ const titleSelect = {
   posterRef: true,
   backdropRef: true,
   playbackProvider: true,
-  playbackRef: true,
+  protectedPlaybackRef: true,
   licenceName: true,
   attributionText: true,
   rightsSourceUrl: true,
@@ -52,9 +52,12 @@ function mapTitle(row: TitleRow): CatalogueSummary {
   const genres = row.genres
     .map(({ genre }) => genre)
     .sort((left, right) => left.name.localeCompare(right.name));
-  const { playbackProvider, playbackRef, ...title } = row;
-  const playback = resolveCataloguePlayback(playbackProvider, playbackRef);
-  return { ...title, playback, genres };
+  const { playbackProvider, protectedPlaybackRef, ...title } = row;
+  const playbackAvailable = resolvePlaybackAvailability(
+    playbackProvider,
+    protectedPlaybackRef,
+  );
+  return { ...title, playbackAvailable, genres };
 }
 
 @Injectable()

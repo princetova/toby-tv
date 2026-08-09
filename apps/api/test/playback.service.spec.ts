@@ -1,0 +1,216 @@
+import {
+  generateKeyPairSync,
+  verify,
+} from 'node:crypto';
+
+import { describe, expect, it } from 'vitest';
+
+import type { FirebaseIdentity } from '../src/auth/domain/auth.models.js';
+import { AccessTokenGuard } from '../src/auth/presentation/access-token.guard.js';
+import type { AppConfig } from '../src/config/app-config.js';
+import { PlaybackService } from '../src/playback/application/playback.service.js';
+import type {
+  FindPlayableContentInput,
+  PlayableContent,
+  PlaybackSession,
+  SignMuxPlaybackInput,
+} from '../src/playback/domain/playback.models.js';
+import type {
+  MuxPlaybackSigner,
+  PlaybackRepository,
+} from '../src/playback/domain/playback.ports.js';
+import { Rs256MuxPlaybackSigner } from '../src/playback/infrastructure/mux-playback.signer.js';
+import { PlaybackController } from '../src/playback/presentation/playback.controller.js';
+
+const titleId = '10000000-0000-4000-8000-000000000001';
+const profileId = '20000000-0000-4000-8000-000000000001';
+const protectedPlaybackId = 'signed-playback-id';
+const identity: FirebaseIdentity = {
+  uid: 'firebase-viewer-a',
+  email: 'viewer-a@example.com',
+  emailVerified: true,
+};
+
+const baseConfig = {
+  mux: {
+    signingKeyId: 'test-key-id',
+    signingPrivateKeyBase64: 'not-returned-to-viewers',
+    playbackTokenTtlSeconds: 300,
+  },
+} as AppConfig;
+
+class OwnerBoundRepository implements PlaybackRepository {
+  lastInput?: FindPlayableContentInput;
+  available = true;
+
+  async findPlayableContent(
+    input: FindPlayableContentInput,
+  ): Promise<PlayableContent | null> {
+    this.lastInput = input;
+    if (!this.available || input.firebaseUid !== identity.uid) return null;
+    return {
+      profileId,
+      titleId,
+      episodeId: input.episodeId,
+      provider: 'MUX',
+      protectedPlaybackId,
+    };
+  }
+}
+
+class MemorySigner implements MuxPlaybackSigner {
+  lastInput?: SignMuxPlaybackInput;
+  fail = false;
+
+  async createSession(input: SignMuxPlaybackInput): Promise<PlaybackSession> {
+    this.lastInput = input;
+    if (this.fail) throw new Error('private signing failure');
+    return {
+      playbackUrl: 'https://stream.mux.com/signed.m3u8?token=viewer-token',
+      expiresAt: '2026-08-09T12:05:00.000Z',
+    };
+  }
+}
+
+describe('PlaybackService authorization', () => {
+  it('requires a verified Firebase identity', async () => {
+    const service = new PlaybackService(
+      new OwnerBoundRepository(),
+      new MemorySigner(),
+      baseConfig,
+    );
+    await expect(
+      service.createSession({ ...identity, emailVerified: false }, { titleId }),
+    ).rejects.toMatchObject({ status: 403, code: 'EMAIL_NOT_VERIFIED' });
+  });
+
+  it('uses the verified uid ownership boundary and rejects another account', async () => {
+    const repository = new OwnerBoundRepository();
+    const service = new PlaybackService(
+      repository,
+      new MemorySigner(),
+      baseConfig,
+    );
+    await expect(
+      service.createSession(
+        { ...identity, uid: 'firebase-viewer-b' },
+        { titleId },
+      ),
+    ).rejects.toMatchObject({ status: 404, code: 'PLAYBACK_UNAVAILABLE' });
+    expect(repository.lastInput?.firebaseUid).toBe('firebase-viewer-b');
+  });
+
+  it('rejects unpublished, unavailable, or unplayable content generically', async () => {
+    const repository = new OwnerBoundRepository();
+    repository.available = false;
+    const service = new PlaybackService(
+      repository,
+      new MemorySigner(),
+      baseConfig,
+    );
+    await expect(service.createSession(identity, { titleId })).rejects.toMatchObject({
+      status: 404,
+      code: 'PLAYBACK_UNAVAILABLE',
+    });
+  });
+
+  it('returns only the temporary viewer URL and expiry', async () => {
+    const signer = new MemorySigner();
+    const service = new PlaybackService(
+      new OwnerBoundRepository(),
+      signer,
+      baseConfig,
+    );
+    const result = await service.createSession(identity, { titleId });
+    expect(signer.lastInput).toMatchObject({
+      playbackId: protectedPlaybackId,
+      ttlSeconds: 300,
+    });
+    expect(result).toEqual({
+      playbackUrl: 'https://stream.mux.com/signed.m3u8?token=viewer-token',
+      expiresAt: '2026-08-09T12:05:00.000Z',
+    });
+    expect(JSON.stringify(result)).not.toContain(
+      baseConfig.mux.signingPrivateKeyBase64,
+    );
+  });
+});
+
+describe('RS256 Mux playback signer', () => {
+  it('creates the required short-lived claims and a valid RS256 signature', async () => {
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+    });
+    const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const config = {
+      ...baseConfig,
+      mux: {
+        ...baseConfig.mux,
+        signingPrivateKeyBase64: Buffer.from(privatePem).toString('base64'),
+      },
+    } as AppConfig;
+    const signer = new Rs256MuxPlaybackSigner(config);
+    const now = new Date('2026-08-09T12:00:00.000Z');
+    const result = await signer.createSession({
+      playbackId: protectedPlaybackId,
+      now,
+      ttlSeconds: 300,
+    });
+    const token = new URL(result.playbackUrl).searchParams.get('token')!;
+    const [encodedHeader, encodedPayload, encodedSignature] = token.split('.');
+    const header = JSON.parse(
+      Buffer.from(encodedHeader!, 'base64url').toString('utf8'),
+    );
+    const payload = JSON.parse(
+      Buffer.from(encodedPayload!, 'base64url').toString('utf8'),
+    );
+    expect(header).toMatchObject({
+      alg: 'RS256',
+      typ: 'JWT',
+      kid: 'test-key-id',
+    });
+    expect(payload).toEqual({
+      sub: protectedPlaybackId,
+      aud: 'v',
+      exp: Math.floor(now.getTime() / 1000) + 300,
+      kid: 'test-key-id',
+    });
+    expect(
+      verify(
+        'RSA-SHA256',
+        Buffer.from(`${encodedHeader}.${encodedPayload}`),
+        publicKey,
+        Buffer.from(encodedSignature!, 'base64url'),
+      ),
+    ).toBe(true);
+    expect(result.expiresAt).toBe('2026-08-09T12:05:00.000Z');
+  });
+});
+
+describe('PlaybackController protections', () => {
+  it('requires the Firebase access-token guard and sends no-store', async () => {
+    const guards = Reflect.getMetadata('__guards__', PlaybackController);
+    expect(guards).toContain(AccessTokenGuard);
+    const service = {
+      createSession: async () => ({
+        playbackUrl: 'https://stream.mux.com/signed.m3u8?token=temporary',
+        expiresAt: '2026-08-09T12:05:00.000Z',
+      }),
+    };
+    const controller = new PlaybackController(
+      service as unknown as PlaybackService,
+    );
+    const headers = new Map<string, string>();
+    const response = {
+      setHeader(name: string, value: string) {
+        headers.set(name, value);
+      },
+    };
+    await controller.createSession(
+      identity,
+      { titleId },
+      response as never,
+    );
+    expect(headers.get('Cache-Control')).toBe('no-store');
+  });
+});

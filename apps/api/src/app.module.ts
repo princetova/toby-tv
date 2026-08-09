@@ -14,6 +14,7 @@ import { HealthModule } from './health/health.module.js';
 import { DiscoveryModule } from './discovery/discovery.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ProfileModule } from './profile/profile.module.js';
+import { PlaybackModule } from './playback/playback.module.js';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { ProfileModule } from './profile/profile.module.js';
     CatalogueModule,
     DiscoveryModule,
     ProfileModule,
+    PlaybackModule,
     HealthModule,
   ],
   providers: [

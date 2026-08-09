@@ -12,11 +12,7 @@ const testDiscoveryMovie = CatalogueTitle(
   maturityRating: 'G',
   runtimeMinutes: 10,
   backdropRef: 'https://image.example.test/bunny.jpg',
-  playback: CataloguePlayback(
-    provider: 'MUX',
-    playbackId: 'public-id',
-    streamUrl: 'https://stream.mux.com/public-id.m3u8',
-  ),
+  playbackAvailable: true,
   genres: [CatalogueGenre(name: 'Animation', slug: 'animation')],
 );
 

@@ -5,6 +5,7 @@ import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../application/catalogue_controller.dart';
 import '../domain/catalogue_models.dart';
 import '../../discovery/data/discovery_repository.dart';
+import '../../playback/application/playback_session_controller.dart';
 import 'movie_player_screen.dart';
 import 'widgets/catalogue_detail_layout.dart';
 import 'widgets/catalogue_states.dart';
@@ -31,20 +32,22 @@ class MovieDetailsScreen extends ConsumerWidget {
           onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
         ),
         data: (value) {
-          final streamUri = value.playback?.secureStreamUri;
+          final playbackAvailable = value.playbackAvailable;
           return CatalogueDetailLayout(
             title: value,
             action: TobyPrimaryButton(
-              label: streamUri == null ? 'Playback unavailable' : 'Play',
+              label: playbackAvailable ? 'Play' : 'Playback unavailable',
               fullWidth: true,
-              onPressed: streamUri == null
+              onPressed: !playbackAvailable
                   ? null
                   : () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
                         builder: (_) => MoviePlayerScreen(
                           title: value.title,
                           titleId: value.id,
-                          streamUri: streamUri,
+                          loadPlaybackSession: () => ref
+                              .read(playbackSessionRepositoryProvider)
+                              .create(titleId: value.id),
                           driverFactory: driverFactory,
                           loadProgress: discoveryRepository == null
                               ? null

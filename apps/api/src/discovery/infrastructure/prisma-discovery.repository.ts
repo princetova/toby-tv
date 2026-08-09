@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { resolveCataloguePlayback } from '../../catalogue/domain/catalogue.models.js';
+import { resolvePlaybackAvailability } from '../../catalogue/domain/catalogue.models.js';
 import type {
   CatalogueEpisodeSummary,
   CatalogueSummary,
@@ -32,7 +32,7 @@ const titleSelect = {
   posterRef: true,
   backdropRef: true,
   playbackProvider: true,
-  playbackRef: true,
+  protectedPlaybackRef: true,
   licenceName: true,
   attributionText: true,
   rightsSourceUrl: true,
@@ -87,10 +87,13 @@ function mapTitle(row: TitleRow): CatalogueSummary {
   const genres = row.genres
     .map(({ genre }) => genre)
     .sort((left, right) => left.name.localeCompare(right.name));
-  const { playbackProvider, playbackRef, ...title } = row;
+  const { playbackProvider, protectedPlaybackRef, ...title } = row;
   return {
     ...title,
-    playback: resolveCataloguePlayback(playbackProvider, playbackRef),
+    playbackAvailable: resolvePlaybackAvailability(
+      playbackProvider,
+      protectedPlaybackRef,
+    ),
     genres,
   };
 }
@@ -171,7 +174,9 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
     this.addRail(rails, 'animation', 'Animation', animation);
     const featured =
       recent.find(
-        (title) => title.playbackProvider !== null && title.playbackRef !== null,
+        (title) =>
+          title.playbackProvider !== null &&
+          title.protectedPlaybackRef !== null,
       ) ?? recent[0];
     return {
       featured: featured ? mapTitle(featured) : null,

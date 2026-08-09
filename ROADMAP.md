@@ -52,10 +52,16 @@ later product work.
 
 ## v0.7.0 — HLS processing and video player
 
+**Status:** In progress.
+
 Implement the production-grade protected ingest and HLS-processing workflow,
 object-storage and CDN integration, signed playback authorization, monitoring,
 and playback failure recovery. The public v0.5 demo does not satisfy these
 production security, rights-enforcement, or operational requirements.
+
+The first vertical slice adds authenticated, short-lived signed Mux playback
+for the existing CC-licensed demonstration. Protected ingest automation,
+monitoring, operational failure recovery, and public-ID removal remain pending.
 
 ## v0.8.0 — Admin dashboard and legal content pipeline
 

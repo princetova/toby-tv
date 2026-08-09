@@ -10,6 +10,7 @@ import 'catalogue_home_selector.dart';
 import 'categories_overlay.dart';
 import 'movie_details_screen.dart';
 import 'movie_player_screen.dart';
+import '../../playback/application/playback_session_controller.dart';
 import 'series_details_screen.dart';
 import 'widgets/catalogue_artwork.dart';
 import 'widgets/catalogue_home_widgets.dart';
@@ -253,15 +254,19 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
   );
 
   void _playTitle(CatalogueTitle title) {
-    final streamUri = title.playback?.secureStreamUri;
-    if (streamUri == null) {
+    if (!title.playbackAvailable) {
       _showMessage('Playback is not available for this title.');
       return;
     }
     Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) =>
-            MoviePlayerScreen(title: title.title, streamUri: streamUri),
+        builder: (_) => MoviePlayerScreen(
+          title: title.title,
+          titleId: title.id,
+          loadPlaybackSession: () => ref
+              .read(playbackSessionRepositoryProvider)
+              .create(titleId: title.id),
+        ),
       ),
     );
   }

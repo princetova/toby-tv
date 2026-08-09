@@ -1,9 +1,9 @@
 # TOBY TV Mobile Application
 
 This directory contains the Flutter application for TOBY TV. In addition to the
-approved v0.2.0 splash and onboarding experience, the active v0.3.0 work adds
-account creation, email verification, password login, secure session
-restoration, protected navigation, and sign out.
+approved splash and onboarding experience, the application includes Firebase
+account flows, a single viewing profile, catalogue discovery, My List, viewing
+progress, and the in-progress v0.7 authenticated signed-playback slice.
 
 ## Requirements
 
@@ -42,8 +42,10 @@ Launch the development preview:
 flutter run -d chrome --web-port 5000
 ```
 
-The development API defaults to `http://localhost:3000/api/v1` in Chrome. Web
-support is included only for local development and Chrome UI preview. Web is
+The development API defaults to `http://localhost:3000/api/v1` in Chrome.
+Playback requests a fresh temporary Mux session from NestJS immediately before
+the player opens; Flutter does not construct or persist signed playback URLs.
+Web support is included only for local development and Chrome UI preview. Web is
 not an approved TOBY TV production platform.
 
 ## Run on Android

@@ -4,6 +4,23 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
+### Added
+
+- Firebase-protected playback-session creation for currently published and
+  available movie or episode media owned through the account's sole profile.
+- Server-generated, approximately five-minute Mux RS256 playback URLs with
+  viewer-safe failures, no-store responses, and endpoint rate limiting.
+- Flutter playback-session fetching, one automatic refresh after a failed
+  signed session, and clear offline, unavailable, expired, and retry states.
+
+### Security
+
+- Catalogue and discovery responses now expose only playback availability;
+  Mux playback IDs, permanent stream URLs, API credentials, and signing keys
+  remain outside viewer catalogue responses.
+- The existing public Big Buck Bunny playback ID remains temporarily active
+  pending explicit approval after signed-playback validation.
+
 ## [0.6.0] - 2026-08-09
 
 ### Added

@@ -6,10 +6,13 @@ import 'package:video_player/video_player.dart';
 
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
+import '../../auth/domain/auth_models.dart';
 import '../../discovery/application/playback_progress_coordinator.dart';
 import '../../discovery/domain/discovery_models.dart';
+import '../../playback/domain/playback_session.dart';
 
 typedef PlaybackProgressLoader = Future<ContinueWatchingItem?> Function();
+typedef PlaybackSessionLoader = Future<PlaybackSession> Function();
 
 @immutable
 class MoviePlaybackSnapshot {
@@ -50,8 +53,8 @@ MoviePlaybackDriver createMoviePlaybackDriver(Uri uri) =>
 class MoviePlayerScreen extends StatefulWidget {
   const MoviePlayerScreen({
     required this.title,
-    required this.streamUri,
-    this.titleId,
+    required this.titleId,
+    required this.loadPlaybackSession,
     this.initialProgress,
     this.loadProgress,
     this.saveProgress,
@@ -60,8 +63,8 @@ class MoviePlayerScreen extends StatefulWidget {
   });
 
   final String title;
-  final Uri streamUri;
-  final String? titleId;
+  final String titleId;
+  final PlaybackSessionLoader loadPlaybackSession;
   final ContinueWatchingItem? initialProgress;
   final PlaybackProgressLoader? loadProgress;
   final PlaybackProgressSave? saveProgress;
@@ -74,9 +77,12 @@ class MoviePlayerScreen extends StatefulWidget {
 class _MoviePlayerScreenState extends State<MoviePlayerScreen>
     with WidgetsBindingObserver {
   MoviePlaybackDriver? _driver;
-  Object? _startupError;
+  _PlaybackFailure? _failure;
   var _starting = true;
   var _fullscreen = false;
+  var _automaticSessionRefreshUsed = false;
+  var _initialProgressResolved = false;
+  Duration? _initialResumePosition;
   PlaybackProgressCoordinator? _progressCoordinator;
 
   MoviePlaybackSnapshot get _snapshot =>
@@ -101,35 +107,56 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
     }
   }
 
-  Future<void> _startPlayback() async {
-    final previous = _driver;
-    if (previous != null) {
-      previous.removeListener(_onDriverChanged);
-      await previous.close();
-    }
-    final driver = widget.driverFactory(widget.streamUri);
-    driver.addListener(_onDriverChanged);
-    if (!mounted) {
-      await driver.close();
-      return;
-    }
+  Future<void> _startPlayback({
+    bool allowAutomaticRefresh = true,
+    Duration? resumePosition,
+  }) async {
+    if (!mounted) return;
     setState(() {
-      _driver = driver;
-      _startupError = null;
+      _failure = null;
       _starting = true;
     });
+    MoviePlaybackDriver? attemptedDriver;
     try {
+      final session = await widget.loadPlaybackSession();
+      if (!session.expiresAt.isAfter(
+        DateTime.now().add(const Duration(seconds: 5)),
+      )) {
+        throw const _ExpiredPlaybackSession();
+      }
+      final previous = _driver;
+      if (previous != null) {
+        previous.removeListener(_onDriverChanged);
+        await previous.close();
+      }
+      final driver = widget.driverFactory(session.playbackUri);
+      attemptedDriver = driver;
+      driver.addListener(_onDriverChanged);
+      if (!mounted) {
+        await driver.close();
+        return;
+      }
+      setState(() => _driver = driver);
       await driver.initialize();
-      final progress = widget.initialProgress ?? await _loadProgressSafely();
-      if (progress != null &&
-          !progress.completed &&
-          progress.positionSeconds > 30 &&
-          progress.fraction < 0.9) {
-        await driver.seekTo(progress.position);
+      final target = resumePosition ?? await _resolveInitialResumePosition();
+      if (target != null && target > Duration.zero) {
+        await driver.seekTo(target);
       }
       await driver.play();
     } catch (error) {
-      if (mounted) setState(() => _startupError = error);
+      if (attemptedDriver != null &&
+          allowAutomaticRefresh &&
+          !_automaticSessionRefreshUsed) {
+        _automaticSessionRefreshUsed = true;
+        final position = attemptedDriver.snapshot.position;
+        if (mounted) setState(() => _starting = false);
+        await _startPlayback(
+          allowAutomaticRefresh: false,
+          resumePosition: position > Duration.zero ? position : resumePosition,
+        );
+        return;
+      }
+      if (mounted) setState(() => _failure = _classifyFailure(error));
     } finally {
       if (mounted) setState(() => _starting = false);
     }
@@ -140,7 +167,33 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
     if (snapshot.initialized && snapshot.duration > Duration.zero) {
       _progressCoordinator?.observe(snapshot.position, snapshot.duration);
     }
+    if (snapshot.error != null && !_starting) {
+      if (!_automaticSessionRefreshUsed) {
+        _automaticSessionRefreshUsed = true;
+        unawaited(
+          _startPlayback(
+            allowAutomaticRefresh: false,
+            resumePosition: snapshot.position,
+          ),
+        );
+        return;
+      }
+      _failure ??= const _PlaybackFailure.generic();
+    }
     if (mounted) setState(() {});
+  }
+
+  Future<Duration?> _resolveInitialResumePosition() async {
+    if (_initialProgressResolved) return _initialResumePosition;
+    _initialProgressResolved = true;
+    final progress = widget.initialProgress ?? await _loadProgressSafely();
+    if (progress != null &&
+        !progress.completed &&
+        progress.positionSeconds > 30 &&
+        progress.fraction < 0.9) {
+      _initialResumePosition = progress.position;
+    }
+    return _initialResumePosition;
   }
 
   Future<ContinueWatchingItem?> _loadProgressSafely() async {
@@ -171,6 +224,11 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
     await _progressCoordinator?.forceSave();
   }
 
+  Future<void> _retryPlayback() async {
+    _automaticSessionRefreshUsed = false;
+    await _startPlayback(resumePosition: _snapshot.position);
+  }
+
   Future<void> _toggleFullscreen() async {
     final next = !_fullscreen;
     setState(() => _fullscreen = next);
@@ -192,7 +250,6 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
 
   @override
   Widget build(BuildContext context) {
-    final error = _startupError ?? _snapshot.error;
     return PopScope(
       canPop: !_fullscreen,
       onPopInvokedWithResult: (didPop, _) {
@@ -215,9 +272,10 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
           top: !_fullscreen,
           bottom: !_fullscreen,
           child: Center(
-            child: error != null
+            child: _failure != null
                 ? _PlaybackError(
-                    onRetry: _startPlayback,
+                    failure: _failure!,
+                    onRetry: () => unawaited(_retryPlayback()),
                     onBack: () => Navigator.of(context).maybePop(),
                   )
                 : _PlayerSurface(
@@ -393,8 +451,13 @@ class _PlayerSurface extends StatelessWidget {
 }
 
 class _PlaybackError extends StatelessWidget {
-  const _PlaybackError({required this.onRetry, required this.onBack});
+  const _PlaybackError({
+    required this.failure,
+    required this.onRetry,
+    required this.onBack,
+  });
 
+  final _PlaybackFailure failure;
   final VoidCallback onRetry;
   final VoidCallback onBack;
 
@@ -406,15 +469,15 @@ class _PlaybackError extends StatelessWidget {
       children: [
         const Icon(Icons.error_outline_rounded, color: Colors.white, size: 48),
         const SizedBox(height: AppSpacing.medium),
-        const Text(
-          'We couldn’t play this video',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+        Text(
+          failure.title,
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: AppSpacing.small),
-        const Text(
-          'Check your connection and try again.',
-          style: TextStyle(color: AppColors.muted),
+        Text(
+          failure.message,
+          style: const TextStyle(color: AppColors.muted),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: AppSpacing.large),
@@ -428,6 +491,55 @@ class _PlaybackError extends StatelessWidget {
       ],
     ),
   );
+}
+
+class _ExpiredPlaybackSession implements Exception {
+  const _ExpiredPlaybackSession();
+}
+
+@immutable
+class _PlaybackFailure {
+  const _PlaybackFailure(this.title, this.message);
+
+  const _PlaybackFailure.generic()
+    : this(
+        'We couldn’t play this video',
+        'The playback session could not be refreshed. Try again.',
+      );
+
+  final String title;
+  final String message;
+}
+
+_PlaybackFailure _classifyFailure(Object error) {
+  if (error is _ExpiredPlaybackSession) {
+    return const _PlaybackFailure(
+      'Playback session expired',
+      'Request a fresh session to continue watching.',
+    );
+  }
+  if (error is AuthApiException) {
+    switch (error.code) {
+      case 'NETWORK_ERROR':
+      case 'NETWORK_TIMEOUT':
+        return const _PlaybackFailure(
+          'You appear to be offline',
+          'Reconnect, then try playback again.',
+        );
+      case 'UNAUTHORIZED':
+      case 'EMAIL_NOT_VERIFIED':
+        return const _PlaybackFailure(
+          'Playback session expired',
+          'Refresh your sign-in and try again.',
+        );
+      case 'PLAYBACK_UNAVAILABLE':
+        return const _PlaybackFailure(
+          'This video is unavailable',
+          'This title cannot be played right now.',
+        );
+    }
+  }
+  return const _PlaybackFailure.generic();
 }
 
 String _formatDuration(Duration value) {

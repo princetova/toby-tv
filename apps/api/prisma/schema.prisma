@@ -64,31 +64,32 @@ model ViewingProfile {
 }
 
 model CatalogueTitle {
-  id               String                @id @default(uuid()) @db.Uuid
-  kind             CatalogueKind
-  title            String                @db.VarChar(200)
-  slug             String                @unique @db.VarChar(220)
-  synopsis         String                @db.Text
-  releaseYear      Int                   @map("release_year") @db.SmallInt
-  maturityRating   String                @map("maturity_rating") @db.VarChar(16)
-  runtimeMinutes   Int?                  @map("runtime_minutes") @db.SmallInt
-  posterRef        String?               @map("poster_ref") @db.VarChar(500)
-  backdropRef      String?               @map("backdrop_ref") @db.VarChar(500)
-  playbackProvider PlaybackProvider?     @map("playback_provider")
-  playbackRef      String?               @map("playback_ref") @db.VarChar(255)
-  licenceName      String?               @map("licence_name") @db.VarChar(160)
-  attributionText  String?               @map("attribution_text") @db.Text
-  rightsSourceUrl  String?               @map("rights_source_url") @db.VarChar(500)
-  publicationState PublicationState      @default(DRAFT) @map("publication_state")
-  availableFrom    DateTime?             @map("available_from") @db.Timestamptz(3)
-  availableUntil   DateTime?             @map("available_until") @db.Timestamptz(3)
-  publishedAt      DateTime?             @map("published_at") @db.Timestamptz(3)
-  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
-  genres           CatalogueTitleGenre[]
-  seasons          CatalogueSeason[]
-  myListEntries    MyListEntry[]
-  watchProgress    WatchProgress[]
+  id                   String                @id @default(uuid()) @db.Uuid
+  kind                 CatalogueKind
+  title                String                @db.VarChar(200)
+  slug                 String                @unique @db.VarChar(220)
+  synopsis             String                @db.Text
+  releaseYear          Int                   @map("release_year") @db.SmallInt
+  maturityRating       String                @map("maturity_rating") @db.VarChar(16)
+  runtimeMinutes       Int?                  @map("runtime_minutes") @db.SmallInt
+  posterRef            String?               @map("poster_ref") @db.VarChar(500)
+  backdropRef          String?               @map("backdrop_ref") @db.VarChar(500)
+  playbackProvider     PlaybackProvider?     @map("playback_provider")
+  playbackRef          String?               @map("playback_ref") @db.VarChar(255)
+  protectedPlaybackRef String?               @map("protected_playback_ref") @db.VarChar(255)
+  licenceName          String?               @map("licence_name") @db.VarChar(160)
+  attributionText      String?               @map("attribution_text") @db.Text
+  rightsSourceUrl      String?               @map("rights_source_url") @db.VarChar(500)
+  publicationState     PublicationState      @default(DRAFT) @map("publication_state")
+  availableFrom        DateTime?             @map("available_from") @db.Timestamptz(3)
+  availableUntil       DateTime?             @map("available_until") @db.Timestamptz(3)
+  publishedAt          DateTime?             @map("published_at") @db.Timestamptz(3)
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  genres               CatalogueTitleGenre[]
+  seasons              CatalogueSeason[]
+  myListEntries        MyListEntry[]
+  watchProgress        WatchProgress[]
 
   @@index([kind, publicationState, releaseYear(sort: Desc), id])
   @@index([publicationState, availableFrom, availableUntil])
@@ -138,21 +139,23 @@ model CatalogueSeason {
 }
 
 model CatalogueEpisode {
-  id               String           @id @default(uuid()) @db.Uuid
-  seasonId         String           @map("season_id") @db.Uuid
-  episodeNumber    Int              @map("episode_number") @db.SmallInt
-  title            String           @db.VarChar(200)
-  synopsis         String           @db.Text
-  runtimeMinutes   Int              @map("runtime_minutes") @db.SmallInt
-  artworkRef       String?          @map("artwork_ref") @db.VarChar(500)
-  publicationState PublicationState @default(DRAFT) @map("publication_state")
-  availableFrom    DateTime?        @map("available_from") @db.Timestamptz(3)
-  availableUntil   DateTime?        @map("available_until") @db.Timestamptz(3)
-  publishedAt      DateTime?        @map("published_at") @db.Timestamptz(3)
-  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
-  season           CatalogueSeason  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
-  watchProgress    WatchProgress[]
+  id                   String            @id @default(uuid()) @db.Uuid
+  seasonId             String            @map("season_id") @db.Uuid
+  episodeNumber        Int               @map("episode_number") @db.SmallInt
+  title                String            @db.VarChar(200)
+  synopsis             String            @db.Text
+  runtimeMinutes       Int               @map("runtime_minutes") @db.SmallInt
+  artworkRef           String?           @map("artwork_ref") @db.VarChar(500)
+  playbackProvider     PlaybackProvider? @map("playback_provider")
+  protectedPlaybackRef String?           @map("protected_playback_ref") @db.VarChar(255)
+  publicationState     PublicationState  @default(DRAFT) @map("publication_state")
+  availableFrom        DateTime?         @map("available_from") @db.Timestamptz(3)
+  availableUntil       DateTime?         @map("available_until") @db.Timestamptz(3)
+  publishedAt          DateTime?         @map("published_at") @db.Timestamptz(3)
+  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  season               CatalogueSeason   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  watchProgress        WatchProgress[]
 
   @@unique([seasonId, episodeNumber])
   @@index([seasonId, publicationState, episodeNumber])

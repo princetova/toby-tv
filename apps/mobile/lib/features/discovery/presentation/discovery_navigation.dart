@@ -5,6 +5,7 @@ import '../../catalogue/domain/catalogue_models.dart';
 import '../../catalogue/presentation/movie_details_screen.dart';
 import '../../catalogue/presentation/movie_player_screen.dart';
 import '../../catalogue/presentation/series_details_screen.dart';
+import '../../playback/application/playback_session_controller.dart';
 import '../application/discovery_controller.dart';
 import '../domain/discovery_models.dart';
 
@@ -29,18 +30,18 @@ Future<void> playDiscoveryTitle(
   CatalogueTitle title, {
   ContinueWatchingItem? initialProgress,
 }) async {
-  final streamUri = title.playback?.secureStreamUri;
-  if (streamUri == null) {
+  if (!title.playbackAvailable) {
     await openDiscoveryTitle(context, ref, title);
     return;
   }
   final repository = ref.read(discoveryRepositoryProvider);
+  final playbackRepository = ref.read(playbackSessionRepositoryProvider);
   await Navigator.of(context).push<void>(
     MaterialPageRoute(
       builder: (_) => MoviePlayerScreen(
         title: title.title,
         titleId: title.id,
-        streamUri: streamUri,
+        loadPlaybackSession: () => playbackRepository.create(titleId: title.id),
         initialProgress: initialProgress,
         loadProgress: () => repository.progress(title.id),
         saveProgress: (position, duration) => repository.saveProgress(

@@ -2,16 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
+import 'package:toby_tv/features/auth/domain/auth_models.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
 import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
 import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dart';
 import 'package:toby_tv/features/catalogue/presentation/movie_player_screen.dart';
 import 'package:toby_tv/features/discovery/domain/discovery_models.dart';
+import 'package:toby_tv/features/playback/application/playback_session_controller.dart';
+import 'package:toby_tv/features/playback/data/playback_session_repository.dart';
+import 'package:toby_tv/features/playback/domain/playback_session.dart';
 
 import 'catalogue_test_repository.dart';
 
 void main() {
-  test('catalogue playback JSON retains the API-resolved HTTPS stream', () {
+  test('catalogue JSON exposes availability without a permanent stream', () {
     final title = CatalogueTitle.fromJson({
       'id': 'movie-3',
       'kind': 'MOVIE',
@@ -22,31 +26,31 @@ void main() {
       'maturityRating': 'G',
       'runtimeMinutes': 10,
       'genres': <Object>[],
-      'playback': {
-        'provider': 'MUX',
-        'playbackId': 'public-id',
-        'streamUrl': 'https://stream.mux.com/public-id.m3u8',
-      },
+      'playbackAvailable': true,
       'licenceName': 'Creative Commons Attribution 3.0',
       'attributionText': 'Licensed under CC BY 3.0',
       'rightsSourceUrl': 'https://www.bigbuckbunny.org/',
     });
 
-    expect(title.playback?.provider, 'MUX');
-    expect(
-      title.playback?.secureStreamUri,
-      Uri.parse('https://stream.mux.com/public-id.m3u8'),
-    );
+    expect(title.playbackAvailable, isTrue);
     expect(title.licenceName, 'Creative Commons Attribution 3.0');
   });
 
-  test('non-HTTPS playback URLs are rejected by the client boundary', () {
-    const playback = CataloguePlayback(
-      provider: 'MUX',
-      playbackId: 'public-id',
-      streamUrl: 'http://stream.example.test/public-id.m3u8',
+  test('playback sessions require HTTPS Mux URLs with temporary tokens', () {
+    expect(
+      () => PlaybackSession.fromJson({
+        'playbackUrl': 'http://stream.mux.com/signed.m3u8?token=temporary',
+        'expiresAt': '2099-01-01T00:00:00.000Z',
+      }),
+      throwsFormatException,
     );
-    expect(playback.secureStreamUri, isNull);
+    expect(
+      () => PlaybackSession.fromJson({
+        'playbackUrl': 'https://stream.mux.com/signed.m3u8',
+        'expiresAt': '2099-01-01T00:00:00.000Z',
+      }),
+      throwsFormatException,
+    );
   });
 
   testWidgets('player supports controls, seek and lifecycle cleanup', (
@@ -87,7 +91,7 @@ void main() {
         home: MoviePlayerScreen(
           title: 'Big Buck Bunny',
           titleId: bigBuckBunny.id,
-          streamUri: Uri.parse('https://stream.mux.com/public-id.m3u8'),
+          loadPlaybackSession: () async => _session(),
           initialProgress: ContinueWatchingItem(
             id: 'progress-1',
             title: bigBuckBunny,
@@ -119,6 +123,9 @@ void main() {
           catalogueRepositoryProvider.overrideWithValue(
             FakeCatalogueRepository(items: const [bigBuckBunny]),
           ),
+          playbackSessionRepositoryProvider.overrideWithValue(
+            const FakePlaybackSessionRepository(),
+          ),
         ],
         child: MaterialApp(
           theme: AppTheme.dark,
@@ -141,30 +148,65 @@ void main() {
     expect(find.byKey(const ValueKey('fake-video')), findsOneWidget);
   });
 
-  testWidgets('player error offers Retry and replaces the failed controller', (
+  testWidgets('player fetches one fresh session after a playback failure', (
     tester,
   ) async {
     final failed = FakeMoviePlaybackDriver(failInitialization: true);
     final recovered = FakeMoviePlaybackDriver();
     var attempts = 0;
+    var sessionCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
         home: MoviePlayerScreen(
           title: 'Big Buck Bunny',
-          streamUri: Uri.parse('https://stream.mux.com/public-id.m3u8'),
+          titleId: bigBuckBunny.id,
+          loadPlaybackSession: () async => _session(++sessionCalls),
           driverFactory: (_) => attempts++ == 0 ? failed : recovered,
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('We couldn’t play this video'), findsOneWidget);
+    expect(sessionCalls, 2);
+    expect(failed.closed, isTrue);
+    expect(recovered.initializeCalls, 1);
+    expect(find.byKey(const ValueKey('fake-video')), findsOneWidget);
+  });
+
+  testWidgets('session errors show a clear state and Retry fetches again', (
+    tester,
+  ) async {
+    final driver = FakeMoviePlaybackDriver();
+    var sessionCalls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: MoviePlayerScreen(
+          title: 'Big Buck Bunny',
+          titleId: bigBuckBunny.id,
+          loadPlaybackSession: () async {
+            sessionCalls++;
+            if (sessionCalls == 1) {
+              throw const AuthApiException(
+                code: 'NETWORK_ERROR',
+                message: 'offline',
+              );
+            }
+            return _session(sessionCalls);
+          },
+          driverFactory: (_) => driver,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('You appear to be offline'), findsOneWidget);
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
 
-    expect(failed.closed, isTrue);
-    expect(recovered.initializeCalls, 1);
+    expect(sessionCalls, 2);
+    expect(driver.initializeCalls, 1);
     expect(find.byKey(const ValueKey('fake-video')), findsOneWidget);
   });
 
@@ -185,11 +227,29 @@ void main() {
   });
 }
 
+PlaybackSession _session([int sequence = 1]) => PlaybackSession(
+  playbackUri: Uri.parse(
+    'https://stream.mux.com/signed-id.m3u8?token=temporary-$sequence',
+  ),
+  expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+);
+
+class FakePlaybackSessionRepository implements PlaybackSessionRepository {
+  const FakePlaybackSessionRepository();
+
+  @override
+  Future<PlaybackSession> create({
+    required String titleId,
+    String? episodeId,
+  }) async => _session();
+}
+
 Widget _testApp(FakeMoviePlaybackDriver driver) => MaterialApp(
   theme: AppTheme.dark,
   home: MoviePlayerScreen(
     title: 'Big Buck Bunny',
-    streamUri: Uri.parse('https://stream.mux.com/public-id.m3u8'),
+    titleId: bigBuckBunny.id,
+    loadPlaybackSession: () async => _session(),
     driverFactory: (_) => driver,
   ),
 );
