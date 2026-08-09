@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../application/catalogue_controller.dart';
 import '../domain/catalogue_models.dart';
+import '../../discovery/data/discovery_repository.dart';
 import 'movie_player_screen.dart';
 import 'widgets/catalogue_detail_layout.dart';
 import 'widgets/catalogue_states.dart';
@@ -12,10 +13,12 @@ class MovieDetailsScreen extends ConsumerWidget {
   const MovieDetailsScreen({
     required this.slug,
     this.driverFactory = createMoviePlaybackDriver,
+    this.discoveryRepository,
     super.key,
   });
   final String slug;
   final MoviePlaybackDriverFactory driverFactory;
+  final DiscoveryRepository? discoveryRepository;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -40,8 +43,20 @@ class MovieDetailsScreen extends ConsumerWidget {
                       MaterialPageRoute(
                         builder: (_) => MoviePlayerScreen(
                           title: value.title,
+                          titleId: value.id,
                           streamUri: streamUri,
                           driverFactory: driverFactory,
+                          loadProgress: discoveryRepository == null
+                              ? null
+                              : () => discoveryRepository!.progress(value.id),
+                          saveProgress: discoveryRepository == null
+                              ? null
+                              : (position, duration) =>
+                                    discoveryRepository!.saveProgress(
+                                      value.id,
+                                      position: position,
+                                      duration: duration,
+                                    ),
                         ),
                       ),
                     ),

@@ -9,6 +9,8 @@ verified Firebase uid and enforced by a unique PostgreSQL owner constraint.
 The v0.5.0 slice adds authenticated, availability-safe movie, series, season
 and episode catalogue reads plus public playback and attribution metadata for
 the CC BY 3.0 Big Buck Bunny development demonstration.
+The in-progress v0.6.0 slice adds profile-scoped discovery, My List, catalogue
+search and watch progress without changing Firebase authentication ownership.
 
 ## Local setup
 
@@ -59,7 +61,8 @@ the test run stops without connecting to or resetting the database.
 
 API behavior is documented in
 [`docs/api/authentication-v1.md`](../../docs/api/authentication-v1.md) and
-[`docs/api/catalogue-v1.md`](../../docs/api/catalogue-v1.md).
+[`docs/api/catalogue-v1.md`](../../docs/api/catalogue-v1.md), plus the
+[`discovery contract`](../../docs/api/discovery-v1.md).
 
 The optional development seed inserts fictional metadata and the CC-licensed
 Big Buck Bunny demonstration. It fails before a database connection unless

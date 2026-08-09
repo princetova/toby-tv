@@ -62,6 +62,15 @@ public delivery and attribution metadata; the API never returns Mux credentials
 or a private signing secret. Other titles return `null` playback and rights
 fields when no authorized playable media is attached.
 
+## Search
+
+`GET /catalogue/search?q=<text>&type=movie|series&genre=<slug>&limit=20&cursor=<opaque>`
+
+- `q` is trimmed, required and limited to 1â€“100 characters.
+- `type`, `genre` and `cursor` are optional; `limit` is constrained to 1â€“50.
+- Search is case-insensitive by title and returns only currently visible content.
+- Results use stable title/UUID ordering and an opaque cursor.
+
 ## Seasons and episodes
 
 - `GET /catalogue/series/:slug/seasons`

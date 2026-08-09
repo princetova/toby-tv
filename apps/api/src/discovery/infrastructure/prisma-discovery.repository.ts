@@ -1,0 +1,532 @@
+import { Injectable } from '@nestjs/common';
+
+import { Prisma } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import { resolveCataloguePlayback } from '../../catalogue/domain/catalogue.models.js';
+import type {
+  CatalogueEpisodeSummary,
+  CatalogueSummary,
+} from '../../catalogue/domain/catalogue.models.js';
+import type {
+  AddMyListInput,
+  ContinueWatchingItem,
+  DiscoveryPage,
+  DiscoveryRail,
+  HomeDiscovery,
+  ListInput,
+  MyListItem,
+  SaveProgressInput,
+  SearchInput,
+} from '../domain/discovery.models.js';
+import type { DiscoveryRepository } from '../domain/discovery.ports.js';
+
+const titleSelect = {
+  id: true,
+  kind: true,
+  title: true,
+  slug: true,
+  synopsis: true,
+  releaseYear: true,
+  maturityRating: true,
+  runtimeMinutes: true,
+  posterRef: true,
+  backdropRef: true,
+  playbackProvider: true,
+  playbackRef: true,
+  licenceName: true,
+  attributionText: true,
+  rightsSourceUrl: true,
+  availableFrom: true,
+  availableUntil: true,
+  genres: {
+    select: { genre: { select: { name: true, slug: true } } },
+  },
+} satisfies Prisma.CatalogueTitleSelect;
+
+const episodeSelect = {
+  id: true,
+  episodeNumber: true,
+  title: true,
+  synopsis: true,
+  runtimeMinutes: true,
+  artworkRef: true,
+  availableFrom: true,
+  availableUntil: true,
+  season: { select: { seasonNumber: true } },
+} satisfies Prisma.CatalogueEpisodeSelect;
+
+const progressSelect = {
+  id: true,
+  positionSeconds: true,
+  durationSeconds: true,
+  completed: true,
+  lastWatchedAt: true,
+  title: { select: titleSelect },
+  episode: { select: episodeSelect },
+} satisfies Prisma.WatchProgressSelect;
+
+type TitleRow = Prisma.CatalogueTitleGetPayload<{ select: typeof titleSelect }>;
+type EpisodeRow = Prisma.CatalogueEpisodeGetPayload<{
+  select: typeof episodeSelect;
+}>;
+type ProgressRow = Prisma.WatchProgressGetPayload<{
+  select: typeof progressSelect;
+}>;
+
+function publicationWindow(now: Date) {
+  return {
+    publicationState: 'PUBLISHED' as const,
+    AND: [
+      { OR: [{ availableFrom: null }, { availableFrom: { lte: now } }] },
+      { OR: [{ availableUntil: null }, { availableUntil: { gt: now } }] },
+    ],
+  };
+}
+
+function mapTitle(row: TitleRow): CatalogueSummary {
+  const genres = row.genres
+    .map(({ genre }) => genre)
+    .sort((left, right) => left.name.localeCompare(right.name));
+  const { playbackProvider, playbackRef, ...title } = row;
+  return {
+    ...title,
+    playback: resolveCataloguePlayback(playbackProvider, playbackRef),
+    genres,
+  };
+}
+
+function mapEpisode(row: EpisodeRow): CatalogueEpisodeSummary {
+  const { season, ...episode } = row;
+  return { ...episode, seasonNumber: season.seasonNumber, isAvailable: true };
+}
+
+function mapProgress(row: ProgressRow): ContinueWatchingItem {
+  return {
+    id: row.id,
+    title: mapTitle(row.title),
+    episode: row.episode ? mapEpisode(row.episode) : null,
+    positionSeconds: row.positionSeconds,
+    durationSeconds: row.durationSeconds,
+    completed: row.completed,
+    lastWatchedAt: row.lastWatchedAt,
+  };
+}
+
+@Injectable()
+export class PrismaDiscoveryRepository implements DiscoveryRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async home(firebaseUid: string, now: Date): Promise<HomeDiscovery> {
+    const profile = await this.findProfile(firebaseUid);
+    if (!profile) return { featured: null, continueWatching: [], rails: [] };
+    const visibility = publicationWindow(now);
+    const [recent, movies, series, animation, saved, progress] =
+      await this.prisma.$transaction([
+        this.prisma.catalogueTitle.findMany({
+          where: { AND: [visibility] },
+          orderBy: [{ publishedAt: 'desc' }, { id: 'asc' }],
+          take: 10,
+          select: titleSelect,
+        }),
+        this.prisma.catalogueTitle.findMany({
+          where: { kind: 'MOVIE', AND: [visibility] },
+          orderBy: [{ releaseYear: 'desc' }, { id: 'asc' }],
+          take: 10,
+          select: titleSelect,
+        }),
+        this.prisma.catalogueTitle.findMany({
+          where: { kind: 'SERIES', AND: [visibility] },
+          orderBy: [{ releaseYear: 'desc' }, { id: 'asc' }],
+          take: 10,
+          select: titleSelect,
+        }),
+        this.prisma.catalogueTitle.findMany({
+          where: {
+            AND: [visibility],
+            genres: { some: { genre: { slug: 'animation' } } },
+          },
+          orderBy: [{ releaseYear: 'desc' }, { id: 'asc' }],
+          take: 10,
+          select: titleSelect,
+        }),
+        this.prisma.myListEntry.findMany({
+          where: { profileId: profile.id, title: { is: visibility } },
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+          take: 10,
+          select: { title: { select: titleSelect } },
+        }),
+        this.prisma.watchProgress.findMany({
+          where: this.continueWatchingWhere(profile.id, now),
+          orderBy: [{ lastWatchedAt: 'desc' }, { id: 'asc' }],
+          take: 10,
+          select: progressSelect,
+        }),
+      ]);
+
+    const rails: DiscoveryRail[] = [];
+    this.addRail(rails, 'my-list', 'My List', saved.map((item) => item.title));
+    this.addRail(rails, 'recently-added', 'Recently Added', recent);
+    this.addRail(rails, 'movies', 'Movies', movies);
+    this.addRail(rails, 'series', 'Series', series);
+    this.addRail(rails, 'animation', 'Animation', animation);
+    const featured =
+      recent.find(
+        (title) => title.playbackProvider !== null && title.playbackRef !== null,
+      ) ?? recent[0];
+    return {
+      featured: featured ? mapTitle(featured) : null,
+      continueWatching: progress.map(mapProgress),
+      rails,
+    };
+  }
+
+  async search(
+    input: SearchInput,
+  ): Promise<DiscoveryPage<CatalogueSummary>> {
+    const where: Prisma.CatalogueTitleWhereInput = {
+      AND: [
+        publicationWindow(input.now),
+        { title: { contains: input.query, mode: 'insensitive' } },
+        ...(input.kind ? [{ kind: input.kind }] : []),
+        ...(input.genre
+          ? [{ genres: { some: { genre: { slug: input.genre } } } }]
+          : []),
+        ...(input.after
+          ? [
+              {
+                OR: [
+                  { title: { gt: input.after.title } },
+                  { title: input.after.title, id: { gt: input.after.id } },
+                ],
+              },
+            ]
+          : []),
+      ],
+    };
+    const rows = await this.prisma.catalogueTitle.findMany({
+      where,
+      orderBy: [{ title: 'asc' }, { id: 'asc' }],
+      take: input.limit + 1,
+      select: titleSelect,
+    });
+    return {
+      items: rows.slice(0, input.limit).map(mapTitle),
+      hasMore: rows.length > input.limit,
+    };
+  }
+
+  async listMyList(input: ListInput): Promise<DiscoveryPage<MyListItem>> {
+    const profile = await this.findProfile(input.firebaseUid);
+    if (!profile) return { items: [], hasMore: false };
+    const rows = await this.prisma.myListEntry.findMany({
+      where: {
+        profileId: profile.id,
+        title: { is: publicationWindow(input.now) },
+        ...(input.after
+          ? {
+              OR: [
+                { createdAt: { lt: input.after.timestamp } },
+                {
+                  createdAt: input.after.timestamp,
+                  id: { gt: input.after.id },
+                },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take: input.limit + 1,
+      select: { id: true, createdAt: true, title: { select: titleSelect } },
+    });
+    return {
+      items: rows.slice(0, input.limit).map((row) => ({
+        id: row.id,
+        addedAt: row.createdAt,
+        title: mapTitle(row.title),
+      })),
+      hasMore: rows.length > input.limit,
+    };
+  }
+
+  async addMyList(input: AddMyListInput): Promise<MyListItem | null> {
+    const [profile, title] = await Promise.all([
+      this.findProfile(input.firebaseUid),
+      this.findAvailableTitle(input.titleId, input.now),
+    ]);
+    if (!profile || !title) return null;
+    const existing = await this.prisma.myListEntry.findUnique({
+      where: {
+        profileId_titleId: { profileId: profile.id, titleId: title.id },
+      },
+      select: { id: true, createdAt: true },
+    });
+    const row =
+      existing ??
+      (await this.createMyListEntry(profile.id, title.id));
+    return { id: row.id, addedAt: row.createdAt, title: mapTitle(title) };
+  }
+
+  async removeMyList(firebaseUid: string, titleId: string): Promise<boolean> {
+    const result = await this.prisma.myListEntry.deleteMany({
+      where: {
+        titleId,
+        profile: { user: { firebaseUid, status: 'ACTIVE' } },
+      },
+    });
+    return result.count > 0;
+  }
+
+  async isInMyList(
+    firebaseUid: string,
+    titleId: string,
+    now: Date,
+  ): Promise<boolean> {
+    const count = await this.prisma.myListEntry.count({
+      where: {
+        titleId,
+        profile: { user: { firebaseUid, status: 'ACTIVE' } },
+        title: { is: publicationWindow(now) },
+      },
+    });
+    return count > 0;
+  }
+
+  async listContinueWatching(
+    input: ListInput,
+  ): Promise<DiscoveryPage<ContinueWatchingItem>> {
+    const profile = await this.findProfile(input.firebaseUid);
+    if (!profile) return { items: [], hasMore: false };
+    const rows = await this.prisma.watchProgress.findMany({
+      where: {
+        AND: [
+          this.continueWatchingWhere(profile.id, input.now),
+          ...(input.after
+            ? [{
+                OR: [
+                { lastWatchedAt: { lt: input.after.timestamp } },
+                {
+                  lastWatchedAt: input.after.timestamp,
+                  id: { gt: input.after.id },
+                },
+              ],
+              }]
+            : []),
+        ],
+      },
+      orderBy: [{ lastWatchedAt: 'desc' }, { id: 'asc' }],
+      take: input.limit + 1,
+      select: progressSelect,
+    });
+    return {
+      items: rows.slice(0, input.limit).map(mapProgress),
+      hasMore: rows.length > input.limit,
+    };
+  }
+
+  async findProgress(
+    firebaseUid: string,
+    titleId: string,
+    episodeId: string | null,
+    now: Date,
+  ): Promise<ContinueWatchingItem | null> {
+    const profile = await this.findProfile(firebaseUid);
+    if (!profile) return null;
+    if (episodeId && !(await this.isAvailableEpisode(titleId, episodeId, now))) {
+      return null;
+    }
+    const row = await this.prisma.watchProgress.findUnique({
+      where: {
+        profileId_contentKey: {
+          profileId: profile.id,
+          contentKey: this.contentKey(titleId, episodeId),
+        },
+        title: { is: publicationWindow(now) },
+      },
+      select: progressSelect,
+    });
+    return row ? mapProgress(row) : null;
+  }
+
+  async saveProgress(
+    input: SaveProgressInput,
+  ): Promise<ContinueWatchingItem | null> {
+    const profile = await this.findProfile(input.firebaseUid);
+    if (!profile) return null;
+    const title = await this.findAvailableTitle(input.titleId, input.watchedAt);
+    if (!title) return null;
+    if (
+      input.episodeId &&
+      !(await this.isAvailableEpisode(
+        title.id,
+        input.episodeId,
+        input.watchedAt,
+      ))
+    ) {
+      return null;
+    }
+    const contentKey = this.contentKey(title.id, input.episodeId);
+    const data = {
+      positionSeconds: input.positionSeconds,
+      durationSeconds: input.durationSeconds,
+      completed: input.completed,
+      lastWatchedAt: input.watchedAt,
+    };
+    const existing = await this.prisma.watchProgress.findUnique({
+      where: {
+        profileId_contentKey: { profileId: profile.id, contentKey },
+      },
+      select: { id: true },
+    });
+    const row = existing
+      ? await this.prisma.watchProgress.update({
+          where: { id: existing.id },
+          data,
+          select: progressSelect,
+        })
+      : await this.createProgress({
+          profileId: profile.id,
+          titleId: title.id,
+          episodeId: input.episodeId,
+          contentKey,
+          ...data,
+        });
+    return mapProgress(row);
+  }
+
+  async removeProgress(
+    firebaseUid: string,
+    progressId: string,
+  ): Promise<boolean> {
+    const result = await this.prisma.watchProgress.deleteMany({
+      where: {
+        id: progressId,
+        profile: { user: { firebaseUid, status: 'ACTIVE' } },
+      },
+    });
+    return result.count > 0;
+  }
+
+  private findProfile(firebaseUid: string) {
+    return this.prisma.viewingProfile.findFirst({
+      where: { user: { firebaseUid, status: 'ACTIVE' } },
+      select: { id: true },
+    });
+  }
+
+  private findAvailableTitle(titleId: string, now: Date) {
+    return this.prisma.catalogueTitle.findFirst({
+      where: { id: titleId, AND: [publicationWindow(now)] },
+      select: titleSelect,
+    });
+  }
+
+  private async isAvailableEpisode(
+    titleId: string,
+    episodeId: string,
+    now: Date,
+  ): Promise<boolean> {
+    const episode = await this.prisma.catalogueEpisode.findFirst({
+      where: {
+        id: episodeId,
+        AND: [publicationWindow(now)],
+        season: {
+          AND: [publicationWindow(now)],
+          seriesId: titleId,
+          series: { AND: [publicationWindow(now)], kind: 'SERIES' },
+        },
+      },
+      select: { id: true },
+    });
+    return episode !== null;
+  }
+
+  private continueWatchingWhere(
+    profileId: string,
+    now: Date,
+  ): Prisma.WatchProgressWhereInput {
+    return {
+      profileId,
+      completed: false,
+      positionSeconds: { gt: 30 },
+      title: { is: publicationWindow(now) },
+      OR: [
+        { episodeId: null },
+        {
+          episode: {
+            is: {
+              AND: [publicationWindow(now)],
+              season: {
+                AND: [publicationWindow(now)],
+                series: { AND: [publicationWindow(now)] },
+              },
+            },
+          },
+        },
+      ],
+    };
+  }
+
+  private async createMyListEntry(profileId: string, titleId: string) {
+    try {
+      return await this.prisma.myListEntry.create({
+        data: { profileId, titleId },
+        select: { id: true, createdAt: true },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        return this.prisma.myListEntry.findUniqueOrThrow({
+          where: { profileId_titleId: { profileId, titleId } },
+          select: { id: true, createdAt: true },
+        });
+      }
+      throw error;
+    }
+  }
+
+  private async createProgress(data: Prisma.WatchProgressUncheckedCreateInput) {
+    try {
+      return await this.prisma.watchProgress.create({
+        data,
+        select: progressSelect,
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        return this.prisma.watchProgress.update({
+          where: {
+            profileId_contentKey: {
+              profileId: data.profileId,
+              contentKey: data.contentKey,
+            },
+          },
+          data: {
+            positionSeconds: data.positionSeconds,
+            durationSeconds: data.durationSeconds,
+            completed: data.completed,
+            lastWatchedAt: data.lastWatchedAt,
+          },
+          select: progressSelect,
+        });
+      }
+      throw error;
+    }
+  }
+
+  private contentKey(titleId: string, episodeId: string | null): string {
+    return episodeId ? `episode:${episodeId}` : `title:${titleId}`;
+  }
+
+  private addRail(
+    rails: DiscoveryRail[],
+    key: DiscoveryRail['key'],
+    title: string,
+    rows: readonly TitleRow[],
+  ): void {
+    if (rows.length > 0) rails.push({ key, title, items: rows.map(mapTitle) });
+  }
+}

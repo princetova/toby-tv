@@ -11,6 +11,7 @@ import { CatalogueModule } from './catalogue/catalogue.module.js';
 import { RequestIdMiddleware } from './common/http/request-id.middleware.js';
 import { AppConfigModule } from './config/app-config.module.js';
 import { HealthModule } from './health/health.module.js';
+import { DiscoveryModule } from './discovery/discovery.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ProfileModule } from './profile/profile.module.js';
 
@@ -23,6 +24,7 @@ import { ProfileModule } from './profile/profile.module.js';
     PrismaModule,
     AuthModule,
     CatalogueModule,
+    DiscoveryModule,
     ProfileModule,
     HealthModule,
   ],

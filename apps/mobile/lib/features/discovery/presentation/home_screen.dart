@@ -1,0 +1,236 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../design_system/tokens/app_spacing.dart';
+import '../../catalogue/domain/catalogue_models.dart';
+import '../../catalogue/presentation/catalogue_browse_screen.dart';
+import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
+import '../../catalogue/presentation/widgets/catalogue_home_widgets.dart';
+import '../../profile/domain/viewing_profile.dart';
+import '../application/discovery_controller.dart';
+import '../domain/discovery_models.dart';
+import 'discovery_navigation.dart';
+import 'widgets/discovery_widgets.dart';
+
+class HomeScreen extends ConsumerWidget {
+  const HomeScreen({
+    required this.profile,
+    required this.onShowMyList,
+    required this.onShowContinueWatching,
+    super.key,
+  });
+
+  final ViewingProfile profile;
+  final VoidCallback onShowMyList;
+  final VoidCallback onShowContinueWatching;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final discovery = ref.watch(homeDiscoveryProvider);
+    return Material(
+      color: Colors.black,
+      child: discovery.when(
+        loading: () => const DiscoveryLoadingState(),
+        error: (_, _) => DiscoveryMessageState(
+          title: 'Home is offline',
+          message: 'Check your connection and try loading TOBY TV again.',
+          icon: Icons.cloud_off_rounded,
+          actionLabel: 'Retry',
+          onAction: () => ref.read(homeDiscoveryProvider.notifier).retry(),
+        ),
+        data: (value) => _HomeContent(
+          profile: profile,
+          discovery: value,
+          onShowMyList: onShowMyList,
+          onShowContinueWatching: onShowContinueWatching,
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeContent extends ConsumerWidget {
+  const _HomeContent({
+    required this.profile,
+    required this.discovery,
+    required this.onShowMyList,
+    required this.onShowContinueWatching,
+  });
+
+  final ViewingProfile profile;
+  final HomeDiscovery discovery;
+  final VoidCallback onShowMyList;
+  final VoidCallback onShowContinueWatching;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final featured = discovery.featured;
+    final palette = catalogueArtworkPalette(
+      variant: CatalogueArtworkVariant.backdrop,
+      seed: featured?.id.hashCode ?? 0,
+    );
+    if (featured == null) {
+      return DiscoveryMessageState(
+        title: 'Your home is ready for stories',
+        message: 'Published movies and series will appear here.',
+        icon: Icons.live_tv_rounded,
+        actionLabel: 'Refresh',
+        onAction: () => ref.read(homeDiscoveryProvider.notifier).retry(),
+      );
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color.alphaBlend(
+              palette.first.withValues(alpha: 0.7),
+              Colors.black,
+            ),
+            Colors.black,
+          ],
+          stops: const [0, 0.52],
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: CustomScrollView(
+          key: const ValueKey('discovery-home-scroll'),
+          slivers: [
+            SliverToBoxAdapter(child: _header(context)),
+            SliverToBoxAdapter(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 470),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.screenHorizontal,
+                      AppSpacing.small,
+                      AppSpacing.screenHorizontal,
+                      AppSpacing.large,
+                    ),
+                    child: CatalogueFeaturedHero(
+                      title: featured,
+                      isInMyList: discovery.containsInMyList(featured.id),
+                      onOpen: () => openDiscoveryTitle(context, ref, featured),
+                      onPlay: () => playDiscoveryTitle(context, ref, featured),
+                      onMyList: () => _toggleMyList(context, ref, featured),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (discovery.continueWatching.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.large),
+                  child: ContinueWatchingRail(
+                    items: discovery.continueWatching,
+                    onSeeAll: onShowContinueWatching,
+                    onSelected: (item) => playDiscoveryTitle(
+                      context,
+                      ref,
+                      item.title,
+                      initialProgress: item,
+                    ),
+                  ),
+                ),
+              ),
+            SliverList.builder(
+              itemCount: discovery.rails.length,
+              itemBuilder: (context, index) {
+                final rail = discovery.rails[index];
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.large),
+                  child: CatalogueHomeRail(
+                    title: rail.title,
+                    titles: rail.items,
+                    presentationIndex: index,
+                    onSeeAll: rail.key == 'my-list' ? onShowMyList : null,
+                    onSelected: (title) =>
+                        openDiscoveryTitle(context, ref, title),
+                  ),
+                );
+              },
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 110)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _header(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(
+      AppSpacing.screenHorizontal,
+      AppSpacing.medium,
+      AppSpacing.screenHorizontal,
+      AppSpacing.small,
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Row(
+          children: [
+            TobyHomeBrand(),
+            SizedBox(width: 9),
+            Text(
+              'Home',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.medium),
+        Wrap(
+          spacing: 9,
+          children: [
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => CatalogueBrowseScreen(
+                    profile: profile,
+                    initialMoviesOnly: true,
+                  ),
+                ),
+              ),
+              child: const Text('Movies'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => CatalogueBrowseScreen(
+                    profile: profile,
+                    initialShowCategories: true,
+                  ),
+                ),
+              ),
+              icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+              label: const Text('Categories'),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Future<void> _toggleMyList(
+    BuildContext context,
+    WidgetRef ref,
+    CatalogueTitle title,
+  ) async {
+    try {
+      await ref.read(homeDiscoveryProvider.notifier).toggleMyList(title);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Couldnâ€™t update My List. Try again.')),
+      );
+    }
+  }
+}

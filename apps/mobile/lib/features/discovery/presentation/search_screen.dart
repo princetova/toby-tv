@@ -1,0 +1,241 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../design_system/tokens/app_colors.dart';
+import '../../../design_system/tokens/app_spacing.dart';
+import '../../catalogue/domain/catalogue_models.dart';
+import '../application/discovery_controller.dart';
+import 'discovery_navigation.dart';
+import 'widgets/discovery_widgets.dart';
+
+class SearchScreen extends ConsumerStatefulWidget {
+  const SearchScreen({super.key});
+
+  @override
+  ConsumerState<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends ConsumerState<SearchScreen> {
+  final _controller = TextEditingController();
+  final _recentSearches = <String>[];
+  Timer? _debounce;
+  CatalogueKind? _kind;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _queueSearch(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) _search(value);
+    });
+  }
+
+  Future<void> _search(String value) async {
+    final query = value.trim();
+    if (query.isNotEmpty) {
+      setState(() {
+        _recentSearches
+          ..removeWhere((item) => item.toLowerCase() == query.toLowerCase())
+          ..insert(0, query);
+        if (_recentSearches.length > 5) _recentSearches.removeLast();
+      });
+    }
+    await ref.read(catalogueSearchProvider.notifier).search(query, kind: _kind);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final search = ref.watch(catalogueSearchProvider);
+    return Material(
+      color: Colors.black,
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.screenHorizontal,
+                AppSpacing.large,
+                AppSpacing.screenHorizontal,
+                AppSpacing.small,
+              ),
+              child: Text(
+                'Search',
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.screenHorizontal,
+              ),
+              child: TextField(
+                key: const ValueKey('catalogue-search-field'),
+                controller: _controller,
+                onChanged: _queueSearch,
+                onSubmitted: _search,
+                textInputAction: TextInputAction.search,
+                maxLength: 100,
+                decoration: InputDecoration(
+                  counterText: '',
+                  hintText: 'Movies, series and stories',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: _controller.text.isEmpty
+                      ? null
+                      : IconButton(
+                          key: const ValueKey('catalogue-search-clear'),
+                          tooltip: 'Clear search',
+                          onPressed: () {
+                            _controller.clear();
+                            setState(() {});
+                            _search('');
+                          },
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                  filled: true,
+                  fillColor: const Color(0xFF1A1B20),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(24),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.screenHorizontal,
+              ),
+              child: Row(
+                children: [
+                  _filterChip('All', null),
+                  const SizedBox(width: 8),
+                  _filterChip('Movies', CatalogueKind.movie),
+                  const SizedBox(width: 8),
+                  _filterChip('Series', CatalogueKind.series),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Expanded(child: _body(search)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filterChip(String label, CatalogueKind? kind) => ChoiceChip(
+    label: Text(label),
+    selected: _kind == kind,
+    onSelected: (_) {
+      setState(() => _kind = kind);
+      _search(_controller.text);
+    },
+  );
+
+  Widget _body(AsyncValue<SearchState> search) => search.when(
+    loading: () => const Center(
+      child: CircularProgressIndicator(color: AppColors.brandBlue),
+    ),
+    error: (_, _) => DiscoveryMessageState(
+      title: 'Search is offline',
+      message: 'Check your connection, then try your search again.',
+      icon: Icons.cloud_off_rounded,
+      actionLabel: 'Retry',
+      onAction: () => ref.read(catalogueSearchProvider.notifier).retry(),
+    ),
+    data: (state) {
+      if (state.query.isEmpty) return _initialState();
+      if (state.items.isEmpty) {
+        return const DiscoveryMessageState(
+          title: 'No matching titles',
+          message: 'Try a shorter title or choose another content type.',
+          icon: Icons.search_off_rounded,
+        );
+      }
+      return ListView.separated(
+        key: const ValueKey('catalogue-search-results'),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.screenHorizontal,
+          8,
+          AppSpacing.screenHorizontal,
+          110,
+        ),
+        itemCount: state.items.length + (state.nextCursor == null ? 0 : 1),
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          if (index == state.items.length) {
+            return Center(
+              child: TextButton(
+                onPressed: state.isLoadingMore
+                    ? null
+                    : () =>
+                          ref.read(catalogueSearchProvider.notifier).loadMore(),
+                child: Text(
+                  state.isLoadingMore ? 'Loadingâ€¦' : 'More results',
+                ),
+              ),
+            );
+          }
+          final title = state.items[index];
+          return SizedBox(
+            height: 132,
+            child: DiscoveryTitleTile(
+              title: title,
+              wide: true,
+              onTap: () => openDiscoveryTitle(context, ref, title),
+            ),
+          );
+        },
+      );
+    },
+  );
+
+  Widget _initialState() {
+    if (_recentSearches.isEmpty) {
+      return const DiscoveryMessageState(
+        title: 'Find your next watch',
+        message: 'Search the available TOBY TV catalogue by title.',
+        icon: Icons.search_rounded,
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.screenHorizontal,
+        AppSpacing.medium,
+        AppSpacing.screenHorizontal,
+        110,
+      ),
+      children: [
+        const Text(
+          'Recent searches',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: 8),
+        for (final query in _recentSearches)
+          ListTile(
+            leading: const Icon(Icons.history_rounded),
+            title: Text(query),
+            onTap: () {
+              _controller.text = query;
+              _controller.selection = TextSelection.collapsed(
+                offset: query.length,
+              );
+              _search(query);
+            },
+          ),
+      ],
+    );
+  }
+}

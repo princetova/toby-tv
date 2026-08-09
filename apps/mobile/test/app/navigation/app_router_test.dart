@@ -14,11 +14,14 @@ import 'package:toby_tv/features/auth/presentation/notification_invitation_scree
 import 'package:toby_tv/features/auth/presentation/profile_education_screen.dart';
 import 'package:toby_tv/features/auth/presentation/verify_email_screen.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
+import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 import 'package:toby_tv/features/foundation/presentation/foundation_screen.dart';
 import 'package:toby_tv/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:toby_tv/features/profile/application/viewing_profile_controller.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 import 'package:toby_tv/features/splash/presentation/splash_screen.dart';
+
+import '../../features/discovery/discovery_test_repository.dart';
 
 const restoredUser = AuthUser(
   id: 'user-1',
@@ -288,6 +291,7 @@ Future<ProviderContainer> _pumpApp(
         _RouterProfileController.new,
       ),
       catalogueControllerProvider.overrideWith(_RouterCatalogueController.new),
+      discoveryRepositoryProvider.overrideWithValue(FakeDiscoveryRepository()),
     ],
   );
   addTearDown(container.dispose);

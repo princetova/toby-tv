@@ -103,13 +103,17 @@ flutter analyze
   remains a future production control.
 - Profile avatar uploads remain future work; a saved resolved HTTPS avatar is
   displayed when available, otherwise the profile uses neutral initials.
-- Search, personalized Home, My List, and Continue Watching are not implemented.
+- Home, server-backed Search, My List and Continue Watching are implemented for
+  the v0.6 feature checkpoint; recommendation ranking and cloud-persisted search
+  history are not claimed.
 - Catalogue artwork slots consume fully resolved HTTPS references returned by
   NestJS and remain independent of the eventual storage or CDN provider.
 - Missing, invalid or failed artwork references use a neutral branded fallback;
   media upload and production artwork management remain future work.
-- Video processing, HLS playback, storage, and CDN delivery are not implemented.
-- The backend currently contains authentication, single-profile, catalogue and
-  health modules.
+- Public CC-licensed Mux HLS demo playback and profile-scoped progress are
+  implemented; protected ingest, signed playback and production monitoring are
+  deferred to v0.7.
+- The backend currently contains authentication, single-profile, catalogue,
+  discovery and health modules.
 - The admin-dashboard application does not exist yet.
 - Production deployment, signing, monitoring, and release configuration are not included.

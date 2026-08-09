@@ -6,6 +6,10 @@ import 'package:video_player/video_player.dart';
 
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
+import '../../discovery/application/playback_progress_coordinator.dart';
+import '../../discovery/domain/discovery_models.dart';
+
+typedef PlaybackProgressLoader = Future<ContinueWatchingItem?> Function();
 
 @immutable
 class MoviePlaybackSnapshot {
@@ -47,12 +51,20 @@ class MoviePlayerScreen extends StatefulWidget {
   const MoviePlayerScreen({
     required this.title,
     required this.streamUri,
+    this.titleId,
+    this.initialProgress,
+    this.loadProgress,
+    this.saveProgress,
     this.driverFactory = createMoviePlaybackDriver,
     super.key,
   });
 
   final String title;
   final Uri streamUri;
+  final String? titleId;
+  final ContinueWatchingItem? initialProgress;
+  final PlaybackProgressLoader? loadProgress;
+  final PlaybackProgressSave? saveProgress;
   final MoviePlaybackDriverFactory driverFactory;
 
   @override
@@ -65,6 +77,7 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
   Object? _startupError;
   var _starting = true;
   var _fullscreen = false;
+  PlaybackProgressCoordinator? _progressCoordinator;
 
   MoviePlaybackSnapshot get _snapshot =>
       _driver?.snapshot ?? const MoviePlaybackSnapshot();
@@ -73,13 +86,18 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final saveProgress = widget.saveProgress;
+    if (saveProgress != null) {
+      _progressCoordinator = PlaybackProgressCoordinator(save: saveProgress);
+    }
     unawaited(_startPlayback());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed && _snapshot.playing) {
-      unawaited(_driver?.pause());
+    if (state != AppLifecycleState.resumed) {
+      unawaited(_forceSave());
+      if (_snapshot.playing) unawaited(_driver?.pause());
     }
   }
 
@@ -102,6 +120,13 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
     });
     try {
       await driver.initialize();
+      final progress = widget.initialProgress ?? await _loadProgressSafely();
+      if (progress != null &&
+          !progress.completed &&
+          progress.positionSeconds > 30 &&
+          progress.fraction < 0.9) {
+        await driver.seekTo(progress.position);
+      }
       await driver.play();
     } catch (error) {
       if (mounted) setState(() => _startupError = error);
@@ -111,7 +136,39 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
   }
 
   void _onDriverChanged() {
+    final snapshot = _snapshot;
+    if (snapshot.initialized && snapshot.duration > Duration.zero) {
+      _progressCoordinator?.observe(snapshot.position, snapshot.duration);
+    }
     if (mounted) setState(() {});
+  }
+
+  Future<ContinueWatchingItem?> _loadProgressSafely() async {
+    try {
+      return await widget.loadProgress?.call();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _forceSave() async {
+    final snapshot = _snapshot;
+    if (snapshot.initialized && snapshot.duration > Duration.zero) {
+      _progressCoordinator?.observe(snapshot.position, snapshot.duration);
+    }
+    await _progressCoordinator?.forceSave();
+  }
+
+  Future<void> _pauseAndSave() async {
+    await _driver?.pause();
+    await _forceSave();
+  }
+
+  Future<void> _replay() async {
+    await _driver?.seekTo(Duration.zero);
+    await _driver?.play();
+    _progressCoordinator?.observe(Duration.zero, _snapshot.duration);
+    await _progressCoordinator?.forceSave();
   }
 
   Future<void> _toggleFullscreen() async {
@@ -139,7 +196,11 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
     return PopScope(
       canPop: !_fullscreen,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _fullscreen) unawaited(_toggleFullscreen());
+        if (!didPop && _fullscreen) {
+          unawaited(_toggleFullscreen());
+        } else if (didPop) {
+          unawaited(_forceSave());
+        }
       },
       child: Scaffold(
         backgroundColor: Colors.black,
@@ -165,10 +226,11 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
                     starting: _starting,
                     fullscreen: _fullscreen,
                     onPlayPause: () => unawaited(
-                      _snapshot.playing ? _driver?.pause() : _driver?.play(),
+                      _snapshot.playing ? _pauseAndSave() : _driver?.play(),
                     ),
                     onSeek: (position) => unawaited(_driver?.seekTo(position)),
                     onFullscreen: () => unawaited(_toggleFullscreen()),
+                    onReplay: () => unawaited(_replay()),
                   ),
           ),
         ),
@@ -180,6 +242,8 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     final driver = _driver;
+    unawaited(_forceSave());
+    _progressCoordinator?.dispose();
     if (driver != null) {
       driver.removeListener(_onDriverChanged);
       unawaited(driver.close());
@@ -198,6 +262,7 @@ class _PlayerSurface extends StatelessWidget {
     required this.onPlayPause,
     required this.onSeek,
     required this.onFullscreen,
+    required this.onReplay,
   });
 
   final MoviePlaybackDriver? driver;
@@ -207,6 +272,7 @@ class _PlayerSurface extends StatelessWidget {
   final VoidCallback onPlayPause;
   final ValueChanged<Duration> onSeek;
   final VoidCallback onFullscreen;
+  final VoidCallback onReplay;
 
   @override
   Widget build(BuildContext context) {
@@ -217,6 +283,7 @@ class _PlayerSurface extends StatelessWidget {
     final value = snapshot.position.inMilliseconds
         .clamp(0, maximum.toInt())
         .toDouble();
+    final completed = durationMilliseconds > 0 && value / maximum >= 0.9;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 1280),
       child: AspectRatio(
@@ -271,10 +338,16 @@ class _PlayerSurface extends StatelessWidget {
                             children: [
                               IconButton(
                                 key: const ValueKey('movie-player-play-pause'),
-                                tooltip: snapshot.playing ? 'Pause' : 'Play',
-                                onPressed: onPlayPause,
+                                tooltip: completed
+                                    ? 'Replay'
+                                    : snapshot.playing
+                                    ? 'Pause'
+                                    : 'Play',
+                                onPressed: completed ? onReplay : onPlayPause,
                                 icon: Icon(
-                                  snapshot.playing
+                                  completed
+                                      ? Icons.replay_rounded
+                                      : snapshot.playing
                                       ? Icons.pause_rounded
                                       : Icons.play_arrow_rounded,
                                 ),

@@ -4,6 +4,38 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-08-09
+
+### Added
+
+- Profile-scoped My List and watch-progress storage with database-enforced
+  duplicate prevention and authenticated ownership boundaries.
+- An honest discovery Home with featured catalogue content, Continue Watching,
+  My List, Recently Added, Movies, Series and Animation rails populated only
+  when visible catalogue data exists.
+- Debounced catalogue search with bounded queries, movie/series filtering and
+  stable cursor pagination.
+- Dedicated responsive My List and Continue Watching experiences with empty,
+  loading, offline, error, retry and removal flows.
+- Resume, throttled progress synchronization, forced pause/lifecycle/exit saves,
+  completion handling and Replay in the Mux Flutter player.
+
+### Security
+
+- My List and viewing progress resolve ownership through the verified Firebase
+  uid and sole viewing profile; unavailable or unpublished titles fail closed.
+
+### Validated
+
+- Completed the manual authenticated Chrome flow for My List, catalogue search,
+  progress saving, Continue Watching, playback resume, refresh persistence and
+  account isolation.
+
+### Deferred
+
+- Additional visual polish and broader catalogue population remain planned for
+  later product work.
+
 ## [0.5.0] - 2026-08-08
 
 ### Added

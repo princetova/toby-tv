@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../auth/domain/auth_models.dart';
-import '../../catalogue/presentation/catalogue_browse_screen.dart';
+import '../../discovery/presentation/continue_watching_screen.dart';
+import '../../discovery/presentation/home_screen.dart';
+import '../../discovery/presentation/my_list_screen.dart';
+import '../../discovery/presentation/search_screen.dart';
 import '../domain/viewing_profile.dart';
 import 'account_screen.dart';
 import 'coming_soon_screen.dart';
@@ -38,6 +41,12 @@ class _ProfileAppShellState extends State<ProfileAppShell> {
       return;
     }
     setState(() => _index = index);
+  }
+
+  void _showContinueWatching() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const ContinueWatchingScreen()),
+    );
   }
 
   Future<void> _handleMoreAction(MoreAction action) async {
@@ -87,17 +96,13 @@ class _ProfileAppShellState extends State<ProfileAppShell> {
   @override
   Widget build(BuildContext context) {
     final screens = [
-      CatalogueBrowseScreen(profile: widget.profile),
-      const _MilestonePlaceholder(
-        title: 'Search',
-        message: 'Search is planned for the next discovery milestone.',
-        icon: Icons.search_rounded,
+      HomeScreen(
+        profile: widget.profile,
+        onShowMyList: () => setState(() => _index = 2),
+        onShowContinueWatching: _showContinueWatching,
       ),
-      const _MilestonePlaceholder(
-        title: 'Coming Soon',
-        message: 'Upcoming-title discovery is planned for a later milestone.',
-        icon: Icons.video_library_outlined,
-      ),
+      const SearchScreen(),
+      MyListScreen(onExplore: () => setState(() => _index = 1)),
       const _MilestonePlaceholder(
         title: 'Downloads',
         message: 'Offline viewing is planned for a later milestone.',
