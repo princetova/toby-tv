@@ -22,3 +22,4 @@ Implemented contracts:
 
 - [Authentication API v1](authentication-v1.md)
 - [Catalogue API v1](catalogue-v1.md)
+- [Discovery, My List and progress API v1](discovery-v1.md)

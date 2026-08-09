@@ -11,9 +11,9 @@ Playback**, building on Firebase-backed authentication and the protected,
 one-profile-per-account viewer experience. It includes catalogue browsing and
 a public CC BY 3.0 Big Buck Bunny Mux playback demonstration.
 
-Personalized Home, Search, My List, Continue Watching, protected production
-playback, the admin dashboard and production infrastructure remain future
-milestone work.
+The **v0.6.0 Home, Search, My List and Continue Watching** milestone is now in
+progress on its feature branch. Protected production playback, the admin
+dashboard and production infrastructure remain future milestone work.
 
 ## System overview
 

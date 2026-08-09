@@ -13,7 +13,7 @@ class TobyBottomNavigation extends StatelessWidget {
   static const _items = [
     (Icons.home_outlined, Icons.home_rounded, 'Home'),
     (Icons.search_rounded, Icons.search_rounded, 'Search'),
-    (Icons.video_library_outlined, Icons.video_library_rounded, 'Coming Soon'),
+    (Icons.bookmark_border_rounded, Icons.bookmark_rounded, 'My List'),
     (Icons.download_outlined, Icons.download_rounded, 'Downloads'),
     (Icons.menu_rounded, Icons.menu_rounded, 'More'),
   ];

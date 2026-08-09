@@ -50,13 +50,15 @@ model User {
 }
 
 model ViewingProfile {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String   @unique @map("user_id") @db.Uuid
-  name      String   @db.VarChar(80)
-  avatarKey String?  @map("avatar_key") @db.VarChar(64)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id            String          @id @default(uuid()) @db.Uuid
+  userId        String          @unique @map("user_id") @db.Uuid
+  name          String          @db.VarChar(80)
+  avatarKey     String?         @map("avatar_key") @db.VarChar(64)
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  myListEntries MyListEntry[]
+  watchProgress WatchProgress[]
 
   @@map("viewing_profiles")
 }
@@ -85,6 +87,8 @@ model CatalogueTitle {
   updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
   genres           CatalogueTitleGenre[]
   seasons          CatalogueSeason[]
+  myListEntries    MyListEntry[]
+  watchProgress    WatchProgress[]
 
   @@index([kind, publicationState, releaseYear(sort: Desc), id])
   @@index([publicationState, availableFrom, availableUntil])
@@ -148,11 +152,48 @@ model CatalogueEpisode {
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
   season           CatalogueSeason  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  watchProgress    WatchProgress[]
 
   @@unique([seasonId, episodeNumber])
   @@index([seasonId, publicationState, episodeNumber])
   @@index([publicationState, availableFrom, availableUntil])
   @@map("catalogue_episodes")
+}
+
+model MyListEntry {
+  id        String         @id @default(uuid()) @db.Uuid
+  profileId String         @map("profile_id") @db.Uuid
+  titleId   String         @map("title_id") @db.Uuid
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  profile   ViewingProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  title     CatalogueTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, titleId])
+  @@index([profileId, createdAt(sort: Desc), id])
+  @@map("my_list_entries")
+}
+
+model WatchProgress {
+  id              String            @id @default(uuid()) @db.Uuid
+  profileId       String            @map("profile_id") @db.Uuid
+  titleId         String            @map("title_id") @db.Uuid
+  episodeId       String?           @map("episode_id") @db.Uuid
+  contentKey      String            @map("content_key") @db.VarChar(48)
+  positionSeconds Int               @map("position_seconds")
+  durationSeconds Int               @map("duration_seconds")
+  completed       Boolean           @default(false)
+  lastWatchedAt   DateTime          @default(now()) @map("last_watched_at") @db.Timestamptz(3)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  profile         ViewingProfile    @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  title           CatalogueTitle    @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  episode         CatalogueEpisode? @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, contentKey])
+  @@index([profileId, completed, lastWatchedAt(sort: Desc), id])
+  @@index([titleId])
+  @@index([episodeId])
+  @@map("watch_progress")
 }
 
 model EmailVerificationCode {

@@ -29,3 +29,4 @@ Implemented designs:
 
 - [Authentication database](authentication.md)
 - [Catalogue database](catalogue.md)
+- [Discovery, My List and progress database](discovery.md)

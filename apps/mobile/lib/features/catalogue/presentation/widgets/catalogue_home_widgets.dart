@@ -19,6 +19,7 @@ class CatalogueFeaturedHero extends StatelessWidget {
     required this.onOpen,
     required this.onPlay,
     required this.onMyList,
+    this.isInMyList = false,
     super.key,
   });
 
@@ -26,6 +27,7 @@ class CatalogueFeaturedHero extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback onPlay;
   final VoidCallback onMyList;
+  final bool isInMyList;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -133,8 +135,10 @@ class CatalogueFeaturedHero extends StatelessWidget {
                     Expanded(
                       child: _HeroAction(
                         key: const ValueKey('catalogue-hero-my-list'),
-                        label: 'My List',
-                        icon: Icons.add_rounded,
+                        label: isInMyList ? 'In My List' : 'My List',
+                        icon: isInMyList
+                            ? Icons.check_rounded
+                            : Icons.add_rounded,
                         background: const Color(0xD02A2A2E),
                         foreground: Colors.white,
                         onPressed: onMyList,

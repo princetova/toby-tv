@@ -16,9 +16,16 @@ import 'widgets/catalogue_home_widgets.dart';
 import 'widgets/catalogue_states.dart';
 
 class CatalogueBrowseScreen extends ConsumerStatefulWidget {
-  const CatalogueBrowseScreen({required this.profile, super.key});
+  const CatalogueBrowseScreen({
+    required this.profile,
+    this.initialMoviesOnly = false,
+    this.initialShowCategories = false,
+    super.key,
+  });
 
   final ViewingProfile profile;
+  final bool initialMoviesOnly;
+  final bool initialShowCategories;
 
   @override
   ConsumerState<CatalogueBrowseScreen> createState() =>
@@ -28,6 +35,17 @@ class CatalogueBrowseScreen extends ConsumerStatefulWidget {
 class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
   CatalogueHomeCategory _category = CatalogueHomeCategory.home;
   var _moviesOnly = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _moviesOnly = widget.initialMoviesOnly;
+    if (widget.initialShowCategories) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showCategories();
+      });
+    }
+  }
 
   bool get _isFiltered =>
       _moviesOnly || _category != CatalogueHomeCategory.home;

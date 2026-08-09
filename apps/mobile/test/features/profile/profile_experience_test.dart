@@ -5,6 +5,7 @@ import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/auth/domain/auth_models.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
 import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
+import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 import 'package:toby_tv/features/foundation/presentation/foundation_screen.dart';
 import 'package:toby_tv/features/profile/application/viewing_profile_controller.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
@@ -15,6 +16,8 @@ import 'package:toby_tv/features/profile/presentation/profile_app_shell.dart';
 import 'package:toby_tv/features/profile/presentation/profile_entry_screen.dart';
 import 'package:toby_tv/features/profile/presentation/profile_loading_screen.dart';
 import 'package:toby_tv/features/profile/presentation/toby_bottom_navigation.dart';
+
+import '../discovery/discovery_test_repository.dart';
 
 const user = AuthUser(
   id: 'user-1',
@@ -51,7 +54,7 @@ void main() {
     expect(find.byType(ProfileLoadingScreen), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 700));
     expect(find.byType(ProfileAppShell), findsOneWidget);
-    expect(find.text('Home'), findsNWidgets(2));
+    expect(find.text('Home'), findsWidgets);
     expect(find.text('More'), findsOneWidget);
   });
 
@@ -104,13 +107,7 @@ void main() {
 
     final navigation = find.byType(TobyBottomNavigation);
     expect(navigation, findsOneWidget);
-    for (final label in [
-      'Home',
-      'Search',
-      'Coming Soon',
-      'Downloads',
-      'More',
-    ]) {
+    for (final label in ['Home', 'Search', 'My List', 'Downloads', 'More']) {
       expect(find.text(label), label == 'Home' ? findsWidgets : findsOneWidget);
     }
     final safeArea = tester.widget<SafeArea>(
@@ -123,12 +120,12 @@ void main() {
     await tester.tap(find.text('Search'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Search is planned for the next discovery milestone.'),
+      find.byKey(const ValueKey('catalogue-search-field')),
       findsOneWidget,
     );
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
-    expect(find.text('Nothing here just yet'), findsOneWidget);
+    expect(find.byKey(const ValueKey('discovery-home-scroll')), findsOneWidget);
   });
 
   testWidgets('More opens functional profile, account and sign-out actions', (
@@ -226,6 +223,7 @@ Widget _harness(
       catalogueControllerProvider.overrideWith(
         () => resolvedCatalogueController,
       ),
+      discoveryRepositoryProvider.overrideWithValue(FakeDiscoveryRepository()),
     ],
     child: MaterialApp(
       theme: AppTheme.dark,

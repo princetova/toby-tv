@@ -6,6 +6,7 @@ import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart
 import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
 import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dart';
 import 'package:toby_tv/features/catalogue/presentation/movie_player_screen.dart';
+import 'package:toby_tv/features/discovery/domain/discovery_models.dart';
 
 import 'catalogue_test_repository.dart';
 
@@ -73,6 +74,39 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: SizedBox()));
     await tester.pump();
     expect(driver.closed, isTrue);
+  });
+
+  testWidgets('player resumes and force-saves progress on pause', (
+    tester,
+  ) async {
+    final driver = FakeMoviePlaybackDriver();
+    final saved = <Duration>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: MoviePlayerScreen(
+          title: 'Big Buck Bunny',
+          titleId: bigBuckBunny.id,
+          streamUri: Uri.parse('https://stream.mux.com/public-id.m3u8'),
+          initialProgress: ContinueWatchingItem(
+            id: 'progress-1',
+            title: bigBuckBunny,
+            positionSeconds: 75,
+            durationSeconds: 600,
+            completed: false,
+            lastWatchedAt: DateTime.utc(2026, 8, 9),
+          ),
+          saveProgress: (position, _) async => saved.add(position),
+          driverFactory: (_) => driver,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(driver.lastSeek, const Duration(seconds: 75));
+    await tester.tap(find.byKey(const ValueKey('movie-player-play-pause')));
+    await tester.pump();
+    expect(saved, isNotEmpty);
   });
 
   testWidgets('Big Buck Bunny details expose attribution and open playback', (

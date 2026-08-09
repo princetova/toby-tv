@@ -1,0 +1,172 @@
+import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
+import 'package:toby_tv/features/discovery/data/discovery_repository.dart';
+import 'package:toby_tv/features/discovery/domain/discovery_models.dart';
+
+const testDiscoveryMovie = CatalogueTitle(
+  id: '10000000-0000-4000-8000-000000000001',
+  kind: CatalogueKind.movie,
+  title: 'Big Buck Bunny',
+  slug: 'big-buck-bunny',
+  synopsis: 'An open animated short.',
+  releaseYear: 2008,
+  maturityRating: 'G',
+  runtimeMinutes: 10,
+  backdropRef: 'https://image.example.test/bunny.jpg',
+  playback: CataloguePlayback(
+    provider: 'MUX',
+    playbackId: 'public-id',
+    streamUrl: 'https://stream.mux.com/public-id.m3u8',
+  ),
+  genres: [CatalogueGenre(name: 'Animation', slug: 'animation')],
+);
+
+const testDiscoverySeries = CatalogueTitle(
+  id: '20000000-0000-4000-8000-000000000001',
+  kind: CatalogueKind.series,
+  title: 'Atlas Station',
+  slug: 'atlas-station',
+  synopsis: 'An orbital archive safeguards impossible memories.',
+  releaseYear: 2026,
+  maturityRating: 'PG',
+  genres: [CatalogueGenre(name: 'Drama', slug: 'drama')],
+);
+
+class FakeDiscoveryRepository implements DiscoveryRepository {
+  FakeDiscoveryRepository({
+    this.failHome = false,
+    List<CatalogueTitle> titles = const [
+      testDiscoveryMovie,
+      testDiscoverySeries,
+    ],
+  }) : titles = [...titles];
+
+  final List<CatalogueTitle> titles;
+  final bool failHome;
+  final Set<String> savedIds = {};
+  final List<ContinueWatchingItem> progressItems = [];
+  int searchCalls = 0;
+  int saveCalls = 0;
+  Duration? lastSavedPosition;
+
+  @override
+  Future<HomeDiscovery> home() async {
+    if (failHome) throw StateError('offline');
+    return HomeDiscovery(
+      featured: titles.isEmpty ? null : titles.first,
+      continueWatching: [...progressItems],
+      rails: [
+        if (savedIds.isNotEmpty)
+          DiscoveryRail(
+            key: 'my-list',
+            title: 'My List',
+            items: titles.where((item) => savedIds.contains(item.id)).toList(),
+          ),
+        if (titles.isNotEmpty)
+          DiscoveryRail(
+            key: 'recently-added',
+            title: 'Recently Added',
+            items: [...titles],
+          ),
+      ],
+    );
+  }
+
+  @override
+  Future<DiscoveryPage<CatalogueTitle>> search({
+    required String query,
+    CatalogueKind? kind,
+    String? genre,
+    String? cursor,
+    int limit = 20,
+  }) async {
+    searchCalls++;
+    final matching = titles
+        .where((item) => item.title.toLowerCase().contains(query.toLowerCase()))
+        .where((item) => kind == null || item.kind == kind)
+        .where(
+          (item) =>
+              genre == null ||
+              item.genres.any((candidate) => candidate.slug == genre),
+        )
+        .toList();
+    return DiscoveryPage(items: matching.take(limit).toList());
+  }
+
+  @override
+  Future<DiscoveryPage<MyListItem>> myList({
+    String? cursor,
+    int limit = 20,
+  }) async => DiscoveryPage(
+    items: titles
+        .where((item) => savedIds.contains(item.id))
+        .map(
+          (title) => MyListItem(
+            id: 'saved-${title.id}',
+            addedAt: DateTime.utc(2026, 8, 9),
+            title: title,
+          ),
+        )
+        .toList(),
+  );
+
+  @override
+  Future<void> addToMyList(String titleId) async {
+    savedIds.add(titleId);
+  }
+
+  @override
+  Future<void> removeFromMyList(String titleId) async {
+    savedIds.remove(titleId);
+  }
+
+  @override
+  Future<bool> isInMyList(String titleId) async => savedIds.contains(titleId);
+
+  @override
+  Future<DiscoveryPage<ContinueWatchingItem>> continueWatching({
+    String? cursor,
+    int limit = 20,
+  }) async => DiscoveryPage(items: [...progressItems]);
+
+  @override
+  Future<ContinueWatchingItem?> progress(
+    String titleId, {
+    String? episodeId,
+  }) async {
+    for (final item in progressItems) {
+      if (item.title.id == titleId) return item;
+    }
+    return null;
+  }
+
+  @override
+  Future<ContinueWatchingItem> saveProgress(
+    String titleId, {
+    String? episodeId,
+    required Duration position,
+    required Duration duration,
+  }) async {
+    saveCalls++;
+    lastSavedPosition = position;
+    final title = titles.firstWhere((item) => item.id == titleId);
+    final item = ContinueWatchingItem(
+      id: 'progress-$titleId',
+      title: title,
+      positionSeconds: position.inSeconds,
+      durationSeconds: duration.inSeconds,
+      completed:
+          duration > Duration.zero &&
+          position.inSeconds / duration.inSeconds >= 0.9,
+      lastWatchedAt: DateTime.utc(2026, 8, 9, 12, saveCalls),
+    );
+    progressItems
+      ..removeWhere((candidate) => candidate.id == item.id)
+      ..add(item);
+    return item;
+  }
+
+  @override
+  Future<void> removeProgress(String progressId) async {
+    progressItems.removeWhere((item) => item.id == progressId);
+  }
+}
