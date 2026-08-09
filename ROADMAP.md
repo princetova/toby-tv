@@ -43,9 +43,12 @@ Mux; it is not the production protected-playback architecture.
 
 ## v0.6.0 — Home, search, My List and Continue Watching
 
-**Status:** In progress.
+**Status:** Completed.
 
 Implement discovery, search, saved titles, viewing progress, Continue Watching, pagination, and the relevant privacy and retention behavior.
+
+Additional visual polish and broader catalogue population remain deferred to
+later product work.
 
 ## v0.7.0 — HLS processing and video player
 

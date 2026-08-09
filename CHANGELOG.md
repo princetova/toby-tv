@@ -4,6 +4,8 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-08-09
+
 ### Added
 
 - Profile-scoped My List and watch-progress storage with database-enforced
@@ -28,6 +30,11 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 - Completed the manual authenticated Chrome flow for My List, catalogue search,
   progress saving, Continue Watching, playback resume, refresh persistence and
   account isolation.
+
+### Deferred
+
+- Additional visual polish and broader catalogue population remain planned for
+  later product work.
 
 ## [0.5.0] - 2026-08-08
 
