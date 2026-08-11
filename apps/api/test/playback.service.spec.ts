@@ -246,6 +246,14 @@ describe('RS256 Mux playback signer', () => {
 });
 
 describe('PlaybackController protections', () => {
+  it('returns HTTP 200 so Flutter accepts a successfully created session', () => {
+    const status = Reflect.getMetadata(
+      '__httpCode__',
+      PlaybackController.prototype.createSession,
+    );
+    expect(status).toBe(200);
+  });
+
   it('requires the Firebase access-token guard and sends no-store', async () => {
     const guards = Reflect.getMetadata('__guards__', PlaybackController);
     expect(guards).toContain(AccessTokenGuard);

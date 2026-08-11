@@ -5,7 +5,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:toby_tv/features/auth/data/auth_api_client.dart';
 import 'package:toby_tv/features/auth/data/firebase_auth_gateway.dart';
+import 'package:toby_tv/features/auth/domain/auth_models.dart';
 import 'package:toby_tv/features/playback/data/playback_session_repository.dart';
+import 'package:toby_tv/features/playback/domain/playback_diagnostics.dart';
 
 void main() {
   test('fetches a temporary session with Firebase authentication', () async {
@@ -73,6 +75,86 @@ void main() {
       );
     },
   );
+
+  test('classifies a rejected session without exposing the response', () async {
+    final client = MockClient(
+      (_) async => http.Response(
+        '{"error":{"code":"UNAUTHORIZED","message":"private-token-value"}}',
+        401,
+      ),
+    );
+    final repository = HttpPlaybackSessionRepository(
+      AuthApiClient(
+        client: client,
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      _FakeFirebaseGateway(),
+    );
+
+    await expectLater(
+      repository.create(titleId: 'movie-1'),
+      throwsA(
+        isA<PlaybackDiagnosticException>()
+            .having(
+              (failure) => failure.stage,
+              'stage',
+              PlaybackDiagnosticStage.sessionHttpResponse,
+            )
+            .having(
+              (failure) => failure.safeCode,
+              'safe code',
+              'SESSION_HTTP_RESPONSE (401)',
+            )
+            .having(
+              (failure) => failure.toString(),
+              'sanitized output',
+              isNot(contains('private-token-value')),
+            ),
+      ),
+    );
+  });
+
+  test('classifies malformed successful JSON separately', () async {
+    final repository = HttpPlaybackSessionRepository(
+      AuthApiClient(
+        client: MockClient((_) async => http.Response('not-json', 200)),
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      _FakeFirebaseGateway(),
+    );
+
+    await expectLater(
+      repository.create(titleId: 'movie-1'),
+      throwsA(
+        isA<PlaybackDiagnosticException>()
+            .having(
+              (failure) => failure.stage,
+              'stage',
+              PlaybackDiagnosticStage.sessionJsonParse,
+            )
+            .having(
+              (failure) => failure.safeCode,
+              'safe code',
+              'SESSION_JSON_PARSE (200)',
+            ),
+      ),
+    );
+  });
+
+  test('diagnostics never retain an arbitrary authentication error', () {
+    const failure = AuthApiException(
+      code: 'secret-token-value',
+      message: 'signed-url-must-not-appear',
+    );
+    final diagnostic = PlaybackDiagnosticException.fromApiFailure(
+      PlaybackDiagnosticStage.firebaseTokenRefresh,
+      failure,
+    );
+
+    expect(diagnostic.safeCode, 'FIREBASE_TOKEN_REFRESH (UNKNOWN)');
+    expect(diagnostic.toString(), isNot(contains('secret-token-value')));
+    expect(diagnostic.toString(), isNot(contains('signed-url')));
+  });
 }
 
 class _FakeFirebaseGateway implements FirebaseAuthGateway {

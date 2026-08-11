@@ -1,6 +1,8 @@
 import {
   Body,
   Controller,
+  HttpCode,
+  HttpStatus,
   Post,
   Res,
   UseGuards,
@@ -20,6 +22,7 @@ export class PlaybackController {
   constructor(private readonly playbackService: PlaybackService) {}
 
   @Post('sessions')
+  @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 10, ttl: seconds(60) } })
   createSession(
     @CurrentFirebaseUser() identity: FirebaseIdentity,

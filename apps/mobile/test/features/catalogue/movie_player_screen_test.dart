@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
-import 'package:toby_tv/features/auth/domain/auth_models.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
 import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
 import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dart';
@@ -10,6 +9,7 @@ import 'package:toby_tv/features/catalogue/presentation/movie_player_screen.dart
 import 'package:toby_tv/features/discovery/domain/discovery_models.dart';
 import 'package:toby_tv/features/playback/application/playback_session_controller.dart';
 import 'package:toby_tv/features/playback/data/playback_session_repository.dart';
+import 'package:toby_tv/features/playback/domain/playback_diagnostics.dart';
 import 'package:toby_tv/features/playback/domain/playback_session.dart';
 
 import 'catalogue_test_repository.dart';
@@ -174,6 +174,33 @@ void main() {
     expect(find.byKey(const ValueKey('fake-video')), findsOneWidget);
   });
 
+  testWidgets(
+    'signed-only playback remains ready when the browser blocks autoplay',
+    (tester) async {
+      final driver = FakeMoviePlaybackDriver(failPlay: true);
+      var sessionCalls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: MoviePlayerScreen(
+            title: 'Big Buck Bunny',
+            titleId: bigBuckBunny.id,
+            loadPlaybackSession: () async => _session(++sessionCalls),
+            driverFactory: (_) => driver,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(sessionCalls, 1);
+      expect(driver.initializeCalls, 1);
+      expect(driver.playCalls, 1);
+      expect(find.byKey(const ValueKey('fake-video')), findsOneWidget);
+      expect(find.byTooltip('Play'), findsOneWidget);
+      expect(find.text('We couldnâ€™t play this video'), findsNothing);
+    },
+  );
+
   testWidgets('session errors show a clear state and Retry fetches again', (
     tester,
   ) async {
@@ -188,9 +215,9 @@ void main() {
           loadPlaybackSession: () async {
             sessionCalls++;
             if (sessionCalls == 1) {
-              throw const AuthApiException(
-                code: 'NETWORK_ERROR',
-                message: 'offline',
+              throw const PlaybackDiagnosticException(
+                PlaybackDiagnosticStage.sessionHttpRequest,
+                category: PlaybackDiagnosticCategory.network,
               );
             }
             return _session(sessionCalls);
@@ -201,13 +228,45 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('You appear to be offline'), findsOneWidget);
+    expect(find.text('Playback service could not be reached'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('playback-diagnostic-code')),
+      findsNothing,
+    );
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
 
     expect(sessionCalls, 2);
     expect(driver.initializeCalls, 1);
     expect(find.byKey(const ValueKey('fake-video')), findsOneWidget);
+  });
+
+  testWidgets('controller failures retain the branded Retry experience', (
+    tester,
+  ) async {
+    var calls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: MoviePlayerScreen(
+          title: 'Big Buck Bunny',
+          titleId: bigBuckBunny.id,
+          loadPlaybackSession: () async => _session(++calls),
+          driverFactory: (_) =>
+              FakeMoviePlaybackDriver(failInitialization: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(calls, 2);
+    expect(find.text('Video stream could not start'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('playback-diagnostic-code')),
+      findsNothing,
+    );
+    expect(find.textContaining('temporary-'), findsNothing);
   });
 
   testWidgets('fullscreen control remains available after initialization', (
@@ -255,9 +314,13 @@ Widget _testApp(FakeMoviePlaybackDriver driver) => MaterialApp(
 );
 
 class FakeMoviePlaybackDriver extends MoviePlaybackDriver {
-  FakeMoviePlaybackDriver({this.failInitialization = false});
+  FakeMoviePlaybackDriver({
+    this.failInitialization = false,
+    this.failPlay = false,
+  });
 
   final bool failInitialization;
+  final bool failPlay;
   var initializeCalls = 0;
   var playCalls = 0;
   var pauseCalls = 0;
@@ -287,6 +350,7 @@ class FakeMoviePlaybackDriver extends MoviePlaybackDriver {
   @override
   Future<void> play() async {
     playCalls++;
+    if (failPlay) throw StateError('autoplay blocked');
     _snapshot = MoviePlaybackSnapshot(
       initialized: true,
       playing: true,

@@ -6,9 +6,9 @@ import 'package:video_player/video_player.dart';
 
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
-import '../../auth/domain/auth_models.dart';
 import '../../discovery/application/playback_progress_coordinator.dart';
 import '../../discovery/domain/discovery_models.dart';
+import '../../playback/domain/playback_diagnostics.dart';
 import '../../playback/domain/playback_session.dart';
 
 typedef PlaybackProgressLoader = Future<ContinueWatchingItem?> Function();
@@ -122,7 +122,9 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
       if (!session.expiresAt.isAfter(
         DateTime.now().add(const Duration(seconds: 5)),
       )) {
-        throw const _ExpiredPlaybackSession();
+        throw const PlaybackDiagnosticException(
+          PlaybackDiagnosticStage.sessionExpired,
+        );
       }
       final previous = _driver;
       if (previous != null) {
@@ -140,9 +142,16 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
       await driver.initialize();
       final target = resumePosition ?? await _resolveInitialResumePosition();
       if (target != null && target > Duration.zero) {
-        await driver.seekTo(target);
+        try {
+          await driver.seekTo(target);
+        } catch (_) {
+          throw const PlaybackDiagnosticException(
+            PlaybackDiagnosticStage.progressRestore,
+            category: PlaybackDiagnosticCategory.controller,
+          );
+        }
       }
-      await driver.play();
+      await _playWhenAllowed(driver);
     } catch (error) {
       if (attemptedDriver != null &&
           allowAutomaticRefresh &&
@@ -156,9 +165,46 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
         );
         return;
       }
-      if (mounted) setState(() => _failure = _classifyFailure(error));
+      if (mounted) {
+        final diagnostic = error is PlaybackDiagnosticException
+            ? error
+            : PlaybackDiagnosticException(
+                attemptedDriver == null
+                    ? PlaybackDiagnosticStage.sessionHttpRequest
+                    : PlaybackDiagnosticStage.hlsControllerInitialize,
+                category: PlaybackDiagnosticCategory.unknown,
+              );
+        setState(() => _failure = _classifyFailure(diagnostic));
+      }
     } finally {
       if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  Future<void> _playWhenAllowed(MoviePlaybackDriver driver) async {
+    try {
+      await driver.play();
+    } catch (_) {
+      if (driver.snapshot.error != null) rethrow;
+      // Web browsers may reject autoplay after the asynchronous authenticated
+      // session request. The stream is already initialized, so keep the player
+      // ready for an explicit Play action instead of misclassifying this as an
+      // expired playback session and consuming the one safe session refresh.
+    }
+  }
+
+  Future<void> _playByUser() async {
+    try {
+      await _driver?.play();
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _failure = const _PlaybackFailure(
+            'Playback could not start',
+            'Try again to request a fresh playback session.',
+          ),
+        );
+      }
     }
   }
 
@@ -178,7 +224,10 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
         );
         return;
       }
-      _failure ??= const _PlaybackFailure.generic();
+      _failure ??= const _PlaybackFailure(
+        'Video stream could not start',
+        'TOBY TV could not initialize the protected video stream.',
+      );
     }
     if (mounted) setState(() {});
   }
@@ -284,7 +333,7 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
                     starting: _starting,
                     fullscreen: _fullscreen,
                     onPlayPause: () => unawaited(
-                      _snapshot.playing ? _pauseAndSave() : _driver?.play(),
+                      _snapshot.playing ? _pauseAndSave() : _playByUser(),
                     ),
                     onSeek: (position) => unawaited(_driver?.seekTo(position)),
                     onFullscreen: () => unawaited(_toggleFullscreen()),
@@ -493,10 +542,6 @@ class _PlaybackError extends StatelessWidget {
   );
 }
 
-class _ExpiredPlaybackSession implements Exception {
-  const _ExpiredPlaybackSession();
-}
-
 @immutable
 class _PlaybackFailure {
   const _PlaybackFailure(this.title, this.message);
@@ -512,32 +557,41 @@ class _PlaybackFailure {
 }
 
 _PlaybackFailure _classifyFailure(Object error) {
-  if (error is _ExpiredPlaybackSession) {
-    return const _PlaybackFailure(
-      'Playback session expired',
-      'Request a fresh session to continue watching.',
-    );
-  }
-  if (error is AuthApiException) {
-    switch (error.code) {
-      case 'NETWORK_ERROR':
-      case 'NETWORK_TIMEOUT':
-        return const _PlaybackFailure(
-          'You appear to be offline',
-          'Reconnect, then try playback again.',
-        );
-      case 'UNAUTHORIZED':
-      case 'EMAIL_NOT_VERIFIED':
-        return const _PlaybackFailure(
-          'Playback session expired',
-          'Refresh your sign-in and try again.',
-        );
-      case 'PLAYBACK_UNAVAILABLE':
-        return const _PlaybackFailure(
-          'This video is unavailable',
-          'This title cannot be played right now.',
-        );
-    }
+  if (error is PlaybackDiagnosticException) {
+    return switch (error.stage) {
+      PlaybackDiagnosticStage.firebaseTokenRefresh => _PlaybackFailure(
+        'Sign-in refresh failed',
+        'Refresh your sign-in, then try playback again.',
+      ),
+      PlaybackDiagnosticStage.sessionHttpRequest => _PlaybackFailure(
+        'Playback service could not be reached',
+        'Check your connection, then try again.',
+      ),
+      PlaybackDiagnosticStage.sessionHttpResponse => _PlaybackFailure(
+        'Playback authorization failed',
+        'TOBY TV could not authorize this playback request.',
+      ),
+      PlaybackDiagnosticStage.sessionJsonParse => _PlaybackFailure(
+        'Playback response was invalid',
+        'TOBY TV received an unexpected playback response.',
+      ),
+      PlaybackDiagnosticStage.sessionExpired => _PlaybackFailure(
+        'Playback session expired',
+        'Request a fresh session to continue watching.',
+      ),
+      PlaybackDiagnosticStage.hlsControllerInitialize => _PlaybackFailure(
+        'Video stream could not start',
+        'TOBY TV could not initialize the protected video stream.',
+      ),
+      PlaybackDiagnosticStage.hlsPlay => _PlaybackFailure(
+        'Playback could not start',
+        'Try again to request a fresh playback session.',
+      ),
+      PlaybackDiagnosticStage.progressRestore => _PlaybackFailure(
+        'Resume position could not be restored',
+        'Try playback again from the beginning.',
+      ),
+    };
   }
   return const _PlaybackFailure.generic();
 }
