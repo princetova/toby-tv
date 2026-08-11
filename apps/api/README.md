@@ -12,7 +12,8 @@ the CC BY 3.0 Big Buck Bunny development demonstration.
 The completed v0.6.0 slice adds profile-scoped discovery, My List, catalogue
 search and watch progress without changing Firebase authentication ownership.
 The in-progress v0.7.0 slice adds Firebase-protected, short-lived signed Mux
-playback sessions while retaining the existing public demo ID temporarily.
+playback sessions and server-signed thumbnail artwork. The existing public demo
+resource remains temporarily in Mux but is no longer a runtime dependency.
 
 ## Local setup
 
@@ -21,6 +22,7 @@ playback sessions while retaining the existing public demo ID temporarily.
    private Firebase Admin service-account JSON outside this repository.
    Add the private Mux URL-signing key ID and one-time Base64 private key only
    to the ignored `.env`; never put them in Flutter or source control.
+   Keep both Mux token TTL settings at five minutes or less.
 2. From the repository root, start PostgreSQL with `docker compose up -d
    postgres`.
 3. From this directory, run `npm install`.

@@ -29,20 +29,23 @@ class HomeScreen extends ConsumerWidget {
     final discovery = ref.watch(homeDiscoveryProvider);
     return Material(
       color: Colors.black,
-      child: discovery.when(
-        loading: () => const DiscoveryLoadingState(),
-        error: (_, _) => DiscoveryMessageState(
-          title: 'Home is offline',
-          message: 'Check your connection and try loading TOBY TV again.',
-          icon: Icons.cloud_off_rounded,
-          actionLabel: 'Retry',
-          onAction: () => ref.read(homeDiscoveryProvider.notifier).retry(),
-        ),
-        data: (value) => _HomeContent(
-          profile: profile,
-          discovery: value,
-          onShowMyList: onShowMyList,
-          onShowContinueWatching: onShowContinueWatching,
+      child: CatalogueArtworkRefreshScope(
+        onRetry: () => ref.read(homeDiscoveryProvider.notifier).retry(),
+        child: discovery.when(
+          loading: () => const DiscoveryLoadingState(),
+          error: (_, _) => DiscoveryMessageState(
+            title: 'Home is offline',
+            message: 'Check your connection and try loading TOBY TV again.',
+            icon: Icons.cloud_off_rounded,
+            actionLabel: 'Retry',
+            onAction: () => ref.read(homeDiscoveryProvider.notifier).retry(),
+          ),
+          data: (value) => _HomeContent(
+            profile: profile,
+            discovery: value,
+            onShowMyList: onShowMyList,
+            onShowContinueWatching: onShowContinueWatching,
+          ),
         ),
       ),
     );

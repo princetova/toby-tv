@@ -18,6 +18,7 @@ export interface AppConfig {
     readonly signingKeyId: string;
     readonly signingPrivateKeyBase64: string;
     readonly playbackTokenTtlSeconds: number;
+    readonly artworkTokenTtlSeconds: number;
   };
 }
 
@@ -55,6 +56,14 @@ export function createAppConfig(config: ConfigService): AppConfig {
   if (playbackTokenTtlSeconds > 600) {
     throw new Error('MUX_PLAYBACK_TOKEN_TTL_SECONDS must not exceed 600');
   }
+  const artworkTokenTtlSeconds = positiveInteger(
+    config,
+    'MUX_ARTWORK_TOKEN_TTL_SECONDS',
+    300,
+  );
+  if (artworkTokenTtlSeconds > 600) {
+    throw new Error('MUX_ARTWORK_TOKEN_TTL_SECONDS must not exceed 600');
+  }
 
   return {
     environment: environment as AppConfig['environment'],
@@ -77,6 +86,7 @@ export function createAppConfig(config: ConfigService): AppConfig {
         'MUX_SIGNING_PRIVATE_KEY_BASE64',
       ),
       playbackTokenTtlSeconds,
+      artworkTokenTtlSeconds,
     },
   };
 }

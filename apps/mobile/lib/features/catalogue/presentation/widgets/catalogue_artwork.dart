@@ -18,6 +18,8 @@ class CatalogueArtwork extends StatelessWidget {
     this.borderRadius = 0,
     this.cropIndex = 0,
     this.fallback,
+    this.expiresAt,
+    this.onRetry,
     super.key,
   });
 
@@ -26,10 +28,14 @@ class CatalogueArtwork extends StatelessWidget {
   final double borderRadius;
   final int cropIndex;
   final Widget? fallback;
+  final DateTime? expiresAt;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
-    final uri = resolvedHttpsArtworkUri(reference);
+    final expired = expiresAt?.isBefore(DateTime.now()) ?? false;
+    final uri = expired ? null : resolvedHttpsArtworkUri(reference);
+    final retry = onRetry ?? CatalogueArtworkRefreshScope.maybeOf(context);
     final palette = catalogueArtworkPalette(variant: variant, seed: cropIndex);
     final alignments = switch (variant) {
       CatalogueArtworkVariant.poster => const [-0.28, 0.0, 0.28],
@@ -55,6 +61,22 @@ class CatalogueArtwork extends StatelessWidget {
                 key: ValueKey('catalogue-artwork-progress'),
                 strokeWidth: 2,
                 color: Colors.white70,
+              ),
+            ),
+          ),
+        if (!loading && retry != null)
+          Align(
+            alignment: Alignment.bottomRight,
+            child: IconButton(
+              key: const ValueKey('catalogue-artwork-retry'),
+              tooltip: 'Reload artwork',
+              onPressed: retry,
+              icon: const Icon(Icons.refresh_rounded),
+              color: Colors.white,
+              style: IconButton.styleFrom(
+                backgroundColor: Colors.black54,
+                minimumSize: const Size.square(36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
             ),
           ),
@@ -92,6 +114,24 @@ class CatalogueArtwork extends StatelessWidget {
       ),
     );
   }
+}
+
+class CatalogueArtworkRefreshScope extends InheritedWidget {
+  const CatalogueArtworkRefreshScope({
+    required this.onRetry,
+    required super.child,
+    super.key,
+  });
+
+  final VoidCallback onRetry;
+
+  static VoidCallback? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<CatalogueArtworkRefreshScope>()
+      ?.onRetry;
+
+  @override
+  bool updateShouldNotify(CatalogueArtworkRefreshScope oldWidget) =>
+      onRetry != oldWidget.onRetry;
 }
 
 Uri? resolvedHttpsArtworkUri(String? reference) {

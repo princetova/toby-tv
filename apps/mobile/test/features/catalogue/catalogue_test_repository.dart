@@ -52,8 +52,9 @@ const bigBuckBunny = CatalogueTitle(
   releaseYear: 2008,
   maturityRating: 'G',
   runtimeMinutes: 10,
-  posterRef: 'https://image.mux.com/public-id/thumbnail.jpg',
-  backdropRef: 'https://image.mux.com/public-id/thumbnail.jpg',
+  posterRef: 'https://image.mux.com/signed-id/thumbnail.jpg?token=poster-token',
+  backdropRef:
+      'https://image.mux.com/signed-id/thumbnail.jpg?token=backdrop-token',
   playbackAvailable: true,
   licenceName: 'Creative Commons Attribution 3.0',
   attributionText:

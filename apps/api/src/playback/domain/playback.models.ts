@@ -11,6 +11,12 @@ export interface PlaybackSession {
   readonly expiresAt: string;
 }
 
+export interface MuxArtworkSession {
+  readonly posterUrl: string;
+  readonly backdropUrl: string;
+  readonly expiresAt: Date;
+}
+
 export interface FindPlayableContentInput {
   readonly firebaseUid: string;
   readonly titleId: string;
@@ -23,3 +29,5 @@ export interface SignMuxPlaybackInput {
   readonly now: Date;
   readonly ttlSeconds: number;
 }
+
+export type SignMuxArtworkInput = SignMuxPlaybackInput;

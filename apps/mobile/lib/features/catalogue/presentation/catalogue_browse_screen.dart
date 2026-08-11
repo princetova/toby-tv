@@ -64,7 +64,10 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
                 ref.read(catalogueControllerProvider.notifier).retry(),
           ),
         ),
-        data: (state) => _buildHome(context, state),
+        data: (state) => CatalogueArtworkRefreshScope(
+          onRetry: () => ref.read(catalogueControllerProvider.notifier).retry(),
+          child: _buildHome(context, state),
+        ),
       ),
     );
   }

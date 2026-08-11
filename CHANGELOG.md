@@ -12,6 +12,8 @@ All notable changes to TOBY TV will be documented in this file. The format follo
   viewer-safe failures, no-store responses, and endpoint rate limiting.
 - Flutter playback-session fetching, one automatic refresh after a failed
   signed session, and clear offline, unavailable, expired, and retry states.
+- Server-signed, short-lived Mux thumbnail URLs for protected catalogue
+  artwork, with expiry metadata and authenticated reload/retry behavior.
 
 ### Security
 
@@ -19,7 +21,8 @@ All notable changes to TOBY TV will be documented in this file. The format follo
   Mux playback IDs, permanent stream URLs, API credentials, and signing keys
   remain outside viewer catalogue responses.
 - The existing public Big Buck Bunny playback ID remains temporarily active
-  pending explicit approval after signed-playback validation.
+  in Mux pending explicit deletion approval, but runtime catalogue, artwork,
+  playback, seed, and database records no longer depend on it.
 
 ## [0.6.0] - 2026-08-09
 

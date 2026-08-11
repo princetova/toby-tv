@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../catalogue/domain/catalogue_models.dart';
+import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
 import '../application/discovery_controller.dart';
 import 'discovery_navigation.dart';
 import 'widgets/discovery_widgets.dart';
@@ -55,81 +56,84 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final search = ref.watch(catalogueSearchProvider);
     return Material(
       color: Colors.black,
-      child: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.screenHorizontal,
-                AppSpacing.large,
-                AppSpacing.screenHorizontal,
-                AppSpacing.small,
-              ),
-              child: Text(
-                'Search',
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
+      child: CatalogueArtworkRefreshScope(
+        onRetry: () => ref.read(catalogueSearchProvider.notifier).retry(),
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.screenHorizontal,
+                  AppSpacing.large,
+                  AppSpacing.screenHorizontal,
+                  AppSpacing.small,
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.screenHorizontal,
-              ),
-              child: TextField(
-                key: const ValueKey('catalogue-search-field'),
-                controller: _controller,
-                onChanged: _queueSearch,
-                onSubmitted: _search,
-                textInputAction: TextInputAction.search,
-                maxLength: 100,
-                decoration: InputDecoration(
-                  counterText: '',
-                  hintText: 'Movies, series and stories',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon: _controller.text.isEmpty
-                      ? null
-                      : IconButton(
-                          key: const ValueKey('catalogue-search-clear'),
-                          tooltip: 'Clear search',
-                          onPressed: () {
-                            _controller.clear();
-                            setState(() {});
-                            _search('');
-                          },
-                          icon: const Icon(Icons.close_rounded),
-                        ),
-                  filled: true,
-                  fillColor: const Color(0xFF1A1B20),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide.none,
+                child: Text(
+                  'Search',
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.screenHorizontal,
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.screenHorizontal,
+                ),
+                child: TextField(
+                  key: const ValueKey('catalogue-search-field'),
+                  controller: _controller,
+                  onChanged: _queueSearch,
+                  onSubmitted: _search,
+                  textInputAction: TextInputAction.search,
+                  maxLength: 100,
+                  decoration: InputDecoration(
+                    counterText: '',
+                    hintText: 'Movies, series and stories',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: _controller.text.isEmpty
+                        ? null
+                        : IconButton(
+                            key: const ValueKey('catalogue-search-clear'),
+                            tooltip: 'Clear search',
+                            onPressed: () {
+                              _controller.clear();
+                              setState(() {});
+                              _search('');
+                            },
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                    filled: true,
+                    fillColor: const Color(0xFF1A1B20),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(24),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
               ),
-              child: Row(
-                children: [
-                  _filterChip('All', null),
-                  const SizedBox(width: 8),
-                  _filterChip('Movies', CatalogueKind.movie),
-                  const SizedBox(width: 8),
-                  _filterChip('Series', CatalogueKind.series),
-                ],
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.screenHorizontal,
+                ),
+                child: Row(
+                  children: [
+                    _filterChip('All', null),
+                    const SizedBox(width: 8),
+                    _filterChip('Movies', CatalogueKind.movie),
+                    const SizedBox(width: 8),
+                    _filterChip('Series', CatalogueKind.series),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(child: _body(search)),
-          ],
+              const SizedBox(height: 8),
+              Expanded(child: _body(search)),
+            ],
+          ),
         ),
       ),
     );

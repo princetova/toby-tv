@@ -28,6 +28,7 @@ function testConfig(databaseUrl: string): AppConfig {
       signingKeyId: 'test-signing-key',
       signingPrivateKeyBase64: 'test-private-key',
       playbackTokenTtlSeconds: 300,
+      artworkTokenTtlSeconds: 300,
     },
   };
 }

@@ -34,6 +34,7 @@ class CatalogueTitle {
     this.runtimeMinutes,
     this.posterRef,
     this.backdropRef,
+    this.artworkExpiresAt,
     this.playbackAvailable = false,
     this.licenceName,
     this.attributionText,
@@ -53,6 +54,9 @@ class CatalogueTitle {
     runtimeMinutes: json['runtimeMinutes'] as int?,
     posterRef: json['posterRef'] as String?,
     backdropRef: json['backdropRef'] as String?,
+    artworkExpiresAt: DateTime.tryParse(
+      json['artworkExpiresAt'] as String? ?? '',
+    ),
     playbackAvailable: json['playbackAvailable'] as bool? ?? false,
     licenceName: json['licenceName'] as String?,
     attributionText: json['attributionText'] as String?,
@@ -74,6 +78,7 @@ class CatalogueTitle {
   final int? runtimeMinutes;
   final String? posterRef;
   final String? backdropRef;
+  final DateTime? artworkExpiresAt;
   final bool playbackAvailable;
   final String? licenceName;
   final String? attributionText;

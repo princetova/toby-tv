@@ -2,6 +2,8 @@ import type {
   FindPlayableContentInput,
   PlayableContent,
   PlaybackSession,
+  MuxArtworkSession,
+  SignMuxArtworkInput,
   SignMuxPlaybackInput,
 } from './playback.models.js';
 
@@ -16,4 +18,5 @@ export interface PlaybackRepository {
 
 export interface MuxPlaybackSigner {
   createSession(input: SignMuxPlaybackInput): Promise<PlaybackSession>;
+  createArtwork(input: SignMuxArtworkInput): MuxArtworkSession;
 }

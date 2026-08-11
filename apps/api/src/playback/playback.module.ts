@@ -24,5 +24,6 @@ import { PlaybackController } from './presentation/playback.controller.js';
       useClass: Rs256MuxPlaybackSigner,
     },
   ],
+  exports: [MUX_PLAYBACK_SIGNER],
 })
 export class PlaybackModule {}

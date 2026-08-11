@@ -6,9 +6,10 @@ The migration is additive and does not remove or rewrite historical migrations,
 account data, profile data, My List entries, or viewing progress.
 
 Big Buck Bunny's signed Mux playback ID is associated with its existing title
-through a narrowly guarded migration update. The older public playback reference
-remains in place temporarily and must not be deleted without explicit approval
-after signed-playback validation.
+through a narrowly guarded migration update. A subsequent data migration clears
+the legacy database playback reference and replaces public-ID image URLs with a
+provider-neutral protected-thumbnail marker. The Mux public playback resource
+itself remains active and must not be deleted without explicit approval.
 
 Playback references are server-only delivery metadata. Viewer catalogue
 responses expose only a boolean availability signal. Firebase UID and the sole

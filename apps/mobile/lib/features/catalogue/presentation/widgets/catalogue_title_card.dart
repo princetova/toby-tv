@@ -30,6 +30,7 @@ class CatalogueTitleCard extends StatelessWidget {
               width: double.infinity,
               child: CatalogueArtwork(
                 reference: title.posterRef,
+                expiresAt: title.artworkExpiresAt,
                 variant: CatalogueArtworkVariant.poster,
                 borderRadius: 18,
               ),

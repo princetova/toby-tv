@@ -55,6 +55,7 @@ class CatalogueFeaturedHero extends StatelessWidget {
             children: [
               CatalogueArtwork(
                 reference: title.posterRef,
+                expiresAt: title.artworkExpiresAt,
                 variant: CatalogueArtworkVariant.poster,
               ),
               const DecoratedBox(
@@ -310,6 +311,7 @@ class _CompactTitleCard extends StatelessWidget {
           children: [
             CatalogueArtwork(
               reference: title.posterRef,
+              expiresAt: title.artworkExpiresAt,
               variant: CatalogueArtworkVariant.poster,
               cropIndex: cropIndex,
             ),

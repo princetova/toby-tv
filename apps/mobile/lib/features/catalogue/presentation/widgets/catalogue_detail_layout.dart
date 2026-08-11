@@ -84,6 +84,7 @@ class _Hero extends StatelessWidget {
       children: [
         CatalogueArtwork(
           reference: title.backdropRef,
+          expiresAt: title.artworkExpiresAt,
           variant: CatalogueArtworkVariant.backdrop,
         ),
         const DecoratedBox(

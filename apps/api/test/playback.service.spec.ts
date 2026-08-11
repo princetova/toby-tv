@@ -11,6 +11,7 @@ import type { AppConfig } from '../src/config/app-config.js';
 import { PlaybackService } from '../src/playback/application/playback.service.js';
 import type {
   FindPlayableContentInput,
+  MuxArtworkSession,
   PlayableContent,
   PlaybackSession,
   SignMuxPlaybackInput,
@@ -36,6 +37,7 @@ const baseConfig = {
     signingKeyId: 'test-key-id',
     signingPrivateKeyBase64: 'not-returned-to-viewers',
     playbackTokenTtlSeconds: 300,
+    artworkTokenTtlSeconds: 300,
   },
 } as AppConfig;
 
@@ -68,6 +70,14 @@ class MemorySigner implements MuxPlaybackSigner {
     return {
       playbackUrl: 'https://stream.mux.com/signed.m3u8?token=viewer-token',
       expiresAt: '2026-08-09T12:05:00.000Z',
+    };
+  }
+
+  createArtwork(): MuxArtworkSession {
+    return {
+      posterUrl: 'https://image.mux.com/signed/thumbnail.jpg?token=temporary',
+      backdropUrl: 'https://image.mux.com/signed/thumbnail.jpg?token=temporary',
+      expiresAt: new Date('2026-08-09T12:05:00.000Z'),
     };
   }
 }
@@ -184,6 +194,54 @@ describe('RS256 Mux playback signer', () => {
       ),
     ).toBe(true);
     expect(result.expiresAt).toBe('2026-08-09T12:05:00.000Z');
+  });
+
+  it('creates short-lived thumbnail URLs with the Mux thumbnail audience', () => {
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+    });
+    const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const signer = new Rs256MuxPlaybackSigner({
+      ...baseConfig,
+      mux: {
+        ...baseConfig.mux,
+        signingPrivateKeyBase64: Buffer.from(privatePem).toString('base64'),
+      },
+    } as AppConfig);
+    const now = new Date('2026-08-09T12:00:00.000Z');
+    const artwork = signer.createArtwork({
+      playbackId: protectedPlaybackId,
+      now,
+      ttlSeconds: 300,
+    });
+    const poster = new URL(artwork.posterUrl);
+    const backdrop = new URL(artwork.backdropUrl);
+    const token = poster.searchParams.get('token')!;
+    const [encodedHeader, encodedPayload, encodedSignature] = token.split('.');
+    const payload = JSON.parse(
+      Buffer.from(encodedPayload!, 'base64url').toString('utf8'),
+    );
+    expect(payload).toMatchObject({
+      sub: protectedPlaybackId,
+      aud: 't',
+      exp: Math.floor(now.getTime() / 1000) + 300,
+      kid: 'test-key-id',
+    });
+    expect(
+      verify(
+        'RSA-SHA256',
+        Buffer.from(`${encodedHeader}.${encodedPayload}`),
+        publicKey,
+        Buffer.from(encodedSignature!, 'base64url'),
+      ),
+    ).toBe(true);
+    expect(poster.host).toBe('image.mux.com');
+    expect(poster.searchParams.get('width')).toBe('600');
+    expect(backdrop.searchParams.get('width')).toBe('1280');
+    expect(artwork.expiresAt.toISOString()).toBe('2026-08-09T12:05:00.000Z');
+    expect(JSON.stringify(artwork)).not.toContain(
+      baseConfig.mux.signingPrivateKeyBase64,
+    );
   });
 });
 

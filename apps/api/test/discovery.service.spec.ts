@@ -62,6 +62,7 @@ function title(
     runtimeMinutes: kind === 'MOVIE' ? 10 : null,
     posterRef: null,
     backdropRef: null,
+    artworkExpiresAt: null,
     playbackAvailable: false,
     licenceName: null,
     attributionText: null,

@@ -182,12 +182,11 @@ export async function seedDevelopmentCatalogue(
           releaseYear: 2008,
           maturityRating: 'G',
           runtimeMinutes: 10,
-          posterRef:
-            'https://image.mux.com/O5EdQFELKI1GDL5p3GUPzcB8A9cR003GZVf6Eegoh3R8/thumbnail.jpg',
-          backdropRef:
-            'https://image.mux.com/O5EdQFELKI1GDL5p3GUPzcB8A9cR003GZVf6Eegoh3R8/thumbnail.jpg',
+          posterRef: 'mux-thumbnail://protected',
+          backdropRef: 'mux-thumbnail://protected',
           playbackProvider: 'MUX',
-          playbackRef: 'O5EdQFELKI1GDL5p3GUPzcB8A9cR003GZVf6Eegoh3R8',
+          protectedPlaybackRef:
+            'lKz89oVkj9sxnffNi54uobPOJAC4NMju6Z85W01Yxl018',
           licenceName: 'Creative Commons Attribution 3.0',
           attributionText:
             'Big Buck Bunny\n© 2008 Blender Foundation | www.bigbuckbunny.org\nLicensed under CC BY 3.0',

@@ -1,7 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { APP_CONFIG, type AppConfig } from '../../config/app-config.js';
+import {
+  MUX_PLAYBACK_SIGNER,
+  type MuxPlaybackSigner,
+} from '../../playback/domain/playback.ports.js';
+import { resolveCatalogueArtwork } from '../../catalogue/infrastructure/catalogue-artwork.mapper.js';
 import { resolvePlaybackAvailability } from '../../catalogue/domain/catalogue.models.js';
 import type {
   CatalogueEpisodeSummary,
@@ -83,13 +89,25 @@ function publicationWindow(now: Date) {
   };
 }
 
-function mapTitle(row: TitleRow): CatalogueSummary {
+function mapTitle(
+  row: TitleRow,
+  signer: MuxPlaybackSigner,
+  config: AppConfig,
+  now: Date,
+): CatalogueSummary {
   const genres = row.genres
     .map(({ genre }) => genre)
     .sort((left, right) => left.name.localeCompare(right.name));
   const { playbackProvider, protectedPlaybackRef, ...title } = row;
+  const artwork = resolveCatalogueArtwork(
+    { ...title, playbackProvider, protectedPlaybackRef },
+    signer,
+    config,
+    now,
+  );
   return {
     ...title,
+    ...artwork,
     playbackAvailable: resolvePlaybackAvailability(
       playbackProvider,
       protectedPlaybackRef,
@@ -103,10 +121,15 @@ function mapEpisode(row: EpisodeRow): CatalogueEpisodeSummary {
   return { ...episode, seasonNumber: season.seasonNumber, isAvailable: true };
 }
 
-function mapProgress(row: ProgressRow): ContinueWatchingItem {
+function mapProgress(
+  row: ProgressRow,
+  signer: MuxPlaybackSigner,
+  config: AppConfig,
+  now: Date,
+): ContinueWatchingItem {
   return {
     id: row.id,
-    title: mapTitle(row.title),
+    title: mapTitle(row.title, signer, config, now),
     episode: row.episode ? mapEpisode(row.episode) : null,
     positionSeconds: row.positionSeconds,
     durationSeconds: row.durationSeconds,
@@ -117,7 +140,13 @@ function mapProgress(row: ProgressRow): ContinueWatchingItem {
 
 @Injectable()
 export class PrismaDiscoveryRepository implements DiscoveryRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(MUX_PLAYBACK_SIGNER)
+    private readonly muxSigner: MuxPlaybackSigner,
+    @Inject(APP_CONFIG)
+    private readonly config: AppConfig,
+  ) {}
 
   async home(firebaseUid: string, now: Date): Promise<HomeDiscovery> {
     const profile = await this.findProfile(firebaseUid);
@@ -167,11 +196,11 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
       ]);
 
     const rails: DiscoveryRail[] = [];
-    this.addRail(rails, 'my-list', 'My List', saved.map((item) => item.title));
-    this.addRail(rails, 'recently-added', 'Recently Added', recent);
-    this.addRail(rails, 'movies', 'Movies', movies);
-    this.addRail(rails, 'series', 'Series', series);
-    this.addRail(rails, 'animation', 'Animation', animation);
+    this.addRail(rails, 'my-list', 'My List', saved.map((item) => item.title), now);
+    this.addRail(rails, 'recently-added', 'Recently Added', recent, now);
+    this.addRail(rails, 'movies', 'Movies', movies, now);
+    this.addRail(rails, 'series', 'Series', series, now);
+    this.addRail(rails, 'animation', 'Animation', animation, now);
     const featured =
       recent.find(
         (title) =>
@@ -179,8 +208,12 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
           title.protectedPlaybackRef !== null,
       ) ?? recent[0];
     return {
-      featured: featured ? mapTitle(featured) : null,
-      continueWatching: progress.map(mapProgress),
+      featured: featured
+        ? mapTitle(featured, this.muxSigner, this.config, now)
+        : null,
+      continueWatching: progress.map((row) =>
+        mapProgress(row, this.muxSigner, this.config, now),
+      ),
       rails,
     };
   }
@@ -215,7 +248,9 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
       select: titleSelect,
     });
     return {
-      items: rows.slice(0, input.limit).map(mapTitle),
+      items: rows
+        .slice(0, input.limit)
+        .map((row) => mapTitle(row, this.muxSigner, this.config, input.now)),
       hasMore: rows.length > input.limit,
     };
   }
@@ -247,7 +282,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
       items: rows.slice(0, input.limit).map((row) => ({
         id: row.id,
         addedAt: row.createdAt,
-        title: mapTitle(row.title),
+        title: mapTitle(row.title, this.muxSigner, this.config, input.now),
       })),
       hasMore: rows.length > input.limit,
     };
@@ -268,7 +303,11 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
     const row =
       existing ??
       (await this.createMyListEntry(profile.id, title.id));
-    return { id: row.id, addedAt: row.createdAt, title: mapTitle(title) };
+    return {
+      id: row.id,
+      addedAt: row.createdAt,
+      title: mapTitle(title, this.muxSigner, this.config, input.now),
+    };
   }
 
   async removeMyList(firebaseUid: string, titleId: string): Promise<boolean> {
@@ -323,7 +362,11 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
       select: progressSelect,
     });
     return {
-      items: rows.slice(0, input.limit).map(mapProgress),
+      items: rows
+        .slice(0, input.limit)
+        .map((row) =>
+          mapProgress(row, this.muxSigner, this.config, input.now),
+        ),
       hasMore: rows.length > input.limit,
     };
   }
@@ -349,7 +392,9 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
       },
       select: progressSelect,
     });
-    return row ? mapProgress(row) : null;
+    return row
+      ? mapProgress(row, this.muxSigner, this.config, now)
+      : null;
   }
 
   async saveProgress(
@@ -395,7 +440,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
           contentKey,
           ...data,
         });
-    return mapProgress(row);
+    return mapProgress(row, this.muxSigner, this.config, input.watchedAt);
   }
 
   async removeProgress(
@@ -531,7 +576,16 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
     key: DiscoveryRail['key'],
     title: string,
     rows: readonly TitleRow[],
+    now: Date,
   ): void {
-    if (rows.length > 0) rails.push({ key, title, items: rows.map(mapTitle) });
+    if (rows.length > 0) {
+      rails.push({
+        key,
+        title,
+        items: rows.map((row) =>
+          mapTitle(row, this.muxSigner, this.config, now),
+        ),
+      });
+    }
   }
 }

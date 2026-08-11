@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design_system/tokens/app_spacing.dart';
+import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
 import '../application/discovery_controller.dart';
 import '../domain/discovery_models.dart';
 import 'discovery_navigation.dart';
@@ -23,18 +24,22 @@ class ContinueWatchingScreen extends ConsumerWidget {
           style: TextStyle(fontWeight: FontWeight.w900),
         ),
       ),
-      body: progress.when(
-        loading: () =>
-            const DiscoveryLoadingState(label: 'Loading your progress'),
-        error: (_, _) => DiscoveryMessageState(
-          title: 'Progress is offline',
-          message: 'Check your connection and try again.',
-          icon: Icons.cloud_off_rounded,
-          actionLabel: 'Retry',
-          onAction: () =>
-              ref.read(continueWatchingControllerProvider.notifier).retry(),
+      body: CatalogueArtworkRefreshScope(
+        onRetry: () =>
+            ref.read(continueWatchingControllerProvider.notifier).retry(),
+        child: progress.when(
+          loading: () =>
+              const DiscoveryLoadingState(label: 'Loading your progress'),
+          error: (_, _) => DiscoveryMessageState(
+            title: 'Progress is offline',
+            message: 'Check your connection and try again.',
+            icon: Icons.cloud_off_rounded,
+            actionLabel: 'Retry',
+            onAction: () =>
+                ref.read(continueWatchingControllerProvider.notifier).retry(),
+          ),
+          data: (state) => _content(context, ref, state),
         ),
-        data: (state) => _content(context, ref, state),
       ),
     );
   }
