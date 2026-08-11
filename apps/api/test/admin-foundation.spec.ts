@@ -1,0 +1,151 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it, vi } from 'vitest';
+
+import { AdminService } from '../src/admin/application/admin.service.js';
+import {
+  hasAdminCapability,
+  mayPublish,
+  maySubmitForReview,
+  mayUnpublish,
+  type AdminIdentity,
+} from '../src/admin/domain/admin.models.js';
+import { requireDevelopmentAdminBootstrap } from '../src/admin/development/admin-bootstrap.guard.js';
+import { AdminGuard } from '../src/admin/presentation/admin.guard.js';
+import { ApiHttpException } from '../src/common/http/api-http.exception.js';
+import { viewerTitleVisibility } from '../src/catalogue/infrastructure/catalogue-visibility.js';
+import type { PrismaService } from '../src/prisma/prisma.service.js';
+
+const actor: AdminIdentity = {
+  id: '10000000-0000-4000-8000-000000000001',
+  userId: '20000000-0000-4000-8000-000000000001',
+  role: 'CONTENT_ADMIN',
+};
+
+describe('administrator authorization foundation', () => {
+  it('separates rights approval from content editing and publishing', () => {
+    expect(hasAdminCapability('CONTENT_ADMIN', 'EDIT_RIGHTS')).toBe(true);
+    expect(hasAdminCapability('CONTENT_ADMIN', 'REVIEW_RIGHTS')).toBe(false);
+    expect(hasAdminCapability('RIGHTS_REVIEWER', 'REVIEW_RIGHTS')).toBe(true);
+    expect(hasAdminCapability('RIGHTS_REVIEWER', 'PUBLISH_CATALOGUE')).toBe(false);
+    expect(hasAdminCapability('SUPER_ADMIN', 'REVIEW_RIGHTS')).toBe(true);
+  });
+
+  it('permits only the intended lifecycle transitions', () => {
+    expect(maySubmitForReview('DRAFT')).toBe(true);
+    expect(maySubmitForReview('UNPUBLISHED')).toBe(true);
+    expect(maySubmitForReview('PUBLISHED')).toBe(false);
+    expect(mayPublish('APPROVED')).toBe(true);
+    expect(mayPublish('IN_REVIEW')).toBe(false);
+    expect(mayUnpublish('PUBLISHED')).toBe(true);
+    expect(mayUnpublish('APPROVED')).toBe(false);
+  });
+
+  it('returns generic authorization failures and trusts only a server record', async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const guard = new AdminGuard({ administrator: { findFirst } } as unknown as PrismaService);
+    const request = { firebaseIdentity: { uid: 'firebase-user', email: 'viewer@example.com', emailVerified: true } };
+    const context = { switchToHttp: () => ({ getRequest: () => request }) } as never;
+    await expect(guard.canActivate(context)).rejects.toMatchObject({
+      response: { code: 'FORBIDDEN', message: 'You do not have permission to perform this action.' },
+      status: 403,
+    });
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ user: expect.objectContaining({ firebaseUid: 'firebase-user' }) }),
+    }));
+    expect(request).not.toHaveProperty('adminIdentity');
+  });
+
+  it('rejects an unverified Firebase identity before any administrator lookup', async () => {
+    const findFirst = vi.fn();
+    const guard = new AdminGuard({ administrator: { findFirst } } as unknown as PrismaService);
+    const request = { firebaseIdentity: { uid: 'firebase-user', email: 'viewer@example.com', emailVerified: false } };
+    const context = { switchToHttp: () => ({ getRequest: () => request }) } as never;
+    await expect(guard.canActivate(context)).rejects.toMatchObject({ status: 403 });
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+
+  it('does not allow expired or missing evidence to publish', async () => {
+    const update = vi.fn();
+    const createAudit = vi.fn();
+    const transaction = {
+      catalogueTitle: {
+        findUnique: vi.fn().mockResolvedValue({ publicationState: 'APPROVED' }),
+        update,
+      },
+      rightsEvidence: { count: vi.fn().mockResolvedValue(0) },
+      adminAuditEvent: { create: createAudit },
+    };
+    const prisma = { $transaction: (callback: (tx: unknown) => unknown) => callback(transaction) };
+    const service = new AdminService(prisma as unknown as PrismaService);
+    await expect(service.publish(actor, '30000000-0000-4000-8000-000000000001')).rejects.toBeInstanceOf(ApiHttpException);
+    expect(update).not.toHaveBeenCalled();
+    expect(createAudit).not.toHaveBeenCalled();
+  });
+
+  it('publishes with currently valid approved evidence and appends an audit event', async () => {
+    const update = vi.fn().mockResolvedValue({ id: 'title', publicationState: 'PUBLISHED' });
+    const createAudit = vi.fn().mockResolvedValue({ id: 'audit' });
+    const transaction = {
+      catalogueTitle: {
+        findUnique: vi.fn().mockResolvedValue({ publicationState: 'APPROVED' }),
+        update,
+      },
+      rightsEvidence: { count: vi.fn().mockResolvedValue(1) },
+      adminAuditEvent: { create: createAudit },
+    };
+    const prisma = { $transaction: (callback: (tx: unknown) => unknown) => callback(transaction) };
+    const service = new AdminService(prisma as unknown as PrismaService);
+    await service.publish(actor, '30000000-0000-4000-8000-000000000001');
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ publicationState: 'PUBLISHED' }) }));
+    expect(createAudit).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: 'CATALOGUE_PUBLISHED' }) }));
+  });
+});
+
+describe('rights fail-closed and bootstrap safety', () => {
+  it('requires approved rights inside the current validity window for viewers', () => {
+    const now = new Date('2026-08-11T12:00:00.000Z');
+    expect(viewerTitleVisibility(now)).toEqual(expect.objectContaining({
+      publicationState: 'PUBLISHED',
+      rightsEvidence: {
+        some: expect.objectContaining({
+          reviewStatus: 'APPROVED',
+          validFrom: { lte: now },
+          OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+        }),
+      },
+    }));
+  });
+
+  it('accepts bootstrap only with every explicit development guard', () => {
+    const approved = {
+      NODE_ENV: 'development',
+      DATABASE_URL: 'postgresql://local:local@localhost:5432/toby_tv',
+      ADMIN_BOOTSTRAP_TARGET: 'development',
+      ALLOW_DEVELOPMENT_ADMIN_BOOTSTRAP: 'true',
+      ADMIN_BOOTSTRAP_FIREBASE_UID: 'firebase-development-user',
+      ALLOW_TEST_DATABASE_RESET: 'false',
+    };
+    expect(requireDevelopmentAdminBootstrap(approved)).toMatchObject({ firebaseUid: 'firebase-development-user' });
+    for (const change of [
+      { NODE_ENV: 'production' },
+      { ADMIN_BOOTSTRAP_TARGET: 'not-confirmed' },
+      { ALLOW_DEVELOPMENT_ADMIN_BOOTSTRAP: 'false' },
+      { ADMIN_BOOTSTRAP_FIREBASE_UID: '' },
+      { ALLOW_TEST_DATABASE_RESET: 'true' },
+    ]) {
+      expect(() => requireDevelopmentAdminBootstrap({ ...approved, ...change })).toThrow('not authorized');
+    }
+  });
+
+  it('uses an additive migration and enforces audit immutability in PostgreSQL', () => {
+    const migration = readFileSync(
+      fileURLToPath(new URL('../prisma/migrations/20260811000100_admin_legal_content_pipeline/migration.sql', import.meta.url)),
+      'utf8',
+    );
+    expect(migration).toContain('BEFORE UPDATE OR DELETE ON "admin_audit_events"');
+    expect(migration).toContain('admin audit events are immutable');
+    expect(migration).not.toMatch(/\b(?:DROP TABLE|TRUNCATE|DELETE FROM)\b/i);
+  });
+});

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../auth/domain/auth_models.dart';
+import '../../admin/application/admin_controller.dart';
+import '../../admin/presentation/admin_dashboard_screen.dart';
 import '../../discovery/presentation/continue_watching_screen.dart';
 import '../../discovery/presentation/home_screen.dart';
 import '../../discovery/presentation/my_list_screen.dart';
@@ -14,7 +17,7 @@ import 'manage_profile_screen.dart';
 import 'more_sheet.dart';
 import 'toby_bottom_navigation.dart';
 
-class ProfileAppShell extends StatefulWidget {
+class ProfileAppShell extends ConsumerStatefulWidget {
   const ProfileAppShell({
     required this.user,
     required this.profile,
@@ -27,15 +30,16 @@ class ProfileAppShell extends StatefulWidget {
   final VoidCallback onSignOut;
 
   @override
-  State<ProfileAppShell> createState() => _ProfileAppShellState();
+  ConsumerState<ProfileAppShell> createState() => _ProfileAppShellState();
 }
 
-class _ProfileAppShellState extends State<ProfileAppShell> {
+class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
   var _index = 0;
 
   Future<void> _selectDestination(int index) async {
     if (index == 4) {
-      final action = await showMoreSheet(context);
+      final showAdmin = ref.read(adminAccessProvider).asData?.value ?? false;
+      final action = await showMoreSheet(context, showAdmin: showAdmin);
       if (!mounted || action == null) return;
       await _handleMoreAction(action);
       return;
@@ -56,6 +60,10 @@ class _ProfileAppShellState extends State<ProfileAppShell> {
           MaterialPageRoute(
             builder: (_) => ManageProfileScreen(profile: widget.profile),
           ),
+        );
+      case MoreAction.admin:
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(builder: (_) => const AdminDashboardScreen()),
         );
       case MoreAction.appSettings:
         await Navigator.of(context).push<void>(
@@ -95,6 +103,7 @@ class _ProfileAppShellState extends State<ProfileAppShell> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(adminAccessProvider);
     final screens = [
       HomeScreen(
         profile: widget.profile,

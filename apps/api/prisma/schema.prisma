@@ -21,8 +21,24 @@ enum CatalogueKind {
 
 enum PublicationState {
   DRAFT
+  IN_REVIEW
+  APPROVED
   PUBLISHED
+  UNPUBLISHED
   ARCHIVED
+}
+
+enum AdministratorRole {
+  SUPER_ADMIN
+  CONTENT_ADMIN
+  RIGHTS_REVIEWER
+}
+
+enum RightsReviewStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
 }
 
 enum PlaybackProvider {
@@ -45,6 +61,7 @@ model User {
   verificationCode EmailVerificationCode?
   sessions         AuthSession[]
   viewingProfile   ViewingProfile?
+  administrator    Administrator?
 
   @@map("users")
 }
@@ -90,10 +107,67 @@ model CatalogueTitle {
   seasons              CatalogueSeason[]
   myListEntries        MyListEntry[]
   watchProgress        WatchProgress[]
+  rightsEvidence       RightsEvidence[]
 
   @@index([kind, publicationState, releaseYear(sort: Desc), id])
   @@index([publicationState, availableFrom, availableUntil])
   @@map("catalogue_titles")
+}
+
+model Administrator {
+  id                     String            @id @default(uuid()) @db.Uuid
+  userId                 String            @unique @map("user_id") @db.Uuid
+  role                   AdministratorRole
+  active                 Boolean           @default(true)
+  createdAt              DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user                   User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  createdRightsEvidence  RightsEvidence[]  @relation("RightsEvidenceCreatedBy")
+  reviewedRightsEvidence RightsEvidence[]  @relation("RightsEvidenceReviewedBy")
+  auditEvents            AdminAuditEvent[]
+
+  @@index([active, role])
+  @@map("administrators")
+}
+
+model RightsEvidence {
+  id                   String             @id @default(uuid()) @db.Uuid
+  titleId              String             @map("title_id") @db.Uuid
+  licensor             String             @db.VarChar(200)
+  licenceType          String             @map("licence_type") @db.VarChar(160)
+  permittedTerritories String[]           @default([]) @map("permitted_territories")
+  validFrom            DateTime           @map("valid_from") @db.Timestamptz(3)
+  validUntil           DateTime?          @map("valid_until") @db.Timestamptz(3)
+  evidenceRef          String             @map("evidence_ref") @db.VarChar(500)
+  notes                String?            @db.Text
+  reviewStatus         RightsReviewStatus @default(DRAFT) @map("review_status")
+  createdById          String?            @map("created_by_id") @db.Uuid
+  reviewedById         String?            @map("reviewed_by_id") @db.Uuid
+  reviewedAt           DateTime?          @map("reviewed_at") @db.Timestamptz(3)
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  title                CatalogueTitle     @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  createdBy            Administrator?     @relation("RightsEvidenceCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  reviewedBy           Administrator?     @relation("RightsEvidenceReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  @@index([titleId, reviewStatus, validFrom, validUntil])
+  @@index([reviewStatus, updatedAt(sort: Desc)])
+  @@map("rights_evidence")
+}
+
+model AdminAuditEvent {
+  id           String        @id @default(uuid()) @db.Uuid
+  actorAdminId String        @map("actor_admin_id") @db.Uuid
+  action       String        @db.VarChar(80)
+  entityType   String        @map("entity_type") @db.VarChar(80)
+  entityId     String        @map("entity_id") @db.Uuid
+  details      Json
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  actor        Administrator @relation(fields: [actorAdminId], references: [id], onDelete: Restrict)
+
+  @@index([entityType, entityId, createdAt(sort: Desc)])
+  @@index([actorAdminId, createdAt(sort: Desc)])
+  @@map("admin_audit_events")
 }
 
 model CatalogueGenre {

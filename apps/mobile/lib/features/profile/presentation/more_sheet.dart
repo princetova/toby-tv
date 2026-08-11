@@ -4,20 +4,25 @@ import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 
-enum MoreAction { manageProfile, appSettings, account, help, signOut }
+enum MoreAction { manageProfile, admin, appSettings, account, help, signOut }
 
-Future<MoreAction?> showMoreSheet(BuildContext context) {
+Future<MoreAction?> showMoreSheet(
+  BuildContext context, {
+  bool showAdmin = false,
+}) {
   return showModalBottomSheet<MoreAction>(
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (context) => const MoreSheet(),
+    builder: (context) => MoreSheet(showAdmin: showAdmin),
   );
 }
 
 class MoreSheet extends StatelessWidget {
-  const MoreSheet({super.key});
+  const MoreSheet({this.showAdmin = false, super.key});
+
+  final bool showAdmin;
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +60,12 @@ class MoreSheet extends StatelessWidget {
                   icon: Icons.edit_outlined,
                   label: 'Manage Profile',
                 ),
+                if (showAdmin)
+                  const _MoreRow(
+                    action: MoreAction.admin,
+                    icon: Icons.admin_panel_settings_outlined,
+                    label: 'Admin',
+                  ),
                 const _MoreRow(
                   action: MoreAction.appSettings,
                   icon: Icons.settings_rounded,

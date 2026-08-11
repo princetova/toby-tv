@@ -1,0 +1,673 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../design_system/tokens/app_colors.dart';
+import '../../../design_system/tokens/app_spacing.dart';
+import '../application/admin_controller.dart';
+import '../domain/admin_models.dart';
+
+class AdminTitleEditorScreen extends ConsumerStatefulWidget {
+  const AdminTitleEditorScreen({
+    required this.titleId,
+    required this.role,
+    super.key,
+  });
+  final String titleId;
+  final AdminRole role;
+
+  @override
+  ConsumerState<AdminTitleEditorScreen> createState() =>
+      _AdminTitleEditorScreenState();
+}
+
+class _AdminTitleEditorScreenState
+    extends ConsumerState<AdminTitleEditorScreen> {
+  late Future<(AdminTitleDetail, List<AdminAuditEvent>)> _data;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _data = _load();
+  }
+
+  Future<(AdminTitleDetail, List<AdminAuditEvent>)> _load() async {
+    final repository = ref.read(adminRepositoryProvider);
+    final result = await Future.wait<dynamic>([
+      repository.detail(widget.titleId),
+      repository.audit(widget.titleId),
+    ]);
+    return (result[0] as AdminTitleDetail, result[1] as List<AdminAuditEvent>);
+  }
+
+  void _reload() => setState(() => _data = _load());
+
+  Future<void> _run(Future<void> Function() operation) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await operation();
+      if (mounted) {
+        _reload();
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('The administrative action could not be completed.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        title: const Text('Title operations'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh title',
+            onPressed: _reload,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: FutureBuilder<(AdminTitleDetail, List<AdminAuditEvent>)>(
+        future: _data,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError || snapshot.data == null) {
+            return Center(
+              child: FilledButton(
+                onPressed: _reload,
+                child: const Text('Retry'),
+              ),
+            );
+          }
+          final (title, audit) = snapshot.data!;
+          return AbsorbPointer(
+            absorbing: _busy,
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.large),
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  runSpacing: 12,
+                  children: [
+                    SizedBox(
+                      width: 620,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title.title,
+                            style: Theme.of(context).textTheme.headlineMedium
+                                ?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '${title.releaseYear} • ${title.maturityRating}',
+                            style: const TextStyle(color: AppColors.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _StatusChip(value: title.state),
+                  ],
+                ),
+                if (_busy)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 12),
+                    child: LinearProgressIndicator(),
+                  ),
+                const SizedBox(height: AppSpacing.extraLarge),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= 860;
+                    final metadata = _MetadataPanel(
+                      title: title,
+                      editable: widget.role != AdminRole.rightsReviewer,
+                      onSave: (input) => _run(
+                        () => ref
+                            .read(adminRepositoryProvider)
+                            .updateMetadata(title.id, input),
+                      ),
+                    );
+                    final rights = _RightsPanel(
+                      title: title,
+                      role: widget.role,
+                      onCreate: () => _showRightsForm(title),
+                      onLifecycle: (action, input) =>
+                          _confirmAndRun(title, action, input),
+                    );
+                    if (!wide) {
+                      return Column(
+                        children: [
+                          metadata,
+                          const SizedBox(height: 18),
+                          rights,
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: metadata),
+                        const SizedBox(width: 18),
+                        Expanded(child: rights),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: AppSpacing.extraLarge),
+                Text(
+                  'Immutable audit timeline',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (audit.isEmpty)
+                  const Text(
+                    'No administrative actions have been recorded.',
+                    style: TextStyle(color: AppColors.muted),
+                  )
+                else
+                  ...audit.map((event) => _AuditTile(event: event)),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showRightsForm(AdminTitleDetail title) async {
+    final licensor = TextEditingController();
+    final licence = TextEditingController();
+    final territories = TextEditingController(text: 'WORLDWIDE');
+    final validFrom = TextEditingController(
+      text: DateTime.now().toUtc().toIso8601String(),
+    );
+    final validUntil = TextEditingController();
+    final evidenceRef = TextEditingController();
+    final notes = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final submit = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF1B1B1E),
+        title: const Text('Add rights evidence'),
+        content: SizedBox(
+          width: 560,
+          child: Form(
+            key: formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _Field(
+                    controller: licensor,
+                    label: 'Licensor or rightsholder',
+                  ),
+                  _Field(controller: licence, label: 'Licence type'),
+                  _Field(
+                    controller: territories,
+                    label: 'Territories (comma separated)',
+                  ),
+                  _Field(controller: validFrom, label: 'Valid from (ISO 8601)'),
+                  _Field(
+                    controller: validUntil,
+                    label: 'Valid until (optional ISO 8601)',
+                    required: false,
+                  ),
+                  _Field(
+                    controller: evidenceRef,
+                    label: 'Private evidence reference',
+                  ),
+                  _Field(
+                    controller: notes,
+                    label: 'Review notes',
+                    required: false,
+                    maxLines: 3,
+                  ),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Store only a reference here—never upload a rights document or media binary to PostgreSQL.',
+                      style: TextStyle(color: AppColors.muted, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState!.validate()) {
+                Navigator.pop(dialogContext, true);
+              }
+            },
+            child: const Text('Save evidence'),
+          ),
+        ],
+      ),
+    );
+    if (submit == true) {
+      await _run(
+        () => ref.read(adminRepositoryProvider).createEvidence(title.id, {
+          'licensor': licensor.text.trim(),
+          'licenceType': licence.text.trim(),
+          'permittedTerritories': territories.text
+              .split(',')
+              .map((value) => value.trim().toUpperCase())
+              .where((value) => value.isNotEmpty)
+              .toList(),
+          'validFrom': DateTime.parse(validFrom.text).toUtc().toIso8601String(),
+          if (validUntil.text.trim().isNotEmpty)
+            'validUntil': DateTime.parse(
+              validUntil.text,
+            ).toUtc().toIso8601String(),
+          'evidenceRef': evidenceRef.text.trim(),
+          if (notes.text.trim().isNotEmpty) 'notes': notes.text.trim(),
+        }),
+      );
+    }
+    for (final controller in [
+      licensor,
+      licence,
+      territories,
+      validFrom,
+      validUntil,
+      evidenceRef,
+      notes,
+    ]) {
+      controller.dispose();
+    }
+  }
+
+  Future<void> _confirmAndRun(
+    AdminTitleDetail title,
+    String action,
+    Map<String, dynamic> input,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(_actionLabel(action)),
+        content: Text(
+          'Confirm ${_actionLabel(action).toLowerCase()} for “${title.title}”. This action will be written to the immutable audit history.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await _run(
+        () => ref.read(adminRepositoryProvider).action(title.id, action, input),
+      );
+    }
+  }
+
+  String _actionLabel(String action) => switch (action) {
+    'submit-review' => 'Submit for review',
+    'approve' => 'Approve rights',
+    'reject' => 'Reject rights',
+    'publish' => 'Publish title',
+    'unpublish' => 'Unpublish title',
+    'archive' => 'Archive title',
+    _ => action,
+  };
+}
+
+class _MetadataPanel extends StatefulWidget {
+  const _MetadataPanel({
+    required this.title,
+    required this.editable,
+    required this.onSave,
+  });
+  final AdminTitleDetail title;
+  final bool editable;
+  final Future<void> Function(Map<String, dynamic>) onSave;
+  @override
+  State<_MetadataPanel> createState() => _MetadataPanelState();
+}
+
+class _MetadataPanelState extends State<_MetadataPanel> {
+  late final TextEditingController title;
+  late final TextEditingController synopsis;
+  late final TextEditingController year;
+  late final TextEditingController rating;
+  late final TextEditingController runtime;
+  final formKey = GlobalKey<FormState>();
+  @override
+  void initState() {
+    super.initState();
+    final value = widget.title;
+    title = TextEditingController(text: value.title);
+    synopsis = TextEditingController(text: value.synopsis);
+    year = TextEditingController(text: '${value.releaseYear}');
+    rating = TextEditingController(text: value.maturityRating);
+    runtime = TextEditingController(
+      text: value.runtimeMinutes?.toString() ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    title.dispose();
+    synopsis.dispose();
+    year.dispose();
+    rating.dispose();
+    runtime.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _Panel(
+    title: 'Metadata',
+    child: Form(
+      key: formKey,
+      child: Column(
+        children: [
+          _Field(controller: title, label: 'Title', enabled: widget.editable),
+          _Field(
+            controller: synopsis,
+            label: 'Synopsis',
+            enabled: widget.editable,
+            maxLines: 5,
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _Field(
+                  controller: year,
+                  label: 'Release year',
+                  enabled: widget.editable,
+                  number: true,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _Field(
+                  controller: rating,
+                  label: 'Rating',
+                  enabled: widget.editable,
+                ),
+              ),
+            ],
+          ),
+          _Field(
+            controller: runtime,
+            label: 'Runtime minutes',
+            enabled: widget.editable,
+            required: false,
+            number: true,
+          ),
+          if (widget.editable)
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                onPressed: () {
+                  if (formKey.currentState!.validate()) {
+                    widget.onSave({
+                      'title': title.text.trim(),
+                      'synopsis': synopsis.text.trim(),
+                      'releaseYear': int.parse(year.text),
+                      'maturityRating': rating.text.trim(),
+                      if (runtime.text.trim().isNotEmpty)
+                        'runtimeMinutes': int.parse(runtime.text),
+                    });
+                  }
+                },
+                icon: const Icon(Icons.save_outlined),
+                label: const Text('Save metadata'),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _RightsPanel extends StatelessWidget {
+  const _RightsPanel({
+    required this.title,
+    required this.role,
+    required this.onCreate,
+    required this.onLifecycle,
+  });
+  final AdminTitleDetail title;
+  final AdminRole role;
+  final VoidCallback onCreate;
+  final Future<void> Function(String, Map<String, dynamic>) onLifecycle;
+  @override
+  Widget build(BuildContext context) {
+    final canEdit = role != AdminRole.rightsReviewer;
+    final canReview =
+        role == AdminRole.rightsReviewer || role == AdminRole.superAdmin;
+    final canPublish = role != AdminRole.rightsReviewer;
+    AdminRightsEvidence? submitted;
+    for (final evidence in title.evidence) {
+      if (evidence.status == 'SUBMITTED') {
+        submitted = evidence;
+        break;
+      }
+    }
+    return _Panel(
+      title: 'Rights and lifecycle',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title.evidence.isEmpty)
+            const _RightsEmpty()
+          else
+            ...title.evidence.map(
+              (item) => Card(
+                color: const Color(0xFF101114),
+                child: ListTile(
+                  title: Text(item.licenceType),
+                  subtitle: Text(
+                    '${item.licensor}\n${item.territories.join(', ')} • ${item.status}',
+                  ),
+                  isThreeLine: true,
+                  trailing: _StatusChip(value: item.status),
+                ),
+              ),
+            ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (canEdit)
+                OutlinedButton.icon(
+                  onPressed: onCreate,
+                  icon: const Icon(Icons.note_add_outlined),
+                  label: const Text('Add evidence'),
+                ),
+              if (canEdit &&
+                  (title.state == 'DRAFT' || title.state == 'UNPUBLISHED'))
+                FilledButton(
+                  onPressed: () => onLifecycle('submit-review', const {}),
+                  child: const Text('Submit for review'),
+                ),
+              if (canReview &&
+                  title.state == 'IN_REVIEW' &&
+                  submitted != null) ...[
+                FilledButton(
+                  onPressed: () =>
+                      onLifecycle('approve', {'evidenceId': submitted!.id}),
+                  child: const Text('Approve'),
+                ),
+                OutlinedButton(
+                  onPressed: () => onLifecycle('reject', {
+                    'evidenceId': submitted!.id,
+                    'reason': 'Rights review rejected',
+                  }),
+                  child: const Text('Reject'),
+                ),
+              ],
+              if (canPublish && title.state == 'APPROVED')
+                FilledButton(
+                  onPressed: () => onLifecycle('publish', const {}),
+                  child: const Text('Publish'),
+                ),
+              if (canPublish && title.state == 'PUBLISHED')
+                OutlinedButton(
+                  onPressed: () => onLifecycle('unpublish', const {}),
+                  child: const Text('Unpublish'),
+                ),
+              if (canPublish &&
+                  title.state != 'PUBLISHED' &&
+                  title.state != 'ARCHIVED')
+                TextButton(
+                  onPressed: () => onLifecycle('archive', const {}),
+                  child: const Text('Archive'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Panel extends StatelessWidget {
+  const _Panel({required this.title, required this.child});
+  final String title;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+      color: const Color(0xFF1B1B1E),
+      border: Border.all(color: const Color(0xFF383B43)),
+      borderRadius: BorderRadius.circular(18),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: Theme.of(
+            context,
+          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 16),
+        child,
+      ],
+    ),
+  );
+}
+
+class _Field extends StatelessWidget {
+  const _Field({
+    required this.controller,
+    required this.label,
+    this.enabled = true,
+    this.required = true,
+    this.maxLines = 1,
+    this.number = false,
+  });
+  final TextEditingController controller;
+  final String label;
+  final bool enabled;
+  final bool required;
+  final int maxLines;
+  final bool number;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextFormField(
+      controller: controller,
+      enabled: enabled,
+      maxLines: maxLines,
+      keyboardType: number ? TextInputType.number : null,
+      validator: required
+          ? (value) => value == null || value.trim().isEmpty
+                ? '$label is required'
+                : null
+          : null,
+      decoration: InputDecoration(labelText: label),
+    ),
+  );
+}
+
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.value});
+  final String value;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Status ${value.replaceAll('_', ' ')}',
+    child: Chip(
+      label: Text(value.replaceAll('_', ' ')),
+      backgroundColor: const Color(0xFF123D76),
+      side: const BorderSide(color: AppColors.brandBlue),
+    ),
+  );
+}
+
+class _RightsEmpty extends StatelessWidget {
+  const _RightsEmpty();
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.symmetric(vertical: 20),
+    child: Column(
+      children: [
+        Icon(Icons.gpp_maybe_outlined, color: AppColors.muted, size: 44),
+        SizedBox(height: 8),
+        Text(
+          'No rights evidence. This title remains unavailable to viewers.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.muted),
+        ),
+      ],
+    ),
+  );
+}
+
+class _AuditTile extends StatelessWidget {
+  const _AuditTile({required this.event});
+  final AdminAuditEvent event;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: '${event.action} by ${event.actorName}',
+    child: ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const CircleAvatar(
+        backgroundColor: Color(0xFF123D76),
+        child: Icon(Icons.history_rounded, color: Colors.white),
+      ),
+      title: Text(event.action.replaceAll('_', ' ')),
+      subtitle: Text('${event.actorName} • ${event.createdAt.toLocal()}'),
+    ),
+  );
+}

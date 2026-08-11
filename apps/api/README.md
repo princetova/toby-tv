@@ -11,9 +11,10 @@ and episode catalogue reads plus public playback and attribution metadata for
 the CC BY 3.0 Big Buck Bunny development demonstration.
 The completed v0.6.0 slice adds profile-scoped discovery, My List, catalogue
 search and watch progress without changing Firebase authentication ownership.
-The in-progress v0.7.0 slice adds Firebase-protected, short-lived signed Mux
-playback sessions and server-signed thumbnail artwork. The existing public demo
-resource remains temporarily in Mux but is no longer a runtime dependency.
+The completed v0.7.0 slice adds Firebase-protected, short-lived signed Mux
+playback sessions and server-signed thumbnail artwork. The legacy public demo
+Playback ID has been removed. The v0.8.0 work adds a server-authorized admin
+foundation, rights review, fail-closed publication, and immutable audit events.
 
 ## Local setup
 
@@ -70,9 +71,33 @@ API behavior is documented in
 [`docs/api/catalogue-v1.md`](../../docs/api/catalogue-v1.md), plus the
 [`discovery contract`](../../docs/api/discovery-v1.md) and
 [`playback contract`](../../docs/api/playback-v1.md).
+The protected administrative contract is documented in
+[`docs/api/admin-v1.md`](../../docs/api/admin-v1.md).
 
 The optional development seed inserts fictional metadata and the CC-licensed
 Big Buck Bunny demonstration. It fails before a database connection unless
 both `CATALOGUE_SEED_TARGET=development` and
 `ALLOW_DEVELOPMENT_CATALOGUE_SEED=true` are exact. It never updates or deletes
 existing records and must never be enabled for an unidentified database.
+
+## First development administrator
+
+Administrator roles live only in PostgreSQL and are resolved after Firebase
+token verification. Flutter never assigns or submits a role, and there is no
+role-management API. To assign the first development administrator, copy the
+target account's Firebase UID from the Firebase console into the ignored
+`apps/api/.env`, then temporarily set all of the following exact values:
+
+```text
+NODE_ENV=development
+ADMIN_BOOTSTRAP_TARGET=development
+ALLOW_DEVELOPMENT_ADMIN_BOOTSTRAP=true
+ADMIN_BOOTSTRAP_FIREBASE_UID=<development Firebase UID>
+ALLOW_TEST_DATABASE_RESET=false
+```
+
+Run `npm.cmd run admin:bootstrap:development` exactly once from `apps/api`.
+The command requires an existing active, email-verified TOBY TV user and aborts
+if any administrator already exists. Immediately restore the target to
+`not-confirmed`, the allow flag to `false`, and remove the UID. Never commit the
+UID or run this command against production.

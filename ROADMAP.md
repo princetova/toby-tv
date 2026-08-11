@@ -70,7 +70,15 @@ operational failure recovery remain in v0.9.
 
 ## v0.8.0 — Admin dashboard and legal content pipeline
 
+**Status:** In progress.
+
 Implement protected administrative workflows for metadata, rights evidence, media processing, review, publication, unpublication, audit events, and operational support.
+
+The first vertical slice delivers server-enforced Firebase administrator
+authorization, rights-evidence review, fail-closed viewer availability,
+catalogue lifecycle controls, immutable audit events, and a responsive Flutter
+operations dashboard. Mux ingest/upload automation, private rights-document
+storage, worker recovery, and production administrator provisioning remain.
 
 ## v0.9.0 — Testing and release candidate
 

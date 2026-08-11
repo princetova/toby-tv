@@ -4,6 +4,26 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
+### Added
+
+- Server-resolved Firebase administrator authorization with separated content,
+  rights-review and super-administrator capabilities and no client-controlled
+  role input.
+- Rights-evidence records, draft/review/approved/published/unpublished/archive
+  lifecycle controls, and database-enforced immutable administrator audit
+  events.
+- A responsive TOBY TV Flutter admin dashboard with summary cards, catalogue
+  filters, metadata editing, rights review, confirmation dialogs and audit
+  history.
+
+### Security
+
+- Viewer catalogue, discovery and playback now fail closed unless a title is
+  published and has approved rights evidence valid at the current server time.
+- Added an explicit, one-time development administrator bootstrap that remains
+  disabled unless every safety flag is set and refuses to run after the first
+  administrator exists.
+
 ## [0.7.0] - 2026-08-11
 
 ### Added

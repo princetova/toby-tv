@@ -8,6 +8,7 @@ import {
   type MuxPlaybackSigner,
 } from '../../playback/domain/playback.ports.js';
 import { resolveCatalogueArtwork } from '../../catalogue/infrastructure/catalogue-artwork.mapper.js';
+import { viewerTitleVisibility } from '../../catalogue/infrastructure/catalogue-visibility.js';
 import { resolvePlaybackAvailability } from '../../catalogue/domain/catalogue.models.js';
 import type {
   CatalogueEpisodeSummary,
@@ -151,7 +152,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
   async home(firebaseUid: string, now: Date): Promise<HomeDiscovery> {
     const profile = await this.findProfile(firebaseUid);
     if (!profile) return { featured: null, continueWatching: [], rails: [] };
-    const visibility = publicationWindow(now);
+    const visibility = viewerTitleVisibility(now);
     const [recent, movies, series, animation, saved, progress] =
       await this.prisma.$transaction([
         this.prisma.catalogueTitle.findMany({
@@ -223,7 +224,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
   ): Promise<DiscoveryPage<CatalogueSummary>> {
     const where: Prisma.CatalogueTitleWhereInput = {
       AND: [
-        publicationWindow(input.now),
+        viewerTitleVisibility(input.now),
         { title: { contains: input.query, mode: 'insensitive' } },
         ...(input.kind ? [{ kind: input.kind }] : []),
         ...(input.genre
@@ -261,7 +262,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
     const rows = await this.prisma.myListEntry.findMany({
       where: {
         profileId: profile.id,
-        title: { is: publicationWindow(input.now) },
+        title: { is: viewerTitleVisibility(input.now) },
         ...(input.after
           ? {
               OR: [
@@ -329,7 +330,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
       where: {
         titleId,
         profile: { user: { firebaseUid, status: 'ACTIVE' } },
-        title: { is: publicationWindow(now) },
+        title: { is: viewerTitleVisibility(now) },
       },
     });
     return count > 0;
@@ -388,7 +389,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
           profileId: profile.id,
           contentKey: this.contentKey(titleId, episodeId),
         },
-        title: { is: publicationWindow(now) },
+        title: { is: viewerTitleVisibility(now) },
       },
       select: progressSelect,
     });
@@ -465,7 +466,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
 
   private findAvailableTitle(titleId: string, now: Date) {
     return this.prisma.catalogueTitle.findFirst({
-      where: { id: titleId, AND: [publicationWindow(now)] },
+      where: { id: titleId, AND: [viewerTitleVisibility(now)] },
       select: titleSelect,
     });
   }
@@ -482,7 +483,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
         season: {
           AND: [publicationWindow(now)],
           seriesId: titleId,
-          series: { AND: [publicationWindow(now)], kind: 'SERIES' },
+          series: { AND: [viewerTitleVisibility(now)], kind: 'SERIES' },
         },
       },
       select: { id: true },
@@ -498,7 +499,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
       profileId,
       completed: false,
       positionSeconds: { gt: 30 },
-      title: { is: publicationWindow(now) },
+      title: { is: viewerTitleVisibility(now) },
       OR: [
         { episodeId: null },
         {
@@ -507,7 +508,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
               AND: [publicationWindow(now)],
               season: {
                 AND: [publicationWindow(now)],
-                series: { AND: [publicationWindow(now)] },
+                series: { AND: [viewerTitleVisibility(now)] },
               },
             },
           },

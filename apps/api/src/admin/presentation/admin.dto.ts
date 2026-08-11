@@ -1,0 +1,72 @@
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+
+const trimmed = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+export class AdminCatalogueQueryDto {
+  @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @IsString()
+  @MaxLength(120)
+  query?: string;
+
+  @IsOptional()
+  @IsIn(['MOVIE', 'SERIES'])
+  kind?: 'MOVIE' | 'SERIES';
+
+  @IsOptional()
+  @IsIn(['DRAFT', 'IN_REVIEW', 'APPROVED', 'PUBLISHED', 'UNPUBLISHED', 'ARCHIVED'])
+  state?: 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'PUBLISHED' | 'UNPUBLISHED' | 'ARCHIVED';
+}
+
+export class AdminTitleIdDto {
+  @IsUUID()
+  titleId!: string;
+}
+
+export class AdminEvidenceIdDto {
+  @IsUUID()
+  evidenceId!: string;
+}
+
+export class UpdateCatalogueMetadataDto {
+  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(200) title?: string;
+  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(5000) synopsis?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1888) @Max(2200) releaseYear?: number;
+  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(16) maturityRating?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(32767) runtimeMinutes?: number;
+  @IsOptional() @IsISO8601({ strict: true }) availableFrom?: string;
+  @IsOptional() @IsISO8601({ strict: true }) availableUntil?: string;
+}
+
+export class UpsertRightsEvidenceDto {
+  @Transform(trimmed) @IsString() @MaxLength(200) licensor!: string;
+  @Transform(trimmed) @IsString() @MaxLength(160) licenceType!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(250)
+  @Transform(({ value }) => Array.isArray(value) ? value.map((item) => String(item).trim().toUpperCase()) : value)
+  @IsString({ each: true }) @MaxLength(32, { each: true })
+  permittedTerritories!: string[];
+  @IsISO8601({ strict: true }) validFrom!: string;
+  @IsOptional() @IsISO8601({ strict: true }) validUntil?: string;
+  @Transform(trimmed) @IsString() @MaxLength(500) evidenceRef!: string;
+  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(5000) notes?: string;
+}
+
+export class ReviewDecisionDto {
+  @IsUUID() evidenceId!: string;
+  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(1000) reason?: string;
+}

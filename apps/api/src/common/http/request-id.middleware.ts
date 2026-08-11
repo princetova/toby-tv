@@ -4,12 +4,14 @@ import { Injectable, type NestMiddleware } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
 import type { FirebaseIdentity } from '../../auth/domain/auth.models.js';
+import type { AdminIdentity } from '../../admin/domain/admin.models.js';
 
 declare global {
   namespace Express {
     interface Request {
       id: string;
       firebaseIdentity?: FirebaseIdentity;
+      adminIdentity?: AdminIdentity;
     }
   }
 }
