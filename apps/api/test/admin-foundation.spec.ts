@@ -12,6 +12,7 @@ import {
   type AdminIdentity,
 } from '../src/admin/domain/admin.models.js';
 import { requireDevelopmentAdminBootstrap } from '../src/admin/development/admin-bootstrap.guard.js';
+import { createDevelopmentAdministrator } from '../src/admin/development/bootstrap-development-admin.js';
 import { AdminGuard } from '../src/admin/presentation/admin.guard.js';
 import { ApiHttpException } from '../src/common/http/api-http.exception.js';
 import { viewerTitleVisibility } from '../src/catalogue/infrastructure/catalogue-visibility.js';
@@ -121,22 +122,71 @@ describe('rights fail-closed and bootstrap safety', () => {
   it('accepts bootstrap only with every explicit development guard', () => {
     const approved = {
       NODE_ENV: 'development',
-      DATABASE_URL: 'postgresql://local:local@localhost:5432/toby_tv',
+      DATABASE_URL: 'postgresql://runtime:private@runtime.invalid:6543/toby_tv',
+      DIRECT_URL: 'postgresql://maintenance:private@direct.invalid:5432/toby_tv',
       ADMIN_BOOTSTRAP_TARGET: 'development',
       ALLOW_DEVELOPMENT_ADMIN_BOOTSTRAP: 'true',
       ADMIN_BOOTSTRAP_FIREBASE_UID: 'firebase-development-user',
       ALLOW_TEST_DATABASE_RESET: 'false',
     };
-    expect(requireDevelopmentAdminBootstrap(approved)).toMatchObject({ firebaseUid: 'firebase-development-user' });
+    expect(requireDevelopmentAdminBootstrap(approved)).toMatchObject({
+      directDatabaseUrl: approved.DIRECT_URL,
+      firebaseUid: 'firebase-development-user',
+    });
     for (const change of [
       { NODE_ENV: 'production' },
       { ADMIN_BOOTSTRAP_TARGET: 'not-confirmed' },
       { ALLOW_DEVELOPMENT_ADMIN_BOOTSTRAP: 'false' },
       { ADMIN_BOOTSTRAP_FIREBASE_UID: '' },
       { ALLOW_TEST_DATABASE_RESET: 'true' },
+      { DIRECT_URL: '' },
     ]) {
       expect(() => requireDevelopmentAdminBootstrap({ ...approved, ...change })).toThrow('not authorized');
     }
+  });
+
+  it.each([
+    undefined,
+    'not-a-postgresql-url',
+    'postgresql://maintenance:private@pooler.invalid:6543/toby_tv',
+    'postgresql://maintenance:private@pooler.invalid:5432/toby_tv?pgbouncer=true',
+    'postgresql://maintenance:private@pooler.invalid:5432/toby_tv?pool_mode=transaction',
+  ])('fails closed for an absent, malformed, or transaction-pooled direct connection', (directUrl) => {
+    const secret = 'must-not-appear-in-errors';
+    const environment = {
+      NODE_ENV: 'development',
+      DATABASE_URL: `postgresql://runtime:${secret}@runtime.invalid:6543/toby_tv`,
+      DIRECT_URL: directUrl?.replace('private', secret),
+      ADMIN_BOOTSTRAP_TARGET: 'development',
+      ALLOW_DEVELOPMENT_ADMIN_BOOTSTRAP: 'true',
+      ADMIN_BOOTSTRAP_FIREBASE_UID: 'firebase-development-user',
+      ALLOW_TEST_DATABASE_RESET: 'false',
+    };
+    expect(() => requireDevelopmentAdminBootstrap(environment)).toThrow();
+    try {
+      requireDevelopmentAdminBootstrap(environment);
+    } catch (error) {
+      expect(String(error)).not.toContain(secret);
+    }
+  });
+
+  it('refuses an existing administrator before looking up or creating a user', async () => {
+    const findFirst = vi.fn();
+    const create = vi.fn();
+    const transaction = {
+      administrator: { count: vi.fn().mockResolvedValue(1), create },
+      user: { findFirst },
+      adminAuditEvent: { create: vi.fn() },
+    };
+    const prisma = {
+      $transaction: <T>(callback: (tx: typeof transaction) => Promise<T>) =>
+        callback(transaction),
+    };
+    await expect(
+      createDevelopmentAdministrator(prisma, 'firebase-development-user'),
+    ).rejects.toThrow('An administrator already exists; bootstrap is disabled.');
+    expect(findFirst).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('uses an additive migration and enforces audit immutability in PostgreSQL', () => {

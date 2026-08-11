@@ -50,6 +50,9 @@ export class PrismaAuthRepository implements AuthRepository {
             displayName: input.displayName,
             email: input.email,
             marketingOptIn: input.marketingOptIn,
+            emailVerifiedAt: input.emailVerified
+              ? existing.emailVerifiedAt ?? new Date()
+              : null,
             status:
               existing.status === 'DISABLED'
                 ? 'DISABLED'
@@ -68,6 +71,7 @@ export class PrismaAuthRepository implements AuthRepository {
           email: input.email,
           passwordHash: null,
           status: input.emailVerified ? 'ACTIVE' : 'PENDING_VERIFICATION',
+          emailVerifiedAt: input.emailVerified ? new Date() : null,
           termsVersion: input.termsVersion,
           termsAcceptedAt: input.termsAcceptedAt,
           marketingOptIn: input.marketingOptIn,
@@ -98,6 +102,9 @@ export class PrismaAuthRepository implements AuthRepository {
       where: { id: existing.id },
       data: {
         email: identity.email,
+        emailVerifiedAt: identity.emailVerified
+          ? existing.emailVerifiedAt ?? new Date()
+          : null,
         status: identity.emailVerified
           ? 'ACTIVE'
           : 'PENDING_VERIFICATION',
