@@ -21,30 +21,6 @@ class CatalogueGenre {
   final String slug;
 }
 
-class CataloguePlayback {
-  const CataloguePlayback({
-    required this.provider,
-    required this.playbackId,
-    required this.streamUrl,
-  });
-
-  factory CataloguePlayback.fromJson(Map<String, dynamic> json) =>
-      CataloguePlayback(
-        provider: json['provider'] as String,
-        playbackId: json['playbackId'] as String,
-        streamUrl: json['streamUrl'] as String,
-      );
-
-  final String provider;
-  final String playbackId;
-  final String streamUrl;
-
-  Uri? get secureStreamUri {
-    final uri = Uri.tryParse(streamUrl);
-    return uri?.scheme == 'https' ? uri : null;
-  }
-}
-
 class CatalogueTitle {
   const CatalogueTitle({
     required this.id,
@@ -58,7 +34,8 @@ class CatalogueTitle {
     this.runtimeMinutes,
     this.posterRef,
     this.backdropRef,
-    this.playback,
+    this.artworkExpiresAt,
+    this.playbackAvailable = false,
     this.licenceName,
     this.attributionText,
     this.rightsSourceUrl,
@@ -77,9 +54,10 @@ class CatalogueTitle {
     runtimeMinutes: json['runtimeMinutes'] as int?,
     posterRef: json['posterRef'] as String?,
     backdropRef: json['backdropRef'] as String?,
-    playback: json['playback'] is Map<String, dynamic>
-        ? CataloguePlayback.fromJson(json['playback'] as Map<String, dynamic>)
-        : null,
+    artworkExpiresAt: DateTime.tryParse(
+      json['artworkExpiresAt'] as String? ?? '',
+    ),
+    playbackAvailable: json['playbackAvailable'] as bool? ?? false,
     licenceName: json['licenceName'] as String?,
     attributionText: json['attributionText'] as String?,
     rightsSourceUrl: json['rightsSourceUrl'] as String?,
@@ -100,7 +78,8 @@ class CatalogueTitle {
   final int? runtimeMinutes;
   final String? posterRef;
   final String? backdropRef;
-  final CataloguePlayback? playback;
+  final DateTime? artworkExpiresAt;
+  final bool playbackAvailable;
   final String? licenceName;
   final String? attributionText;
   final String? rightsSourceUrl;

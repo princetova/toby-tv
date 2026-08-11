@@ -8,11 +8,13 @@ import {
   Post,
   Query,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 
 import type { FirebaseIdentity } from '../../auth/domain/auth.models.js';
 import { AccessTokenGuard } from '../../auth/presentation/access-token.guard.js';
 import { CurrentFirebaseUser } from '../../auth/presentation/current-firebase-user.decorator.js';
+import { NoStoreInterceptor } from '../../common/http/no-store.interceptor.js';
 import { DiscoveryService } from '../application/discovery.service.js';
 import {
   CatalogueTitleIdDto,
@@ -25,6 +27,7 @@ import {
 
 @Controller()
 @UseGuards(AccessTokenGuard)
+@UseInterceptors(NoStoreInterceptor)
 export class DiscoveryController {
   constructor(private readonly discoveryService: DiscoveryService) {}
 

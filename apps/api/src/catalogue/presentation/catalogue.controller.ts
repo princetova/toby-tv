@@ -1,8 +1,16 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  Query,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
 
 import type { FirebaseIdentity } from '../../auth/domain/auth.models.js';
 import { AccessTokenGuard } from '../../auth/presentation/access-token.guard.js';
 import { CurrentFirebaseUser } from '../../auth/presentation/current-firebase-user.decorator.js';
+import { NoStoreInterceptor } from '../../common/http/no-store.interceptor.js';
 import { CatalogueService } from '../application/catalogue.service.js';
 import {
   BrowseCatalogueDto,
@@ -13,6 +21,7 @@ import {
 
 @Controller('catalogue')
 @UseGuards(AccessTokenGuard)
+@UseInterceptors(NoStoreInterceptor)
 export class CatalogueController {
   constructor(private readonly catalogueService: CatalogueService) {}
 

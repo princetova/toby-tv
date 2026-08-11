@@ -32,7 +32,8 @@ series and season visibility is required before episodes are returned.
       "runtimeMinutes": 104,
       "posterRef": "abstract://catalogue/lumen-drift/poster",
       "backdropRef": "abstract://catalogue/lumen-drift/backdrop",
-      "playback": null,
+      "artworkExpiresAt": null,
+      "playbackAvailable": false,
       "licenceName": null,
       "attributionText": null,
       "rightsSourceUrl": null,
@@ -55,12 +56,18 @@ Both return the title representation shown above. A wrong kind, unknown slug,
 or unavailable record returns the normal API error envelope with
 `MOVIE_NOT_FOUND` or `SERIES_NOT_FOUND` and status 404.
 
-For the v0.5 Big Buck Bunny demonstration, `playback` contains `provider`, the
-public `playbackId`, and the fully resolved HTTPS `streamUrl`. The title also
-returns `licenceName`, `attributionText` and `rightsSourceUrl`. These values are
-public delivery and attribution metadata; the API never returns Mux credentials
-or a private signing secret. Other titles return `null` playback and rights
-fields when no authorized playable media is attached.
+`playbackAvailable` reports whether protected playback is configured without
+returning a playback ID, permanent stream URL, signed URL, token, Mux API
+credential, or signing secret. Clients obtain an expiring viewer URL from the
+separate authenticated playback-session endpoint. Big Buck Bunny continues to
+return its public licence and attribution metadata.
+
+Protected Mux artwork uses short-lived HTTPS `posterRef` and `backdropRef`
+values minted by NestJS from the protected playback reference. The associated
+`artworkExpiresAt` value lets clients avoid stale requests and reload the
+authenticated catalogue response. Catalogue and discovery responses use
+`Cache-Control: no-store`; clients must not persist their URLs or tokens. A
+signing failure returns null artwork references so the branded fallback is used.
 
 ## Search
 

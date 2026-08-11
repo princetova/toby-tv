@@ -52,13 +52,10 @@ const bigBuckBunny = CatalogueTitle(
   releaseYear: 2008,
   maturityRating: 'G',
   runtimeMinutes: 10,
-  posterRef: 'https://image.mux.com/public-id/thumbnail.jpg',
-  backdropRef: 'https://image.mux.com/public-id/thumbnail.jpg',
-  playback: CataloguePlayback(
-    provider: 'MUX',
-    playbackId: 'public-id',
-    streamUrl: 'https://stream.mux.com/public-id.m3u8',
-  ),
+  posterRef: 'https://image.mux.com/signed-id/thumbnail.jpg?token=poster-token',
+  backdropRef:
+      'https://image.mux.com/signed-id/thumbnail.jpg?token=backdrop-token',
+  playbackAvailable: true,
   licenceName: 'Creative Commons Attribution 3.0',
   attributionText:
       'Big Buck Bunny\n© 2008 Blender Foundation | www.bigbuckbunny.org\nLicensed under CC BY 3.0',

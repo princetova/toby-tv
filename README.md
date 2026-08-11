@@ -6,14 +6,14 @@ The product follows a deliberately simple account model: one account belongs to 
 
 ## Development status
 
-The repository has completed **v0.5.0 — Catalogue and Licensed Demo
-Playback**, building on Firebase-backed authentication and the protected,
-one-profile-per-account viewer experience. It includes catalogue browsing and
-a public CC BY 3.0 Big Buck Bunny Mux playback demonstration.
+The repository has completed **v0.6.0 — Home, Search, My List and Continue
+Watching**, building on Firebase-backed authentication, a single protected
+profile, catalogue browsing, and the public CC BY 3.0 Big Buck Bunny demo.
 
-The **v0.6.0 Home, Search, My List and Continue Watching** milestone is now in
-progress on its feature branch. Protected production playback, the admin
-dashboard and production infrastructure remain future milestone work.
+The **v0.7.0 protected playback and ingest** milestone is now in progress. Its
+first slice adds authenticated, short-lived signed Mux playback while broader
+protected ingest, monitoring, recovery, and public-demo-ID removal remain
+future work.
 
 ## System overview
 

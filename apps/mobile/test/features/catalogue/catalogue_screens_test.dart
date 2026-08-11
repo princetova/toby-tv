@@ -196,6 +196,62 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('expired signed artwork shows fallback and reload retry', (
+    tester,
+  ) async {
+    var retries = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: Scaffold(
+          body: SizedBox(
+            width: 160,
+            height: 90,
+            child: CatalogueArtwork(
+              reference:
+                  'https://image.mux.com/signed-id/thumbnail.jpg?token=expired',
+              expiresAt: DateTime.now().subtract(const Duration(seconds: 1)),
+              onRetry: () => retries++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('catalogue-artwork-fallback')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('catalogue-artwork-retry')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('catalogue-artwork-retry')));
+    expect(retries, 1);
+  });
+
+  test('catalogue responses retain signed artwork expiry metadata', () {
+    final title = CatalogueTitle.fromJson({
+      'id': 'movie-3',
+      'kind': 'MOVIE',
+      'title': 'Big Buck Bunny',
+      'slug': 'big-buck-bunny',
+      'synopsis': 'Open movie',
+      'releaseYear': 2008,
+      'maturityRating': 'G',
+      'posterRef':
+          'https://image.mux.com/signed-id/thumbnail.jpg?token=temporary',
+      'backdropRef':
+          'https://image.mux.com/signed-id/thumbnail.jpg?token=temporary',
+      'artworkExpiresAt': '2026-08-09T12:05:00.000Z',
+      'genres': <Object>[],
+    });
+
+    expect(title.posterRef, contains('token=temporary'));
+    expect(title.artworkExpiresAt, DateTime.parse('2026-08-09T12:05:00.000Z'));
+  });
+
   testWidgets('hero actions are bounded and cards open existing details', (
     tester,
   ) async {

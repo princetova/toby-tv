@@ -42,6 +42,7 @@ class DiscoveryTitleTile extends StatelessWidget {
                 children: [
                   CatalogueArtwork(
                     reference: wide ? title.backdropRef : title.posterRef,
+                    expiresAt: title.artworkExpiresAt,
                     variant: wide
                         ? CatalogueArtworkVariant.backdrop
                         : CatalogueArtworkVariant.poster,

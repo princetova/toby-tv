@@ -9,14 +9,20 @@ verified Firebase uid and enforced by a unique PostgreSQL owner constraint.
 The v0.5.0 slice adds authenticated, availability-safe movie, series, season
 and episode catalogue reads plus public playback and attribution metadata for
 the CC BY 3.0 Big Buck Bunny development demonstration.
-The in-progress v0.6.0 slice adds profile-scoped discovery, My List, catalogue
+The completed v0.6.0 slice adds profile-scoped discovery, My List, catalogue
 search and watch progress without changing Firebase authentication ownership.
+The in-progress v0.7.0 slice adds Firebase-protected, short-lived signed Mux
+playback sessions and server-signed thumbnail artwork. The existing public demo
+resource remains temporarily in Mux but is no longer a runtime dependency.
 
 ## Local setup
 
 1. Copy `.env.example` to `.env`, fill the database connection placeholders,
    set the Firebase project ID, and point `GOOGLE_APPLICATION_CREDENTIALS` to a
    private Firebase Admin service-account JSON outside this repository.
+   Add the private Mux URL-signing key ID and one-time Base64 private key only
+   to the ignored `.env`; never put them in Flutter or source control.
+   Keep both Mux token TTL settings at five minutes or less.
 2. From the repository root, start PostgreSQL with `docker compose up -d
    postgres`.
 3. From this directory, run `npm install`.
@@ -62,7 +68,8 @@ the test run stops without connecting to or resetting the database.
 API behavior is documented in
 [`docs/api/authentication-v1.md`](../../docs/api/authentication-v1.md) and
 [`docs/api/catalogue-v1.md`](../../docs/api/catalogue-v1.md), plus the
-[`discovery contract`](../../docs/api/discovery-v1.md).
+[`discovery contract`](../../docs/api/discovery-v1.md) and
+[`playback contract`](../../docs/api/playback-v1.md).
 
 The optional development seed inserts fictional metadata and the CC-licensed
 Big Buck Bunny demonstration. It fails before a database connection unless

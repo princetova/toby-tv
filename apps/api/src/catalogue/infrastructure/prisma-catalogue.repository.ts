@@ -1,8 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { resolveCataloguePlayback } from '../domain/catalogue.models.js';
+import { APP_CONFIG, type AppConfig } from '../../config/app-config.js';
+import {
+  MUX_PLAYBACK_SIGNER,
+  type MuxPlaybackSigner,
+} from '../../playback/domain/playback.ports.js';
+import { resolveCatalogueArtwork } from './catalogue-artwork.mapper.js';
+import { resolvePlaybackAvailability } from '../domain/catalogue.models.js';
 import type {
   CatalogueBrowseInput,
   CatalogueBrowseResult,
@@ -25,7 +31,7 @@ const titleSelect = {
   posterRef: true,
   backdropRef: true,
   playbackProvider: true,
-  playbackRef: true,
+  protectedPlaybackRef: true,
   licenceName: true,
   attributionText: true,
   rightsSourceUrl: true,
@@ -48,18 +54,38 @@ function publicationWindow(now: Date) {
   };
 }
 
-function mapTitle(row: TitleRow): CatalogueSummary {
+function mapTitle(
+  row: TitleRow,
+  signer: MuxPlaybackSigner,
+  config: AppConfig,
+  now: Date,
+): CatalogueSummary {
   const genres = row.genres
     .map(({ genre }) => genre)
     .sort((left, right) => left.name.localeCompare(right.name));
-  const { playbackProvider, playbackRef, ...title } = row;
-  const playback = resolveCataloguePlayback(playbackProvider, playbackRef);
-  return { ...title, playback, genres };
+  const { playbackProvider, protectedPlaybackRef, ...title } = row;
+  const playbackAvailable = resolvePlaybackAvailability(
+    playbackProvider,
+    protectedPlaybackRef,
+  );
+  const artwork = resolveCatalogueArtwork(
+    { ...title, playbackProvider, protectedPlaybackRef },
+    signer,
+    config,
+    now,
+  );
+  return { ...title, ...artwork, playbackAvailable, genres };
 }
 
 @Injectable()
 export class PrismaCatalogueRepository implements CatalogueRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(MUX_PLAYBACK_SIGNER)
+    private readonly muxSigner: MuxPlaybackSigner,
+    @Inject(APP_CONFIG)
+    private readonly config: AppConfig,
+  ) {}
 
   async browse(input: CatalogueBrowseInput): Promise<CatalogueBrowseResult> {
     const visibility = publicationWindow(input.now);
@@ -93,7 +119,9 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
     });
     const genres = await this.availableGenres(input.kind, input.now);
     return {
-      items: rows.slice(0, input.limit).map(mapTitle),
+      items: rows
+        .slice(0, input.limit)
+        .map((row) => mapTitle(row, this.muxSigner, this.config, input.now)),
       genres,
       hasMore: rows.length > input.limit,
     };
@@ -200,7 +228,7 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
       where: { kind, slug, AND: [publicationWindow(now)] },
       select: titleSelect,
     });
-    return row ? mapTitle(row) : null;
+    return row ? mapTitle(row, this.muxSigner, this.config, now) : null;
   }
 
   private async findVisibleSeriesId(slug: string, now: Date) {

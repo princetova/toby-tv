@@ -4,6 +4,51 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-08-11
+
+### Added
+
+- Firebase-protected playback-session creation for currently published and
+  available movie or episode media owned through the account's sole profile.
+- Server-generated, approximately five-minute Mux RS256 playback URLs with
+  viewer-safe failures, no-store responses, and endpoint rate limiting.
+- Flutter playback-session fetching, one automatic refresh after a failed
+  signed session, and clear offline, unavailable, expired, and retry states.
+- Server-signed, short-lived Mux thumbnail URLs for protected catalogue
+  artwork, with expiry metadata and authenticated reload/retry behavior.
+
+### Security
+
+- Catalogue and discovery responses now expose only playback availability;
+  Mux playback IDs, permanent stream URLs, API credentials, and signing keys
+  remain outside viewer catalogue responses.
+- The legacy public Big Buck Bunny Playback ID was removed from Mux after
+  verifying the ready asset, separate signed policy, zero database dependencies,
+  rejected unsigned access, and preservation of signed playback delivery.
+
+### Fixed
+
+- Made the playback-session POST contract explicitly return HTTP 200 so Flutter
+  accepts a successfully created temporary signed session instead of rejecting
+  NestJS's default 201 response before HLS initialization.
+- Preserved an initialized Chrome player when asynchronous autoplay requires a
+  user gesture, while retaining one safe session refresh for real playback
+  authorization or initialization failures.
+
+### Validated
+
+- Accepted final signed-only Big Buck Bunny playback after public-ID removal,
+  with playback observed successfully at 2:32 on 2026-08-11.
+- Retained focused automated coverage for progress saving, Continue Watching
+  population, and resume seeking; the final post-removal manual check did not
+  repeat the earlier saved-position resume flow.
+
+### Deferred
+
+- Production-scale protected ingest, rights administration, broader monitoring,
+  operational recovery, licensed-content onboarding, and additional visual
+  polish remain assigned to later milestones.
+
 ## [0.6.0] - 2026-08-09
 
 ### Added

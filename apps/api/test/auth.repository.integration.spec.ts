@@ -24,6 +24,12 @@ function testConfig(databaseUrl: string): AppConfig {
     databaseUrl,
     firebase: { projectId: 'toby-tv-development' },
     auth: { termsVersion: '2026-08-06' },
+    mux: {
+      signingKeyId: 'test-signing-key',
+      signingPrivateKeyBase64: 'test-private-key',
+      playbackTokenTtlSeconds: 300,
+      artworkTokenTtlSeconds: 300,
+    },
   };
 }
 

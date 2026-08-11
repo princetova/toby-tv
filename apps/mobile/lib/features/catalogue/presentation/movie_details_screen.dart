@@ -5,8 +5,10 @@ import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../application/catalogue_controller.dart';
 import '../domain/catalogue_models.dart';
 import '../../discovery/data/discovery_repository.dart';
+import '../../playback/application/playback_session_controller.dart';
 import 'movie_player_screen.dart';
 import 'widgets/catalogue_detail_layout.dart';
+import 'widgets/catalogue_artwork.dart';
 import 'widgets/catalogue_states.dart';
 
 class MovieDetailsScreen extends ConsumerWidget {
@@ -31,40 +33,45 @@ class MovieDetailsScreen extends ConsumerWidget {
           onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
         ),
         data: (value) {
-          final streamUri = value.playback?.secureStreamUri;
-          return CatalogueDetailLayout(
-            title: value,
-            action: TobyPrimaryButton(
-              label: streamUri == null ? 'Playback unavailable' : 'Play',
-              fullWidth: true,
-              onPressed: streamUri == null
-                  ? null
-                  : () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => MoviePlayerScreen(
-                          title: value.title,
-                          titleId: value.id,
-                          streamUri: streamUri,
-                          driverFactory: driverFactory,
-                          loadProgress: discoveryRepository == null
-                              ? null
-                              : () => discoveryRepository!.progress(value.id),
-                          saveProgress: discoveryRepository == null
-                              ? null
-                              : (position, duration) =>
-                                    discoveryRepository!.saveProgress(
-                                      value.id,
-                                      position: position,
-                                      duration: duration,
-                                    ),
+          final playbackAvailable = value.playbackAvailable;
+          return CatalogueArtworkRefreshScope(
+            onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
+            child: CatalogueDetailLayout(
+              title: value,
+              action: TobyPrimaryButton(
+                label: playbackAvailable ? 'Play' : 'Playback unavailable',
+                fullWidth: true,
+                onPressed: !playbackAvailable
+                    ? null
+                    : () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => MoviePlayerScreen(
+                            title: value.title,
+                            titleId: value.id,
+                            loadPlaybackSession: () => ref
+                                .read(playbackSessionRepositoryProvider)
+                                .create(titleId: value.id),
+                            driverFactory: driverFactory,
+                            loadProgress: discoveryRepository == null
+                                ? null
+                                : () => discoveryRepository!.progress(value.id),
+                            saveProgress: discoveryRepository == null
+                                ? null
+                                : (position, duration) =>
+                                      discoveryRepository!.saveProgress(
+                                        value.id,
+                                        position: position,
+                                        duration: duration,
+                                      ),
+                          ),
                         ),
                       ),
-                    ),
+              ),
+              children: [
+                if (value.attributionText != null)
+                  _ContentInformation(title: value),
+              ],
             ),
-            children: [
-              if (value.attributionText != null)
-                _ContentInformation(title: value),
-            ],
           );
         },
       ),

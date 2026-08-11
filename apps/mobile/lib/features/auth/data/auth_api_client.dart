@@ -29,6 +29,7 @@ class AuthApiClient {
     Map<String, dynamic> body, {
     required String bearerToken,
     Set<int> acceptedStatuses = const {200},
+    void Function(int statusCode)? onResponseStatus,
   }) async {
     try {
       final response = await client
@@ -41,6 +42,7 @@ class AuthApiClient {
             body: jsonEncode(body),
           )
           .timeout(const Duration(seconds: 15));
+      onResponseStatus?.call(response.statusCode);
       final decoded = response.body.isEmpty
           ? <String, dynamic>{}
           : jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;

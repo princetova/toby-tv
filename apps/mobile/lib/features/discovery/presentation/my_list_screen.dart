@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design_system/tokens/app_spacing.dart';
+import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
 import '../application/discovery_controller.dart';
 import '../domain/discovery_models.dart';
 import 'discovery_navigation.dart';
@@ -17,27 +18,30 @@ class MyListScreen extends ConsumerWidget {
     final list = ref.watch(myListControllerProvider);
     return Material(
       color: Colors.black,
-      child: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.screenHorizontal,
-                AppSpacing.large,
-                AppSpacing.screenHorizontal,
-                AppSpacing.medium,
-              ),
-              child: Text(
-                'My List',
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w900,
+      child: CatalogueArtworkRefreshScope(
+        onRetry: () => ref.read(myListControllerProvider.notifier).retry(),
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.screenHorizontal,
+                  AppSpacing.large,
+                  AppSpacing.screenHorizontal,
+                  AppSpacing.medium,
+                ),
+                child: Text(
+                  'My List',
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
               ),
-            ),
-            Expanded(child: _body(context, ref, list)),
-          ],
+              Expanded(child: _body(context, ref, list)),
+            ],
+          ),
         ),
       ),
     );

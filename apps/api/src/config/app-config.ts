@@ -14,6 +14,12 @@ export interface AppConfig {
   readonly auth: {
     readonly termsVersion: string;
   };
+  readonly mux: {
+    readonly signingKeyId: string;
+    readonly signingPrivateKeyBase64: string;
+    readonly playbackTokenTtlSeconds: number;
+    readonly artworkTokenTtlSeconds: number;
+  };
 }
 
 function required(config: ConfigService, name: string): string {
@@ -42,6 +48,23 @@ export function createAppConfig(config: ConfigService): AppConfig {
     throw new Error('APP_ENV must be development, test, or production');
   }
 
+  const playbackTokenTtlSeconds = positiveInteger(
+    config,
+    'MUX_PLAYBACK_TOKEN_TTL_SECONDS',
+    300,
+  );
+  if (playbackTokenTtlSeconds > 600) {
+    throw new Error('MUX_PLAYBACK_TOKEN_TTL_SECONDS must not exceed 600');
+  }
+  const artworkTokenTtlSeconds = positiveInteger(
+    config,
+    'MUX_ARTWORK_TOKEN_TTL_SECONDS',
+    300,
+  );
+  if (artworkTokenTtlSeconds > 600) {
+    throw new Error('MUX_ARTWORK_TOKEN_TTL_SECONDS must not exceed 600');
+  }
+
   return {
     environment: environment as AppConfig['environment'],
     port: positiveInteger(config, 'PORT', 3000),
@@ -55,6 +78,15 @@ export function createAppConfig(config: ConfigService): AppConfig {
     },
     auth: {
       termsVersion: required(config, 'AUTH_TERMS_VERSION'),
+    },
+    mux: {
+      signingKeyId: required(config, 'MUX_SIGNING_KEY_ID'),
+      signingPrivateKeyBase64: required(
+        config,
+        'MUX_SIGNING_PRIVATE_KEY_BASE64',
+      ),
+      playbackTokenTtlSeconds,
+      artworkTokenTtlSeconds,
     },
   };
 }
