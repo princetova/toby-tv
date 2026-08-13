@@ -4,6 +4,10 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 ## [Unreleased]
 
+Future work only.
+
+## [0.8.0] - 2026-08-13
+
 ### Added
 
 - Server-resolved Firebase administrator authorization with separated content,
@@ -35,6 +39,19 @@ All notable changes to TOBY TV will be documented in this file. The format follo
   backend-only; temporary Direct Upload URLs are neither persisted nor logged.
 - Publication now requires ready protected media, complete metadata, a current
   availability window and currently valid approved rights evidence.
+
+### Validated
+
+- Manually accepted the development Admin dashboard in Chrome: administrator
+  sign-in and server-resolved role access worked, catalogue inspection worked,
+  ingestion status and retry/error states were visible, and publication gates
+  remained enforced without valid rights and protected media.
+
+### Deferred
+
+- Private rights-document storage, production-scale ingest automation, worker
+  recovery, broader monitoring and production administrator provisioning remain
+  future milestones.
 
 ## [0.7.0] - 2026-08-11
 
