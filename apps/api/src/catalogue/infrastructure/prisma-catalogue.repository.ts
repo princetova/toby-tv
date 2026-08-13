@@ -8,6 +8,7 @@ import {
   type MuxPlaybackSigner,
 } from '../../playback/domain/playback.ports.js';
 import { resolveCatalogueArtwork } from './catalogue-artwork.mapper.js';
+import { viewerTitleVisibility } from './catalogue-visibility.js';
 import { resolvePlaybackAvailability } from '../domain/catalogue.models.js';
 import type {
   CatalogueBrowseInput,
@@ -88,7 +89,7 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
   ) {}
 
   async browse(input: CatalogueBrowseInput): Promise<CatalogueBrowseResult> {
-    const visibility = publicationWindow(input.now);
+    const visibility = viewerTitleVisibility(input.now);
     const where: Prisma.CatalogueTitleWhereInput = {
       AND: [
         visibility,
@@ -225,7 +226,7 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
     now: Date,
   ): Promise<CatalogueSummary | null> {
     const row = await this.prisma.catalogueTitle.findFirst({
-      where: { kind, slug, AND: [publicationWindow(now)] },
+      where: { kind, slug, AND: [viewerTitleVisibility(now)] },
       select: titleSelect,
     });
     return row ? mapTitle(row, this.muxSigner, this.config, now) : null;
@@ -233,7 +234,7 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
 
   private async findVisibleSeriesId(slug: string, now: Date) {
     return this.prisma.catalogueTitle.findFirst({
-      where: { slug, kind: 'SERIES', AND: [publicationWindow(now)] },
+      where: { slug, kind: 'SERIES', AND: [viewerTitleVisibility(now)] },
       select: { id: true },
     });
   }
@@ -250,7 +251,7 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
         series: {
           slug: seriesSlug,
           kind: 'SERIES',
-          AND: [publicationWindow(now)],
+          AND: [viewerTitleVisibility(now)],
         },
       },
       select: { id: true },
@@ -267,7 +268,7 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
           some: {
             title: {
               AND: [
-                publicationWindow(now),
+                viewerTitleVisibility(now),
                 ...(kind ? [{ kind }] : []),
               ],
             },

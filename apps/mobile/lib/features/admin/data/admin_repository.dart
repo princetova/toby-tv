@@ -1,0 +1,196 @@
+import '../../auth/data/auth_api_client.dart';
+import '../domain/admin_models.dart';
+
+abstract interface class AdminRepository {
+  Future<AdminDashboard> dashboard();
+  Future<List<AdminCatalogueItem>> catalogue({String? query, String? state});
+  Future<AdminTitleDetail> detail(String titleId);
+  Future<List<AdminAuditEvent>> audit(String titleId);
+  Future<void> updateMetadata(String titleId, Map<String, dynamic> input);
+  Future<void> createEvidence(String titleId, Map<String, dynamic> input);
+  Future<void> updateEvidence(String evidenceId, Map<String, dynamic> input);
+  Future<void> action(
+    String titleId,
+    String action, [
+    Map<String, dynamic> input = const {},
+  ]);
+  Future<AdminMediaUploadSession> createMediaIngestion(String titleId);
+  Future<AdminMediaIngestionJob?> currentMediaIngestion(String titleId);
+  Future<AdminMediaIngestionJob> mediaIngestion(String ingestionId);
+  Future<AdminMediaIngestionJob> markMediaUploading(String ingestionId);
+  Future<AdminMediaIngestionJob> reportMediaUploadFailed(String ingestionId);
+  Future<AdminMediaIngestionJob> cancelMediaIngestion(String ingestionId);
+  Future<AdminMediaUploadSession> retryMediaIngestion(String ingestionId);
+}
+
+class HttpAdminRepository implements AdminRepository {
+  const HttpAdminRepository(this._client, this._tokenProvider);
+  final AuthApiClient _client;
+  final Future<String> Function() _tokenProvider;
+
+  Future<String> _token() => _tokenProvider();
+
+  @override
+  Future<AdminDashboard> dashboard() async => AdminDashboard.fromJson(
+    await _client.get('admin/dashboard', bearerToken: await _token()),
+  );
+
+  @override
+  Future<List<AdminCatalogueItem>> catalogue({
+    String? query,
+    String? state,
+  }) async {
+    final parameters = <String, String>{
+      if (query?.isNotEmpty ?? false) 'query': query!,
+      if (state?.isNotEmpty ?? false) 'state': state!,
+    };
+    final path = Uri(
+      path: 'admin/catalogue',
+      queryParameters: parameters.isEmpty ? null : parameters,
+    ).toString();
+    final response = await _client.getList(path, bearerToken: await _token());
+    return response
+        .map(
+          (item) => AdminCatalogueItem.fromJson(item as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
+  @override
+  Future<AdminTitleDetail> detail(String titleId) async =>
+      AdminTitleDetail.fromJson(
+        await _client.get(
+          'admin/catalogue/$titleId',
+          bearerToken: await _token(),
+        ),
+      );
+
+  @override
+  Future<List<AdminAuditEvent>> audit(String titleId) async {
+    final response = await _client.getList(
+      'admin/catalogue/$titleId/audit',
+      bearerToken: await _token(),
+    );
+    return response
+        .map((item) => AdminAuditEvent.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  @override
+  Future<void> updateMetadata(
+    String titleId,
+    Map<String, dynamic> input,
+  ) async {
+    await _client.patch(
+      'admin/catalogue/$titleId',
+      input,
+      bearerToken: await _token(),
+    );
+  }
+
+  @override
+  Future<void> createEvidence(
+    String titleId,
+    Map<String, dynamic> input,
+  ) async {
+    await _client.post(
+      'admin/catalogue/$titleId/rights-evidence',
+      input,
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    );
+  }
+
+  @override
+  Future<void> updateEvidence(
+    String evidenceId,
+    Map<String, dynamic> input,
+  ) async {
+    await _client.patch(
+      'admin/rights-evidence/$evidenceId',
+      input,
+      bearerToken: await _token(),
+    );
+  }
+
+  @override
+  Future<void> action(
+    String titleId,
+    String action, [
+    Map<String, dynamic> input = const {},
+  ]) async {
+    await _client.post(
+      'admin/catalogue/$titleId/$action',
+      input,
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    );
+  }
+
+  @override
+  Future<AdminMediaUploadSession> createMediaIngestion(String titleId) async =>
+      AdminMediaUploadSession.fromJson(
+        await _client.post(
+          'admin/catalogue/$titleId/media-ingestion',
+          const {},
+          bearerToken: await _token(),
+          acceptedStatuses: const {200, 201},
+        ),
+      );
+
+  @override
+  Future<AdminMediaIngestionJob?> currentMediaIngestion(String titleId) async {
+    final response = await _client.get(
+      'admin/catalogue/$titleId/media-ingestion/current',
+      bearerToken: await _token(),
+    );
+    final job = response['job'];
+    if (job == null) return null;
+    return AdminMediaIngestionJob.fromJson(job as Map<String, dynamic>);
+  }
+
+  @override
+  Future<AdminMediaIngestionJob> mediaIngestion(String ingestionId) async =>
+      AdminMediaIngestionJob.fromJson(
+        await _client.get(
+          'admin/media-ingestion/$ingestionId',
+          bearerToken: await _token(),
+        ),
+      );
+
+  Future<AdminMediaIngestionJob> _ingestionAction(
+    String ingestionId,
+    String action,
+  ) async => AdminMediaIngestionJob.fromJson(
+    await _client.post(
+      'admin/media-ingestion/$ingestionId/$action',
+      const {},
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
+
+  @override
+  Future<AdminMediaIngestionJob> markMediaUploading(String ingestionId) =>
+      _ingestionAction(ingestionId, 'uploading');
+
+  @override
+  Future<AdminMediaIngestionJob> reportMediaUploadFailed(String ingestionId) =>
+      _ingestionAction(ingestionId, 'failed');
+
+  @override
+  Future<AdminMediaIngestionJob> cancelMediaIngestion(String ingestionId) =>
+      _ingestionAction(ingestionId, 'cancel');
+
+  @override
+  Future<AdminMediaUploadSession> retryMediaIngestion(
+    String ingestionId,
+  ) async => AdminMediaUploadSession.fromJson(
+    await _client.post(
+      'admin/media-ingestion/$ingestionId/retry',
+      const {},
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
+}

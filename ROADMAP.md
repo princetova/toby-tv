@@ -70,7 +70,28 @@ operational failure recovery remain in v0.9.
 
 ## v0.8.0 — Admin dashboard and legal content pipeline
 
+**Status:** Completed.
+
 Implement protected administrative workflows for metadata, rights evidence, media processing, review, publication, unpublication, audit events, and operational support.
+
+The first vertical slice delivers server-enforced Firebase administrator
+authorization, rights-evidence review, fail-closed viewer availability,
+catalogue lifecycle controls, immutable audit events, and a responsive Flutter
+operations dashboard. The second slice adds draft-only Mux Direct Upload
+creation, verified/idempotent webhook-driven processing, signed-only media
+attachment, stronger publication gates, and a responsive administrator upload
+experience. Private rights-document storage, worker recovery, production
+administrator provisioning, and broader operational resilience remain.
+
+The delivered v0.8 implementation was manually accepted in Chrome: the
+administrator dashboard opened for the development SUPER_ADMIN, catalogue
+metadata and rights operations were accessible, ingestion status and retry
+states were verified, and publication remained blocked until the required
+rights and protected-media gates were satisfied.
+
+Private rights-document storage, worker recovery, production administrator
+provisioning, broader operational resilience, and automated production-scale
+ingest remain future work.
 
 ## v0.9.0 — Testing and release candidate
 

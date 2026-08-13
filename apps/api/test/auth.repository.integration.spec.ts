@@ -25,6 +25,12 @@ function testConfig(databaseUrl: string): AppConfig {
     firebase: { projectId: 'toby-tv-development' },
     auth: { termsVersion: '2026-08-06' },
     mux: {
+      tokenId: 'test-token-id',
+      tokenSecret: 'test-token-secret',
+      webhookSigningSecret: 'test-webhook-secret',
+      directUploadCorsOrigin: 'http://localhost:5000',
+      directUploadTimeoutSeconds: 900,
+      webhookToleranceSeconds: 300,
       signingKeyId: 'test-signing-key',
       signingPrivateKeyBase64: 'test-private-key',
       playbackTokenTtlSeconds: 300,

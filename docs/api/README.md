@@ -24,3 +24,4 @@ Implemented contracts:
 - [Catalogue API v1](catalogue-v1.md)
 - [Discovery, My List and progress API v1](discovery-v1.md)
 - [Playback API v1](playback-v1.md)
+- [Administrator API v1](admin-v1.md)

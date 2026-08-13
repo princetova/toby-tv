@@ -1,0 +1,252 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:toby_tv/features/admin/application/admin_controller.dart';
+import 'package:toby_tv/features/admin/data/admin_media_upload.dart';
+import 'package:toby_tv/features/admin/data/admin_repository.dart';
+import 'package:toby_tv/features/admin/domain/admin_models.dart';
+import 'package:toby_tv/features/admin/presentation/admin_media_ingestion_panel.dart';
+
+void main() {
+  testWidgets('shows a safe empty state when no draft titles exist', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          adminRepositoryProvider.overrideWithValue(
+            _IngestionRepository(hasDraft: false),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: AdminMediaIngestionPanel()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No draft titles are available for media ingestion.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'uploads a selected draft through injected direct-upload client and reaches ready',
+    (tester) async {
+      final repository = _IngestionRepository(hasDraft: true);
+      final uploader = _FakeUploader();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            adminRepositoryProvider.overrideWithValue(repository),
+            adminVideoPickerProvider.overrideWithValue(_FakePicker()),
+            adminDirectUploadClientProvider.overrideWithValue(uploader),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(child: AdminMediaIngestionPanel()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('media-ingestion-title')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Draft Demo • 2026').last);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('media-ingestion-pick-video')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('demo.mp4'), findsWidgets);
+
+      await tester.tap(find.byKey(const ValueKey('media-ingestion-upload')));
+      await tester.pumpAndSettle();
+
+      expect(uploader.calls, 1);
+      expect(repository.createCalls, 1);
+      expect(repository.markUploadingCalls, 1);
+      expect(find.text('Ready'), findsOneWidget);
+      expect(
+        find.textContaining('Secure signed playback is attached'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('failed client upload exposes a safe retry path', (tester) async {
+    final repository = _IngestionRepository(hasDraft: true);
+    final uploader = _FakeUploader()..fail = true;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          adminRepositoryProvider.overrideWithValue(repository),
+          adminVideoPickerProvider.overrideWithValue(_FakePicker()),
+          adminDirectUploadClientProvider.overrideWithValue(uploader),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: AdminMediaIngestionPanel()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('media-ingestion-title')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Draft Demo • 2026').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('media-ingestion-pick-video')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('media-ingestion-upload')));
+    await tester.pumpAndSettle();
+
+    expect(repository.reportFailedCalls, 1);
+    expect(find.text('Failed safely'), findsOneWidget);
+    expect(find.text('Retry secure upload'), findsOneWidget);
+  });
+}
+
+const _titleId = '30000000-0000-4000-8000-000000000001';
+const _ingestionId = '40000000-0000-4000-8000-000000000001';
+
+AdminMediaIngestionJob _job(AdminMediaIngestionState state) =>
+    AdminMediaIngestionJob(
+      id: _ingestionId,
+      titleId: _titleId,
+      state: state,
+      uploadExpiresAt: DateTime.utc(2026, 8, 12, 1),
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      createdAt: DateTime.utc(2026, 8, 12),
+      updatedAt: DateTime.utc(2026, 8, 12),
+    );
+
+class _FakePicker implements AdminVideoPicker {
+  @override
+  Future<PickedAdminVideo?> pickVideo() async => PickedAdminVideo(
+    name: 'demo.mp4',
+    size: 4,
+    openRead: () => Stream<List<int>>.fromIterable(const [
+      <int>[1, 2, 3, 4],
+    ]),
+  );
+}
+
+class _FakeUploader implements AdminDirectUploadClient {
+  int calls = 0;
+  bool fail = false;
+  @override
+  Future<void> upload({
+    required PickedAdminVideo video,
+    required Uri uploadUrl,
+    required AdminUploadCancellation cancellation,
+    required void Function(double progress) onProgress,
+  }) async {
+    calls += 1;
+    if (fail) throw const HttpExceptionForAdminUpload();
+    onProgress(0.5);
+    onProgress(1);
+  }
+}
+
+class _IngestionRepository implements AdminRepository {
+  _IngestionRepository({required this.hasDraft});
+  final bool hasDraft;
+  int createCalls = 0;
+  int markUploadingCalls = 0;
+  int reportFailedCalls = 0;
+
+  @override
+  Future<List<AdminCatalogueItem>> catalogue({
+    String? query,
+    String? state,
+  }) async {
+    if (state == 'DRAFT' && hasDraft) {
+      return const [
+        AdminCatalogueItem(
+          id: _titleId,
+          title: 'Draft Demo',
+          kind: 'MOVIE',
+          releaseYear: 2026,
+          state: 'DRAFT',
+          rightsStatus: 'MISSING',
+        ),
+      ];
+    }
+    return const [];
+  }
+
+  @override
+  Future<AdminMediaIngestionJob?> currentMediaIngestion(String titleId) async =>
+      null;
+
+  @override
+  Future<AdminMediaUploadSession> createMediaIngestion(String titleId) async {
+    createCalls += 1;
+    return AdminMediaUploadSession(
+      ingestionId: _ingestionId,
+      state: AdminMediaIngestionState.created,
+      uploadId: 'safe-upload-id',
+      uploadUrl: Uri.parse('https://upload.example.test/temporary'),
+      uploadExpiresAt: DateTime.utc(2026, 8, 12, 1),
+    );
+  }
+
+  @override
+  Future<AdminMediaIngestionJob> markMediaUploading(String ingestionId) async {
+    markUploadingCalls += 1;
+    return _job(AdminMediaIngestionState.uploading);
+  }
+
+  @override
+  Future<AdminMediaIngestionJob> mediaIngestion(String ingestionId) async =>
+      _job(AdminMediaIngestionState.ready);
+
+  @override
+  Future<AdminMediaIngestionJob> reportMediaUploadFailed(
+    String ingestionId,
+  ) async {
+    reportFailedCalls += 1;
+    return _job(AdminMediaIngestionState.failed);
+  }
+
+  @override
+  Future<AdminMediaIngestionJob> cancelMediaIngestion(
+    String ingestionId,
+  ) async => _job(AdminMediaIngestionState.cancelled);
+
+  @override
+  Future<AdminMediaUploadSession> retryMediaIngestion(String ingestionId) =>
+      createMediaIngestion(_titleId);
+
+  @override
+  Future<AdminDashboard> dashboard() async => throw UnimplementedError();
+  @override
+  Future<AdminTitleDetail> detail(String titleId) async =>
+      throw UnimplementedError();
+  @override
+  Future<List<AdminAuditEvent>> audit(String titleId) async => const [];
+  @override
+  Future<void> updateMetadata(
+    String titleId,
+    Map<String, dynamic> input,
+  ) async {}
+  @override
+  Future<void> createEvidence(
+    String titleId,
+    Map<String, dynamic> input,
+  ) async {}
+  @override
+  Future<void> updateEvidence(
+    String evidenceId,
+    Map<String, dynamic> input,
+  ) async {}
+  @override
+  Future<void> action(
+    String titleId,
+    String action, [
+    Map<String, dynamic> input = const {},
+  ]) async {}
+}
