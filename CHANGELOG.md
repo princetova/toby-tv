@@ -6,6 +6,13 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 
 Future work only.
 
+### v0.9 release-candidate validation
+
+- Manual acceptance passed for administrator access, catalogue inspection,
+  secure upload state handling, retry/error recovery, publication gates,
+  signed Big Buck Bunny playback, artwork retry, Continue Watching resume, and
+  generic non-admin authorization failures.
+
 ## [0.8.0] - 2026-08-13
 
 ### Added
