@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_controller.dart';
 import '../../auth/domain/auth_models.dart';
+import '../data/admin_media_upload.dart';
 import '../data/admin_repository.dart';
 import '../domain/admin_models.dart';
 
@@ -9,6 +10,16 @@ final adminRepositoryProvider = Provider<AdminRepository>((ref) {
   return HttpAdminRepository(ref.watch(authApiClientProvider), () async {
     return ref.read(firebaseAuthGatewayProvider).getIdToken(forceRefresh: true);
   });
+});
+
+final adminVideoPickerProvider = Provider<AdminVideoPicker>((ref) {
+  return FilePickerAdminVideoPicker();
+});
+
+final adminDirectUploadClientProvider = Provider<AdminDirectUploadClient>((
+  ref,
+) {
+  return HttpAdminDirectUploadClient();
 });
 
 final adminAccessProvider = FutureProvider.autoDispose<bool>((ref) async {

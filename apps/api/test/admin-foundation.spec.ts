@@ -31,6 +31,9 @@ describe('administrator authorization foundation', () => {
     expect(hasAdminCapability('RIGHTS_REVIEWER', 'REVIEW_RIGHTS')).toBe(true);
     expect(hasAdminCapability('RIGHTS_REVIEWER', 'PUBLISH_CATALOGUE')).toBe(false);
     expect(hasAdminCapability('SUPER_ADMIN', 'REVIEW_RIGHTS')).toBe(true);
+    expect(hasAdminCapability('SUPER_ADMIN', 'INGEST_MEDIA')).toBe(true);
+    expect(hasAdminCapability('CONTENT_ADMIN', 'INGEST_MEDIA')).toBe(true);
+    expect(hasAdminCapability('RIGHTS_REVIEWER', 'INGEST_MEDIA')).toBe(false);
   });
 
   it('permits only the intended lifecycle transitions', () => {
@@ -72,7 +75,19 @@ describe('administrator authorization foundation', () => {
     const createAudit = vi.fn();
     const transaction = {
       catalogueTitle: {
-        findUnique: vi.fn().mockResolvedValue({ publicationState: 'APPROVED' }),
+        findUnique: vi.fn().mockResolvedValue({
+          publicationState: 'APPROVED',
+          kind: 'MOVIE',
+          title: 'Big Buck Bunny',
+          synopsis: 'A licensed open movie demonstration.',
+          releaseYear: 2008,
+          maturityRating: 'G',
+          runtimeMinutes: 10,
+          availableFrom: new Date('2026-01-01T00:00:00.000Z'),
+          availableUntil: null,
+          playbackProvider: 'MUX',
+          protectedPlaybackRef: 'signed-playback-id',
+        }),
         update,
       },
       rightsEvidence: { count: vi.fn().mockResolvedValue(0) },
@@ -85,12 +100,54 @@ describe('administrator authorization foundation', () => {
     expect(createAudit).not.toHaveBeenCalled();
   });
 
+  it('fails publication closed when ready secure media is missing', async () => {
+    const update = vi.fn();
+    const createAudit = vi.fn();
+    const transaction = {
+      catalogueTitle: {
+        findUnique: vi.fn().mockResolvedValue({
+          publicationState: 'APPROVED',
+          kind: 'MOVIE',
+          title: 'Draft movie',
+          synopsis: 'Complete metadata but no media.',
+          releaseYear: 2026,
+          maturityRating: 'PG',
+          runtimeMinutes: 90,
+          availableFrom: new Date('2026-01-01T00:00:00.000Z'),
+          availableUntil: null,
+          playbackProvider: null,
+          protectedPlaybackRef: null,
+        }),
+        update,
+      },
+      rightsEvidence: { count: vi.fn().mockResolvedValue(1) },
+      adminAuditEvent: { create: createAudit },
+    };
+    const prisma = { $transaction: (callback: (tx: unknown) => unknown) => callback(transaction) };
+    const service = new AdminService(prisma as unknown as PrismaService);
+    await expect(service.publish(actor, '30000000-0000-4000-8000-000000000001')).rejects.toMatchObject({ status: 409 });
+    expect(update).not.toHaveBeenCalled();
+    expect(createAudit).not.toHaveBeenCalled();
+  });
+
   it('publishes with currently valid approved evidence and appends an audit event', async () => {
     const update = vi.fn().mockResolvedValue({ id: 'title', publicationState: 'PUBLISHED' });
     const createAudit = vi.fn().mockResolvedValue({ id: 'audit' });
     const transaction = {
       catalogueTitle: {
-        findUnique: vi.fn().mockResolvedValue({ publicationState: 'APPROVED' }),
+        findUnique: vi.fn().mockResolvedValue({
+          publicationState: 'APPROVED',
+          kind: 'MOVIE',
+          title: 'Big Buck Bunny',
+          synopsis: 'A licensed open movie demonstration.',
+          releaseYear: 2008,
+          maturityRating: 'G',
+          runtimeMinutes: 10,
+          availableFrom: new Date('2026-01-01T00:00:00.000Z'),
+          availableUntil: null,
+          playbackProvider: 'MUX',
+          protectedPlaybackRef: 'signed-playback-id',
+        }),
         update,
       },
       rightsEvidence: { count: vi.fn().mockResolvedValue(1) },
@@ -197,5 +254,14 @@ describe('rights fail-closed and bootstrap safety', () => {
     expect(migration).toContain('BEFORE UPDATE OR DELETE ON "admin_audit_events"');
     expect(migration).toContain('admin audit events are immutable');
     expect(migration).not.toMatch(/\b(?:DROP TABLE|TRUNCATE|DELETE FROM)\b/i);
+
+    const ingestionMigration = readFileSync(
+      fileURLToPath(new URL('../prisma/migrations/20260812000100_secure_media_ingestion/migration.sql', import.meta.url)),
+      'utf8',
+    );
+    expect(ingestionMigration).toContain('media_ingestion_jobs_one_active_per_title_idx');
+    expect(ingestionMigration).toContain('WHERE "state" IN (\'CREATED\', \'UPLOADING\', \'PROCESSING\')');
+    expect(ingestionMigration).toContain('mux_webhook_events_mux_event_id_key');
+    expect(ingestionMigration).not.toMatch(/\b(?:DROP TABLE|TRUNCATE|DELETE FROM)\b/i);
   });
 });

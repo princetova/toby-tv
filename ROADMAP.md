@@ -77,8 +77,11 @@ Implement protected administrative workflows for metadata, rights evidence, medi
 The first vertical slice delivers server-enforced Firebase administrator
 authorization, rights-evidence review, fail-closed viewer availability,
 catalogue lifecycle controls, immutable audit events, and a responsive Flutter
-operations dashboard. Mux ingest/upload automation, private rights-document
-storage, worker recovery, and production administrator provisioning remain.
+operations dashboard. The second slice adds draft-only Mux Direct Upload
+creation, verified/idempotent webhook-driven processing, signed-only media
+attachment, stronger publication gates, and a responsive administrator upload
+experience. Private rights-document storage, worker recovery, production
+administrator provisioning, and broader operational resilience remain.
 
 ## v0.9.0 — Testing and release candidate
 

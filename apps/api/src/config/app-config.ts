@@ -15,6 +15,12 @@ export interface AppConfig {
     readonly termsVersion: string;
   };
   readonly mux: {
+    readonly tokenId: string;
+    readonly tokenSecret: string;
+    readonly webhookSigningSecret: string;
+    readonly directUploadCorsOrigin: string;
+    readonly directUploadTimeoutSeconds: number;
+    readonly webhookToleranceSeconds: number;
     readonly signingKeyId: string;
     readonly signingPrivateKeyBase64: string;
     readonly playbackTokenTtlSeconds: number;
@@ -65,6 +71,23 @@ export function createAppConfig(config: ConfigService): AppConfig {
     throw new Error('MUX_ARTWORK_TOKEN_TTL_SECONDS must not exceed 600');
   }
 
+  const directUploadTimeoutSeconds = positiveInteger(
+    config,
+    'MUX_DIRECT_UPLOAD_TIMEOUT_SECONDS',
+    900,
+  );
+  if (directUploadTimeoutSeconds > 3600) {
+    throw new Error('MUX_DIRECT_UPLOAD_TIMEOUT_SECONDS must not exceed 3600');
+  }
+  const webhookToleranceSeconds = positiveInteger(
+    config,
+    'MUX_WEBHOOK_TOLERANCE_SECONDS',
+    300,
+  );
+  if (webhookToleranceSeconds > 600) {
+    throw new Error('MUX_WEBHOOK_TOLERANCE_SECONDS must not exceed 600');
+  }
+
   return {
     environment: environment as AppConfig['environment'],
     port: positiveInteger(config, 'PORT', 3000),
@@ -80,6 +103,12 @@ export function createAppConfig(config: ConfigService): AppConfig {
       termsVersion: required(config, 'AUTH_TERMS_VERSION'),
     },
     mux: {
+      tokenId: required(config, 'MUX_TOKEN_ID'),
+      tokenSecret: required(config, 'MUX_TOKEN_SECRET'),
+      webhookSigningSecret: required(config, 'MUX_WEBHOOK_SIGNING_SECRET'),
+      directUploadCorsOrigin: required(config, 'MUX_DIRECT_UPLOAD_CORS_ORIGIN'),
+      directUploadTimeoutSeconds,
+      webhookToleranceSeconds,
       signingKeyId: required(config, 'MUX_SIGNING_KEY_ID'),
       signingPrivateKeyBase64: required(
         config,

@@ -65,7 +65,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await _pumpDashboard(tester);
 
-    await tester.ensureVisible(find.text('Big Buck Bunny'));
+    await tester.scrollUntilVisible(find.text('Big Buck Bunny'), 400);
     await tester.pumpAndSettle();
     await tester.tap(
       find.ancestor(
@@ -114,16 +114,19 @@ class _FakeAdminRepository implements AdminRepository {
   Future<List<AdminCatalogueItem>> catalogue({
     String? query,
     String? state,
-  }) async => const [
-    AdminCatalogueItem(
-      id: '20000000-0000-4000-8000-000000000004',
-      title: 'Big Buck Bunny',
-      kind: 'MOVIE',
-      releaseYear: 2008,
-      state: 'PUBLISHED',
-      rightsStatus: 'APPROVED',
-    ),
-  ];
+  }) async {
+    if (state == 'DRAFT') return const [];
+    return const [
+      AdminCatalogueItem(
+        id: '20000000-0000-4000-8000-000000000004',
+        title: 'Big Buck Bunny',
+        kind: 'MOVIE',
+        releaseYear: 2008,
+        state: 'PUBLISHED',
+        rightsStatus: 'APPROVED',
+      ),
+    ];
+  }
 
   @override
   Future<AdminTitleDetail> detail(String titleId) async => AdminTitleDetail(
@@ -183,4 +186,32 @@ class _FakeAdminRepository implements AdminRepository {
     String titleId,
     Map<String, dynamic> input,
   ) async {}
+
+  @override
+  Future<AdminMediaUploadSession> createMediaIngestion(String titleId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<AdminMediaIngestionJob?> currentMediaIngestion(String titleId) async =>
+      null;
+
+  @override
+  Future<AdminMediaIngestionJob> mediaIngestion(String ingestionId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<AdminMediaIngestionJob> markMediaUploading(String ingestionId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<AdminMediaIngestionJob> reportMediaUploadFailed(String ingestionId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<AdminMediaIngestionJob> cancelMediaIngestion(String ingestionId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<AdminMediaUploadSession> retryMediaIngestion(String ingestionId) =>
+      throw UnimplementedError();
 }

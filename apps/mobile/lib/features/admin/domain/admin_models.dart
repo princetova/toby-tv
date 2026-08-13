@@ -177,3 +177,89 @@ class AdminAuditEvent {
   final DateTime createdAt;
   final String actorName;
 }
+
+enum AdminMediaIngestionState {
+  created,
+  uploading,
+  processing,
+  ready,
+  failed,
+  cancelled,
+}
+
+AdminMediaIngestionState _ingestionState(String value) => switch (value) {
+  'CREATED' => AdminMediaIngestionState.created,
+  'UPLOADING' => AdminMediaIngestionState.uploading,
+  'PROCESSING' => AdminMediaIngestionState.processing,
+  'READY' => AdminMediaIngestionState.ready,
+  'FAILED' => AdminMediaIngestionState.failed,
+  _ => AdminMediaIngestionState.cancelled,
+};
+
+class AdminMediaIngestionJob {
+  const AdminMediaIngestionJob({
+    required this.id,
+    required this.titleId,
+    required this.state,
+    required this.uploadExpiresAt,
+    required this.lastErrorCode,
+    required this.lastErrorMessage,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory AdminMediaIngestionJob.fromJson(Map<String, dynamic> json) =>
+      AdminMediaIngestionJob(
+        id: json['id'] as String,
+        titleId: json['titleId'] as String,
+        state: _ingestionState(json['state'] as String),
+        uploadExpiresAt: json['uploadExpiresAt'] == null
+            ? null
+            : DateTime.parse(json['uploadExpiresAt'] as String),
+        lastErrorCode: json['lastErrorCode'] as String?,
+        lastErrorMessage: json['lastErrorMessage'] as String?,
+        createdAt: DateTime.parse(json['createdAt'] as String),
+        updatedAt: DateTime.parse(json['updatedAt'] as String),
+      );
+
+  final String id;
+  final String titleId;
+  final AdminMediaIngestionState state;
+  final DateTime? uploadExpiresAt;
+  final String? lastErrorCode;
+  final String? lastErrorMessage;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  bool get isTerminal => switch (state) {
+    AdminMediaIngestionState.ready ||
+    AdminMediaIngestionState.failed ||
+    AdminMediaIngestionState.cancelled => true,
+    _ => false,
+  };
+}
+
+class AdminMediaUploadSession {
+  const AdminMediaUploadSession({
+    required this.ingestionId,
+    required this.state,
+    required this.uploadId,
+    required this.uploadUrl,
+    required this.uploadExpiresAt,
+  });
+
+  factory AdminMediaUploadSession.fromJson(Map<String, dynamic> json) =>
+      AdminMediaUploadSession(
+        ingestionId: json['ingestionId'] as String,
+        state: _ingestionState(json['state'] as String),
+        uploadId: json['uploadId'] as String,
+        uploadUrl: Uri.parse(json['uploadUrl'] as String),
+        uploadExpiresAt: DateTime.parse(json['uploadExpiresAt'] as String),
+      );
+
+  final String ingestionId;
+  final AdminMediaIngestionState state;
+  final String uploadId;
+  final Uri uploadUrl;
+  final DateTime uploadExpiresAt;
+}

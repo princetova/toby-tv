@@ -70,3 +70,8 @@ export class ReviewDecisionDto {
   @IsUUID() evidenceId!: string;
   @IsOptional() @Transform(trimmed) @IsString() @MaxLength(1000) reason?: string;
 }
+
+export class AdminIngestionIdDto {
+  @IsUUID()
+  ingestionId!: string;
+}

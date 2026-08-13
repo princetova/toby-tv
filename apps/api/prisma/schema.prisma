@@ -41,6 +41,15 @@ enum RightsReviewStatus {
   REJECTED
 }
 
+enum MediaIngestionState {
+  CREATED
+  UPLOADING
+  PROCESSING
+  READY
+  FAILED
+  CANCELLED
+}
+
 enum PlaybackProvider {
   MUX
 }
@@ -108,6 +117,7 @@ model CatalogueTitle {
   myListEntries        MyListEntry[]
   watchProgress        WatchProgress[]
   rightsEvidence       RightsEvidence[]
+  mediaIngestionJobs   MediaIngestionJob[]
 
   @@index([kind, publicationState, releaseYear(sort: Desc), id])
   @@index([publicationState, availableFrom, availableUntil])
@@ -115,16 +125,17 @@ model CatalogueTitle {
 }
 
 model Administrator {
-  id                     String            @id @default(uuid()) @db.Uuid
-  userId                 String            @unique @map("user_id") @db.Uuid
+  id                     String              @id @default(uuid()) @db.Uuid
+  userId                 String              @unique @map("user_id") @db.Uuid
   role                   AdministratorRole
-  active                 Boolean           @default(true)
-  createdAt              DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt              DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
-  user                   User              @relation(fields: [userId], references: [id], onDelete: Restrict)
-  createdRightsEvidence  RightsEvidence[]  @relation("RightsEvidenceCreatedBy")
-  reviewedRightsEvidence RightsEvidence[]  @relation("RightsEvidenceReviewedBy")
+  active                 Boolean             @default(true)
+  createdAt              DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user                   User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  createdRightsEvidence  RightsEvidence[]    @relation("RightsEvidenceCreatedBy")
+  reviewedRightsEvidence RightsEvidence[]    @relation("RightsEvidenceReviewedBy")
   auditEvents            AdminAuditEvent[]
+  createdIngestionJobs   MediaIngestionJob[] @relation("MediaIngestionCreatedBy")
 
   @@index([active, role])
   @@map("administrators")
@@ -168,6 +179,49 @@ model AdminAuditEvent {
   @@index([entityType, entityId, createdAt(sort: Desc)])
   @@index([actorAdminId, createdAt(sort: Desc)])
   @@map("admin_audit_events")
+}
+
+model MediaIngestionJob {
+  id                   String              @id @default(uuid()) @db.Uuid
+  titleId              String              @map("title_id") @db.Uuid
+  createdById          String              @map("created_by_id") @db.Uuid
+  state                MediaIngestionState @default(CREATED)
+  muxUploadId          String?             @unique @map("mux_upload_id") @db.VarChar(255)
+  muxAssetId           String?             @unique @map("mux_asset_id") @db.VarChar(255)
+  protectedPlaybackRef String?             @map("protected_playback_ref") @db.VarChar(255)
+  uploadUrlExpiresAt   DateTime?           @map("upload_url_expires_at") @db.Timestamptz(3)
+  lastErrorCode        String?             @map("last_error_code") @db.VarChar(120)
+  lastErrorMessage     String?             @map("last_error_message") @db.VarChar(500)
+  uploadStartedAt      DateTime?           @map("upload_started_at") @db.Timestamptz(3)
+  processingAt         DateTime?           @map("processing_at") @db.Timestamptz(3)
+  readyAt              DateTime?           @map("ready_at") @db.Timestamptz(3)
+  failedAt             DateTime?           @map("failed_at") @db.Timestamptz(3)
+  cancelledAt          DateTime?           @map("cancelled_at") @db.Timestamptz(3)
+  createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  title                CatalogueTitle      @relation(fields: [titleId], references: [id], onDelete: Restrict)
+  createdBy            Administrator       @relation("MediaIngestionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  webhookEvents        MuxWebhookEvent[]
+
+  @@index([titleId, state, updatedAt(sort: Desc)])
+  @@index([createdById, createdAt(sort: Desc)])
+  @@map("media_ingestion_jobs")
+}
+
+model MuxWebhookEvent {
+  id             String             @id @default(uuid()) @db.Uuid
+  muxEventId     String             @unique @map("mux_event_id") @db.VarChar(255)
+  eventType      String             @map("event_type") @db.VarChar(120)
+  payloadSha256  String             @map("payload_sha256") @db.Char(64)
+  ingestionJobId String?            @map("ingestion_job_id") @db.Uuid
+  muxCreatedAt   DateTime?          @map("mux_created_at") @db.Timestamptz(3)
+  receivedAt     DateTime           @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt    DateTime?          @map("processed_at") @db.Timestamptz(3)
+  ingestionJob   MediaIngestionJob? @relation(fields: [ingestionJobId], references: [id], onDelete: SetNull)
+
+  @@index([eventType, receivedAt(sort: Desc)])
+  @@index([ingestionJobId, receivedAt(sort: Desc)])
+  @@map("mux_webhook_events")
 }
 
 model CatalogueGenre {

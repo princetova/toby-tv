@@ -26,7 +26,10 @@ function validationDetails(
 }
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create(AppModule, {
+    bufferLogs: true,
+    rawBody: true,
+  });
   const config = app.get(AppConfigService).value;
 
   app.setGlobalPrefix('api/v1');

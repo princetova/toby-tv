@@ -5,6 +5,7 @@ import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../application/admin_controller.dart';
 import '../domain/admin_models.dart';
+import 'admin_media_ingestion_panel.dart';
 import 'admin_title_editor_screen.dart';
 
 class AdminDashboardScreen extends ConsumerStatefulWidget {
@@ -93,6 +94,10 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                   ),
                   const SizedBox(height: AppSpacing.large),
                   _SummaryGrid(counts: summary.counts),
+                  if (summary.role != AdminRole.rightsReviewer) ...[
+                    const SizedBox(height: AppSpacing.extraLarge),
+                    const AdminMediaIngestionPanel(),
+                  ],
                   const SizedBox(height: AppSpacing.extraLarge),
                   Text(
                     'Catalogue',

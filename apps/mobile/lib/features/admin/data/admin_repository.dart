@@ -14,6 +14,13 @@ abstract interface class AdminRepository {
     String action, [
     Map<String, dynamic> input = const {},
   ]);
+  Future<AdminMediaUploadSession> createMediaIngestion(String titleId);
+  Future<AdminMediaIngestionJob?> currentMediaIngestion(String titleId);
+  Future<AdminMediaIngestionJob> mediaIngestion(String ingestionId);
+  Future<AdminMediaIngestionJob> markMediaUploading(String ingestionId);
+  Future<AdminMediaIngestionJob> reportMediaUploadFailed(String ingestionId);
+  Future<AdminMediaIngestionJob> cancelMediaIngestion(String ingestionId);
+  Future<AdminMediaUploadSession> retryMediaIngestion(String ingestionId);
 }
 
 class HttpAdminRepository implements AdminRepository {
@@ -119,4 +126,71 @@ class HttpAdminRepository implements AdminRepository {
       acceptedStatuses: const {200, 201},
     );
   }
+
+  @override
+  Future<AdminMediaUploadSession> createMediaIngestion(String titleId) async =>
+      AdminMediaUploadSession.fromJson(
+        await _client.post(
+          'admin/catalogue/$titleId/media-ingestion',
+          const {},
+          bearerToken: await _token(),
+          acceptedStatuses: const {200, 201},
+        ),
+      );
+
+  @override
+  Future<AdminMediaIngestionJob?> currentMediaIngestion(String titleId) async {
+    final response = await _client.get(
+      'admin/catalogue/$titleId/media-ingestion/current',
+      bearerToken: await _token(),
+    );
+    final job = response['job'];
+    if (job == null) return null;
+    return AdminMediaIngestionJob.fromJson(job as Map<String, dynamic>);
+  }
+
+  @override
+  Future<AdminMediaIngestionJob> mediaIngestion(String ingestionId) async =>
+      AdminMediaIngestionJob.fromJson(
+        await _client.get(
+          'admin/media-ingestion/$ingestionId',
+          bearerToken: await _token(),
+        ),
+      );
+
+  Future<AdminMediaIngestionJob> _ingestionAction(
+    String ingestionId,
+    String action,
+  ) async => AdminMediaIngestionJob.fromJson(
+    await _client.post(
+      'admin/media-ingestion/$ingestionId/$action',
+      const {},
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
+
+  @override
+  Future<AdminMediaIngestionJob> markMediaUploading(String ingestionId) =>
+      _ingestionAction(ingestionId, 'uploading');
+
+  @override
+  Future<AdminMediaIngestionJob> reportMediaUploadFailed(String ingestionId) =>
+      _ingestionAction(ingestionId, 'failed');
+
+  @override
+  Future<AdminMediaIngestionJob> cancelMediaIngestion(String ingestionId) =>
+      _ingestionAction(ingestionId, 'cancel');
+
+  @override
+  Future<AdminMediaUploadSession> retryMediaIngestion(
+    String ingestionId,
+  ) async => AdminMediaUploadSession.fromJson(
+    await _client.post(
+      'admin/media-ingestion/$ingestionId/retry',
+      const {},
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
 }

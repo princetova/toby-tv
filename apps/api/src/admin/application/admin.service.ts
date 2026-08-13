@@ -157,9 +157,42 @@ export class AdminService {
     this.require(actor, 'PUBLISH_CATALOGUE');
     const now = new Date();
     return this.mutateWithAudit(actor, titleId, 'CATALOGUE_PUBLISHED', async (tx) => {
-      const title = await tx.catalogueTitle.findUnique({ where: { id: titleId }, select: { publicationState: true } });
+      const title = await tx.catalogueTitle.findUnique({
+        where: { id: titleId },
+        select: {
+          kind: true,
+          title: true,
+          synopsis: true,
+          releaseYear: true,
+          maturityRating: true,
+          runtimeMinutes: true,
+          publicationState: true,
+          availableFrom: true,
+          availableUntil: true,
+          playbackProvider: true,
+          protectedPlaybackRef: true,
+        },
+      });
       if (!title) this.notFound();
       if (!mayPublish(title.publicationState)) this.conflict('Only an approved title can be published.');
+      if (title.playbackProvider !== 'MUX' || !title.protectedPlaybackRef) {
+        this.conflict('Ready secure media is required before publication.');
+      }
+      if (!title.availableFrom) {
+        this.conflict('An availability start date is required before publication.');
+      }
+      if (title.availableUntil && (title.availableUntil <= title.availableFrom || title.availableUntil <= now)) {
+        this.conflict('The catalogue availability window is invalid or expired.');
+      }
+      if (
+        !title.title.trim() ||
+        !title.synopsis.trim() ||
+        !title.maturityRating.trim() ||
+        title.releaseYear < 1888 ||
+        (title.kind === 'MOVIE' && (!title.runtimeMinutes || title.runtimeMinutes <= 0))
+      ) {
+        this.conflict('Required catalogue metadata is incomplete.');
+      }
       const validRights = await tx.rightsEvidence.count({ where: { titleId, reviewStatus: 'APPROVED', validFrom: { lte: now }, OR: [{ validUntil: null }, { validUntil: { gt: now } }] } });
       if (validRights === 0) this.conflict('Currently valid approved rights evidence is required.');
       return tx.catalogueTitle.update({ where: { id: titleId }, data: { publicationState: 'PUBLISHED', publishedAt: now }, select: { id: true, publicationState: true, publishedAt: true } });

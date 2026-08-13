@@ -15,6 +15,14 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 - A responsive TOBY TV Flutter admin dashboard with summary cards, catalogue
   filters, metadata editing, rights review, confirmation dialogs and audit
   history.
+- Draft-only secure Mux Direct Upload ingestion for content/super administrators,
+  with persistent upload/processing/ready/failure/cancellation states and
+  duplicate-active-job prevention.
+- Raw-body verified, replay-safe Mux webhook processing that attaches only a
+  signed Playback ID after asset readiness and never restores public playback.
+- A responsive Flutter media-ingestion panel with local video selection,
+  direct-upload progress, processing refresh, safe failure/retry and cancellation
+  states.
 
 ### Security
 
@@ -23,6 +31,10 @@ All notable changes to TOBY TV will be documented in this file. The format follo
 - Added an explicit, one-time development administrator bootstrap that remains
   disabled unless every safety flag is set and refuses to run after the first
   administrator exists.
+- Mux API credentials, webhook secrets and URL-signing private keys remain
+  backend-only; temporary Direct Upload URLs are neither persisted nor logged.
+- Publication now requires ready protected media, complete metadata, a current
+  availability window and currently valid approved rights evidence.
 
 ## [0.7.0] - 2026-08-11
 
