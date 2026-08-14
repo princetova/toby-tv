@@ -173,6 +173,51 @@ void main() {
       expect(state.user?.id, 'profile-1');
     },
   );
+
+  test(
+    'login refreshes the Firebase token and sends it to protected NestJS lookup',
+    () async {
+      final firebase = _FakeFirebaseGateway();
+      final client = MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/v1/auth/me');
+        expect(request.headers['authorization'], 'Bearer firebase-id-token');
+        return http.Response(
+          '{"id":"profile-1","displayName":"Toby Viewer","email":"viewer@example.com"}',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final container = ProviderContainer(
+        overrides: [
+          firebaseAuthGatewayProvider.overrideWithValue(firebase),
+          authApiClientProvider.overrideWithValue(
+            AuthApiClient(
+              client: client,
+              baseUri: Uri.parse('https://example.test/api/v1/'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.future);
+
+      final outcome = await container
+          .read(authControllerProvider.notifier)
+          .login(
+            email: 'Viewer@Example.com',
+            password: 'a long memorable passphrase',
+          );
+
+      expect(outcome, LoginOutcome.authenticated);
+      expect(firebase.signInEmail, 'Viewer@Example.com');
+      expect(firebase.lastTokenForceRefresh, isTrue);
+      expect(
+        container.read(authControllerProvider).value?.status,
+        AuthStatus.authenticated,
+      );
+    },
+  );
 }
 
 class _FakeFirebaseGateway implements FirebaseAuthGateway {
@@ -184,13 +229,17 @@ class _FakeFirebaseGateway implements FirebaseAuthGateway {
   var verificationEmailsSent = 0;
   var deletedUsers = 0;
   var signOuts = 0;
+  String? signInEmail;
+  bool? lastTokenForceRefresh;
 
   @override
   Future<void> deleteCurrentUser() async => deletedUsers += 1;
 
   @override
-  Future<String> getIdToken({bool forceRefresh = false}) async =>
-      'firebase-id-token';
+  Future<String> getIdToken({bool forceRefresh = false}) async {
+    lastTokenForceRefresh = forceRefresh;
+    return 'firebase-id-token';
+  }
 
   @override
   Future<FirebaseAuthIdentity?> reloadCurrentUser() async => initialUser;
@@ -220,13 +269,15 @@ class _FakeFirebaseGateway implements FirebaseAuthGateway {
   Future<FirebaseAuthIdentity> signIn({
     required String email,
     required String password,
-  }) async =>
-      initialUser ??
-      const FirebaseAuthIdentity(
-        uid: 'uid',
-        email: 'viewer@example.com',
-        emailVerified: true,
-      );
+  }) async {
+    signInEmail = email;
+    return initialUser ??
+        const FirebaseAuthIdentity(
+          uid: 'uid',
+          email: 'viewer@example.com',
+          emailVerified: true,
+        );
+  }
 
   @override
   Future<void> signOut() async => signOuts += 1;
