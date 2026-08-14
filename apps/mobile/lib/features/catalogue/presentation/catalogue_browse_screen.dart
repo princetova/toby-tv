@@ -21,12 +21,14 @@ class CatalogueBrowseScreen extends ConsumerStatefulWidget {
     required this.profile,
     this.initialMoviesOnly = false,
     this.initialShowCategories = false,
+    this.onExit,
     super.key,
   });
 
   final ViewingProfile profile;
   final bool initialMoviesOnly;
   final bool initialShowCategories;
+  final VoidCallback? onExit;
 
   @override
   ConsumerState<CatalogueBrowseScreen> createState() =>
@@ -54,7 +56,7 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
   @override
   Widget build(BuildContext context) {
     final catalogue = ref.watch(catalogueControllerProvider);
-    return Material(
+    final content = Material(
       color: Colors.black,
       child: catalogue.when(
         loading: _CatalogueHomeLoading.new,
@@ -69,6 +71,14 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
           child: _buildHome(context, state),
         ),
       ),
+    );
+    if (widget.onExit == null) return content;
+    return PopScope<void>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) widget.onExit!();
+      },
+      child: content,
     );
   }
 
@@ -232,21 +242,36 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
   );
 
   Future<void> _showCategories() async {
+    final exitOnDismiss = widget.initialShowCategories && !_isFiltered;
     final selected = await showCatalogueCategories(
       context,
       selected: _category,
     );
-    if (selected == null || !mounted) return;
+    if (!mounted) return;
+    if (selected == null) {
+      if (exitOnDismiss) widget.onExit?.call();
+      return;
+    }
+    if (selected == CatalogueHomeCategory.home && widget.onExit != null) {
+      widget.onExit!();
+      return;
+    }
     setState(() {
       _moviesOnly = false;
       _category = selected;
     });
   }
 
-  void _resetFilters() => setState(() {
-    _moviesOnly = false;
-    _category = CatalogueHomeCategory.home;
-  });
+  void _resetFilters() {
+    if (widget.onExit case final onExit?) {
+      onExit();
+      return;
+    }
+    setState(() {
+      _moviesOnly = false;
+      _category = CatalogueHomeCategory.home;
+    });
+  }
 
   void _openTitle(CatalogueTitle title) => Navigator.of(context).push<void>(
     MaterialPageRoute(

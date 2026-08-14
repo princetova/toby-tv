@@ -17,12 +17,14 @@ class HomeScreen extends ConsumerWidget {
     required this.profile,
     required this.onShowMyList,
     required this.onShowContinueWatching,
+    this.onShowCategories,
     super.key,
   });
 
   final ViewingProfile profile;
   final VoidCallback onShowMyList;
   final VoidCallback onShowContinueWatching;
+  final VoidCallback? onShowCategories;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -45,6 +47,7 @@ class HomeScreen extends ConsumerWidget {
             discovery: value,
             onShowMyList: onShowMyList,
             onShowContinueWatching: onShowContinueWatching,
+            onShowCategories: onShowCategories,
           ),
         ),
       ),
@@ -58,12 +61,14 @@ class _HomeContent extends ConsumerWidget {
     required this.discovery,
     required this.onShowMyList,
     required this.onShowContinueWatching,
+    required this.onShowCategories,
   });
 
   final ViewingProfile profile;
   final HomeDiscovery discovery;
   final VoidCallback onShowMyList;
   final VoidCallback onShowContinueWatching;
+  final VoidCallback? onShowCategories;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -205,14 +210,17 @@ class _HomeContent extends ConsumerWidget {
               child: const Text('Movies'),
             ),
             OutlinedButton.icon(
-              onPressed: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(
-                  builder: (_) => CatalogueBrowseScreen(
-                    profile: profile,
-                    initialShowCategories: true,
+              key: const ValueKey('home-categories-button'),
+              onPressed:
+                  onShowCategories ??
+                  () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => CatalogueBrowseScreen(
+                        profile: profile,
+                        initialShowCategories: true,
+                      ),
+                    ),
                   ),
-                ),
-              ),
               icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
               label: const Text('Categories'),
             ),

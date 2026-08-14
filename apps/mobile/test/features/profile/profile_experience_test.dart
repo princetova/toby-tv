@@ -5,6 +5,9 @@ import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/auth/domain/auth_models.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
 import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
+import 'package:toby_tv/features/catalogue/presentation/catalogue_browse_screen.dart';
+import 'package:toby_tv/features/catalogue/presentation/catalogue_home_selector.dart';
+import 'package:toby_tv/features/catalogue/presentation/categories_overlay.dart';
 import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 import 'package:toby_tv/features/foundation/presentation/foundation_screen.dart';
 import 'package:toby_tv/features/profile/application/viewing_profile_controller.dart';
@@ -128,6 +131,148 @@ void main() {
     expect(find.byKey(const ValueKey('discovery-home-scroll')), findsOneWidget);
   });
 
+  testWidgets(
+    'every category remains inside the single persistent navigation shell',
+    (tester) async {
+      final controller = _ProfileController();
+      await tester.pumpWidget(
+        _harness(
+          controller,
+          onSignOut: () {},
+          catalogueController: _ShellCatalogueController(),
+        ),
+      );
+      await _enterProfileShell(tester);
+
+      for (final category in CatalogueHomeCategory.values) {
+        await tester.tap(find.byKey(const ValueKey('home-categories-button')));
+        await tester.pumpAndSettle();
+        final categoryList = find
+            .descendant(
+              of: find.byKey(const ValueKey('catalogue-category-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final categoryButton = find.byKey(
+          ValueKey('catalogue-category-${category.name}'),
+        );
+        await tester.scrollUntilVisible(
+          categoryButton,
+          240,
+          scrollable: categoryList,
+        );
+        await Scrollable.ensureVisible(
+          tester.element(categoryButton),
+          alignment: 0.3,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(categoryButton);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CatalogueCategoriesOverlay), findsNothing);
+        expect(find.byType(TobyBottomNavigation), findsOneWidget);
+        if (category == CatalogueHomeCategory.home) {
+          expect(
+            find.byKey(const ValueKey('discovery-home-scroll')),
+            findsOneWidget,
+          );
+        } else {
+          expect(find.byType(CatalogueBrowseScreen), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('catalogue-filter-back')),
+            findsOneWidget,
+          );
+        }
+
+        await tester.tap(_bottomDestination('Home'));
+        await tester.pumpAndSettle();
+        expect(find.byType(TobyBottomNavigation), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('discovery-home-scroll')),
+          findsOneWidget,
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'filtered catalogue can open another destination and Home resets it',
+    (tester) async {
+      final controller = _ProfileController();
+      await tester.pumpWidget(
+        _harness(
+          controller,
+          onSignOut: () {},
+          catalogueController: _ShellCatalogueController(),
+        ),
+      );
+      await _enterProfileShell(tester);
+      await _selectShellCategory(tester, CatalogueHomeCategory.scienceFiction);
+
+      expect(find.byType(TobyBottomNavigation), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('catalogue-feature-shell-science')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('catalogue-feature-shell-drama')),
+        findsNothing,
+      );
+
+      await tester.tap(_bottomDestination('Search'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('catalogue-search-field')),
+        findsOneWidget,
+      );
+      expect(find.byType(TobyBottomNavigation), findsOneWidget);
+
+      await tester.tap(_bottomDestination('Home'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CatalogueBrowseScreen), findsNothing);
+      expect(
+        find.byKey(const ValueKey('discovery-home-scroll')),
+        findsOneWidget,
+      );
+      expect(find.byType(TobyBottomNavigation), findsOneWidget);
+    },
+  );
+
+  testWidgets('Categories close and system Back return predictably to Home', (
+    tester,
+  ) async {
+    final controller = _ProfileController();
+    await tester.pumpWidget(
+      _harness(
+        controller,
+        onSignOut: () {},
+        catalogueController: _ShellCatalogueController(),
+      ),
+    );
+    await _enterProfileShell(tester);
+
+    await tester.tap(find.byKey(const ValueKey('home-categories-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('catalogue-categories-close')));
+    await tester.pumpAndSettle();
+    expect(find.byType(CatalogueBrowseScreen), findsNothing);
+    expect(find.byType(TobyBottomNavigation), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('home-categories-button')));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(CatalogueBrowseScreen), findsNothing);
+    expect(find.byType(TobyBottomNavigation), findsOneWidget);
+
+    await _selectShellCategory(tester, CatalogueHomeCategory.scienceFiction);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(CatalogueBrowseScreen), findsNothing);
+    expect(find.byType(TobyBottomNavigation), findsOneWidget);
+    expect(find.byKey(const ValueKey('discovery-home-scroll')), findsOneWidget);
+  });
+
   testWidgets('More opens functional profile, account and sign-out actions', (
     tester,
   ) async {
@@ -238,6 +383,48 @@ Widget _harness(
   );
 }
 
+Future<void> _enterProfileShell(WidgetTester tester) async {
+  await tester.pump();
+  await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
+  await tester.pump(const Duration(milliseconds: 700));
+  await tester.pumpAndSettle();
+  expect(find.byType(ProfileAppShell), findsOneWidget);
+}
+
+Finder _bottomDestination(String label) => find.descendant(
+  of: find.byType(TobyBottomNavigation),
+  matching: find.text(label),
+);
+
+Future<void> _selectShellCategory(
+  WidgetTester tester,
+  CatalogueHomeCategory category,
+) async {
+  await tester.tap(find.byKey(const ValueKey('home-categories-button')));
+  await tester.pumpAndSettle();
+  final categoryList = find
+      .descendant(
+        of: find.byKey(const ValueKey('catalogue-category-list')),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+  final categoryButton = find.byKey(
+    ValueKey('catalogue-category-${category.name}'),
+  );
+  await tester.scrollUntilVisible(
+    categoryButton,
+    240,
+    scrollable: categoryList,
+  );
+  await Scrollable.ensureVisible(
+    tester.element(categoryButton),
+    alignment: 0.3,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(categoryButton);
+  await tester.pumpAndSettle();
+}
+
 class _EmptyCatalogueController extends CatalogueController {
   @override
   Future<CatalogueState> build() async =>
@@ -261,6 +448,41 @@ class _FeaturedCatalogueController extends CatalogueController {
       ),
     ],
     genres: [],
+    filter: CatalogueFilter(),
+  );
+}
+
+class _ShellCatalogueController extends CatalogueController {
+  @override
+  Future<CatalogueState> build() async => const CatalogueState(
+    items: [
+      CatalogueTitle(
+        id: 'shell-science',
+        kind: CatalogueKind.movie,
+        title: 'Science Journey',
+        slug: 'shell-science',
+        synopsis: 'A science-fiction catalogue title.',
+        releaseYear: 2026,
+        maturityRating: 'PG',
+        genres: [
+          CatalogueGenre(name: 'Science Fiction', slug: 'science-fiction'),
+        ],
+      ),
+      CatalogueTitle(
+        id: 'shell-drama',
+        kind: CatalogueKind.movie,
+        title: 'Drama Journey',
+        slug: 'shell-drama',
+        synopsis: 'A dramatic catalogue title.',
+        releaseYear: 2026,
+        maturityRating: 'PG',
+        genres: [CatalogueGenre(name: 'Drama', slug: 'drama')],
+      ),
+    ],
+    genres: [
+      CatalogueGenre(name: 'Science Fiction', slug: 'science-fiction'),
+      CatalogueGenre(name: 'Drama', slug: 'drama'),
+    ],
     filter: CatalogueFilter(),
   );
 }

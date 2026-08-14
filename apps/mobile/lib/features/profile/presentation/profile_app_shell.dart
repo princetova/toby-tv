@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../admin/application/admin_controller.dart';
 import '../../admin/presentation/admin_dashboard_screen.dart';
+import '../../catalogue/presentation/catalogue_browse_screen.dart';
 import '../../discovery/presentation/continue_watching_screen.dart';
 import '../../discovery/presentation/home_screen.dart';
 import '../../discovery/presentation/my_list_screen.dart';
@@ -37,6 +38,7 @@ class ProfileAppShell extends ConsumerStatefulWidget {
 
 class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
   var _index = 0;
+  var _showCatalogueBrowse = false;
 
   Future<void> _selectDestination(int index) async {
     if (index == 4) {
@@ -46,8 +48,21 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
       await _handleMoreAction(action);
       return;
     }
-    setState(() => _index = index);
+    setState(() {
+      _index = index;
+      if (index == 0) _showCatalogueBrowse = false;
+    });
   }
+
+  void _showCategories() => setState(() {
+    _index = 0;
+    _showCatalogueBrowse = true;
+  });
+
+  void _showHome() => setState(() {
+    _index = 0;
+    _showCatalogueBrowse = false;
+  });
 
   void _showContinueWatching() {
     Navigator.of(context).push<void>(
@@ -108,11 +123,19 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
   Widget build(BuildContext context) {
     ref.watch(adminAccessProvider);
     final screens = [
-      HomeScreen(
-        profile: widget.profile,
-        onShowMyList: () => setState(() => _index = 2),
-        onShowContinueWatching: _showContinueWatching,
-      ),
+      if (_showCatalogueBrowse)
+        CatalogueBrowseScreen(
+          profile: widget.profile,
+          initialShowCategories: true,
+          onExit: _showHome,
+        )
+      else
+        HomeScreen(
+          profile: widget.profile,
+          onShowMyList: () => setState(() => _index = 2),
+          onShowContinueWatching: _showContinueWatching,
+          onShowCategories: _showCategories,
+        ),
       const SearchScreen(),
       MyListScreen(onExplore: () => setState(() => _index = 1)),
       const DownloadsScreen(),
