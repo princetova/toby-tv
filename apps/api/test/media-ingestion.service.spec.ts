@@ -113,6 +113,48 @@ describe('MediaIngestionService', () => {
     expect(mux.createDirectUpload).not.toHaveBeenCalled();
   });
 
+  it('restarts a failed ingestion through a new idempotent upload job', async () => {
+    const mux = gateway();
+    const auditCreate = vi.fn().mockResolvedValue({ id: 'audit' });
+    const createJob = vi.fn().mockResolvedValue({ id: 'retry-job', titleId });
+    const transactions = [
+      {
+        catalogueTitle: { findUnique: vi.fn().mockResolvedValue({ id: titleId, publicationState: 'DRAFT' }) },
+        mediaIngestionJob: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          create: createJob,
+        },
+        adminAuditEvent: { create: auditCreate },
+      },
+      {
+        mediaIngestionJob: { update: vi.fn().mockResolvedValue(safeJob('CREATED')) },
+        adminAuditEvent: { create: auditCreate },
+      },
+    ];
+    const prisma = {
+      mediaIngestionJob: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: ingestionId,
+          titleId,
+          createdById: contentAdmin.id,
+          state: 'FAILED',
+        }),
+      },
+      adminAuditEvent: { create: auditCreate },
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(transactions.shift())),
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+
+    const result = await service.retry(contentAdmin, ingestionId);
+
+    expect(createJob).toHaveBeenCalledTimes(1);
+    expect(mux.createDirectUpload).toHaveBeenCalledWith({ passthrough: 'retry-job' });
+    expect(result).toMatchObject({ ingestionId: 'retry-job', state: 'CREATED' });
+    expect(auditCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ action: 'MEDIA_INGESTION_RETRY_REQUESTED' }),
+    }));
+  });
+
   it('enforces upload ownership for content-admin cancellation', async () => {
     const mux = gateway();
     const prisma = {
