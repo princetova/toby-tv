@@ -42,6 +42,16 @@ Launch the development preview:
 flutter run -d chrome --web-port 5000
 ```
 
+For a hosted or non-local preview, provide the API origin explicitly. The
+value is compiled into the Flutter build and must be an HTTPS URL outside a
+local development machine; never put credentials or Firebase/Mux secrets in
+`--dart-define` values.
+
+```text
+flutter run -d chrome --web-port 5000 --dart-define=API_BASE_URL=https://api.example.invalid/api/v1/
+flutter build web --release --dart-define=API_BASE_URL=https://api.example.invalid/api/v1/
+```
+
 The development API defaults to `http://localhost:3000/api/v1` in Chrome.
 Playback requests a fresh temporary Mux session from NestJS immediately before
 the player opens; Flutter does not construct or persist signed playback URLs.

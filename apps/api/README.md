@@ -34,6 +34,13 @@ The API listens at `http://localhost:3000/api/v1` by default. Flutter sends a
 Firebase ID token as a Bearer token. Raw passwords and Firebase refresh tokens
 must never be sent to this API or stored in PostgreSQL.
 
+Liveness and readiness are available without authentication at
+`GET /api/v1/health` and `GET /api/v1/health/ready`. Liveness does not touch
+the database. Readiness performs a bounded database probe and returns a
+generic 503 response when the API cannot safely serve requests; it never
+returns connection details. Use readiness for a demo/deployment check, not as
+proof that Firebase or Mux credentials are valid.
+
 ## Database connection secrets
 
 - `DATABASE_URL` is the NestJS runtime connection for normal application
@@ -43,6 +50,9 @@ must never be sent to this API or stored in PostgreSQL.
 
 Both values are backend secrets. Keep them in the ignored API `.env` or the
 backend deployment environment; never put them in Flutter or commit them.
+Production deployments must inject secrets through the platform secret store,
+use HTTPS origins in `APP_CORS_ORIGINS` and `MUX_DIRECT_UPLOAD_CORS_ORIGIN`,
+and keep development bootstrap/seed flags disabled.
 
 ## Validation
 
