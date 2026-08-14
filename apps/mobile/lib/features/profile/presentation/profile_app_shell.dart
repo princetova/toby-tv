@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../design_system/tokens/app_colors.dart';
-import '../../../design_system/tokens/app_spacing.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../admin/application/admin_controller.dart';
 import '../../admin/presentation/admin_dashboard_screen.dart';
@@ -10,9 +8,13 @@ import '../../discovery/presentation/continue_watching_screen.dart';
 import '../../discovery/presentation/home_screen.dart';
 import '../../discovery/presentation/my_list_screen.dart';
 import '../../discovery/presentation/search_screen.dart';
+import '../../product/presentation/offline_banner.dart';
 import '../domain/viewing_profile.dart';
 import 'account_screen.dart';
+import 'app_settings_screen.dart';
 import 'coming_soon_screen.dart';
+import 'downloads_screen.dart';
+import 'help_support_screen.dart';
 import 'manage_profile_screen.dart';
 import 'more_sheet.dart';
 import 'toby_bottom_navigation.dart';
@@ -65,12 +67,18 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
         await Navigator.of(context).push<void>(
           MaterialPageRoute(builder: (_) => const AdminDashboardScreen()),
         );
+      case MoreAction.comingSoon:
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(builder: (_) => const ComingSoonScreen()),
+        );
       case MoreAction.appSettings:
         await Navigator.of(context).push<void>(
           MaterialPageRoute(
-            builder: (_) => const ComingSoonScreen(
-              title: 'App Settings',
-              icon: Icons.settings_rounded,
+            builder: (settingsContext) => AppSettingsScreen(
+              onSignOut: () {
+                Navigator.of(settingsContext).pop();
+                widget.onSignOut();
+              },
             ),
           ),
         );
@@ -89,12 +97,7 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
         );
       case MoreAction.help:
         await Navigator.of(context).push<void>(
-          MaterialPageRoute(
-            builder: (_) => const ComingSoonScreen(
-              title: 'Help',
-              icon: Icons.help_outline_rounded,
-            ),
-          ),
+          MaterialPageRoute(builder: (_) => const HelpSupportScreen()),
         );
       case MoreAction.signOut:
         widget.onSignOut();
@@ -112,54 +115,26 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
       ),
       const SearchScreen(),
       MyListScreen(onExplore: () => setState(() => _index = 1)),
-      const _MilestonePlaceholder(
-        title: 'Downloads',
-        message: 'Offline viewing is planned for a later milestone.',
-        icon: Icons.download_outlined,
-      ),
+      const DownloadsScreen(),
     ];
     return Scaffold(
       backgroundColor: Colors.black,
       extendBody: true,
-      body: IndexedStack(index: _index, children: screens),
+      body: Stack(
+        children: [
+          IndexedStack(index: _index, children: screens),
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: GlobalOfflineBanner(),
+          ),
+        ],
+      ),
       bottomNavigationBar: TobyBottomNavigation(
         currentIndex: _index,
         onSelected: _selectDestination,
       ),
     );
   }
-}
-
-class _MilestonePlaceholder extends StatelessWidget {
-  const _MilestonePlaceholder({
-    required this.title,
-    required this.message,
-    required this.icon,
-  });
-  final String title;
-  final String message;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    child: Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.large),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: AppColors.brandBlue, size: 64),
-            const SizedBox(height: AppSpacing.medium),
-            Text(title, style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: AppSpacing.small),
-            Text(
-              message,
-              style: const TextStyle(color: AppColors.muted),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
 }

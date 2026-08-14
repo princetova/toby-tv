@@ -4,7 +4,15 @@ import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 
-enum MoreAction { manageProfile, admin, appSettings, account, help, signOut }
+enum MoreAction {
+  manageProfile,
+  admin,
+  comingSoon,
+  appSettings,
+  account,
+  help,
+  signOut,
+}
 
 Future<MoreAction?> showMoreSheet(
   BuildContext context, {
@@ -66,6 +74,11 @@ class MoreSheet extends StatelessWidget {
                     icon: Icons.admin_panel_settings_outlined,
                     label: 'Admin',
                   ),
+                const _MoreRow(
+                  action: MoreAction.comingSoon,
+                  icon: Icons.upcoming_outlined,
+                  label: 'Coming Soon',
+                ),
                 const _MoreRow(
                   action: MoreAction.appSettings,
                   icon: Icons.settings_rounded,
