@@ -1,0 +1,119 @@
+import 'download_session.dart';
+
+enum LocalDownloadStatus {
+  queued,
+  checkAgain,
+  unavailable,
+  downloading,
+  failed,
+  complete,
+}
+
+class LocalDownloadRecord {
+  const LocalDownloadRecord({
+    required this.id,
+    required this.titleId,
+    required this.title,
+    required this.quality,
+    required this.status,
+    required this.progress,
+    required this.bytesReceived,
+    required this.createdAt,
+    this.totalBytes,
+    this.localFilePath,
+    this.completedAt,
+    this.failureMessage,
+  });
+
+  factory LocalDownloadRecord.fromJson(Map<String, dynamic> json) {
+    final status = LocalDownloadStatus.values.byName(
+      json['status'] as String? ?? '',
+    );
+    final progress = (json['progress'] as num?)?.toDouble() ?? 0;
+    final bytesReceived = json['bytesReceived'] as int? ?? 0;
+    final totalBytes = json['totalBytes'] as int?;
+    final createdAt = DateTime.parse(json['createdAt'] as String);
+    final completedAtValue = json['completedAt'] as String?;
+    return LocalDownloadRecord(
+      id: json['id'] as String,
+      titleId: json['titleId'] as String,
+      title: json['title'] as String,
+      quality: DownloadQuality.fromApiValue(json['quality'] as String),
+      status: status,
+      progress: progress.clamp(0, 1),
+      bytesReceived: bytesReceived < 0 ? 0 : bytesReceived,
+      totalBytes: totalBytes != null && totalBytes > 0 ? totalBytes : null,
+      localFilePath: json['localFilePath'] as String?,
+      createdAt: createdAt,
+      completedAt: completedAtValue == null
+          ? null
+          : DateTime.parse(completedAtValue),
+      failureMessage: json['failureMessage'] as String?,
+    );
+  }
+
+  static String stableId(String titleId, DownloadQuality quality) =>
+      '$titleId:${quality.apiValue}';
+
+  final String id;
+  final String titleId;
+  final String title;
+  final DownloadQuality quality;
+  final LocalDownloadStatus status;
+  final double progress;
+  final int bytesReceived;
+  final int? totalBytes;
+  final String? localFilePath;
+  final DateTime createdAt;
+  final DateTime? completedAt;
+  final String? failureMessage;
+
+  LocalDownloadRecord copyWith({
+    LocalDownloadStatus? status,
+    double? progress,
+    int? bytesReceived,
+    Object? totalBytes = _unset,
+    Object? localFilePath = _unset,
+    Object? completedAt = _unset,
+    Object? failureMessage = _unset,
+  }) => LocalDownloadRecord(
+    id: id,
+    titleId: titleId,
+    title: title,
+    quality: quality,
+    status: status ?? this.status,
+    progress: (progress ?? this.progress).clamp(0, 1),
+    bytesReceived: bytesReceived ?? this.bytesReceived,
+    totalBytes: identical(totalBytes, _unset)
+        ? this.totalBytes
+        : totalBytes as int?,
+    localFilePath: identical(localFilePath, _unset)
+        ? this.localFilePath
+        : localFilePath as String?,
+    createdAt: createdAt,
+    completedAt: identical(completedAt, _unset)
+        ? this.completedAt
+        : completedAt as DateTime?,
+    failureMessage: identical(failureMessage, _unset)
+        ? this.failureMessage
+        : failureMessage as String?,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'titleId': titleId,
+    'title': title,
+    'quality': quality.apiValue,
+    'status': status.name,
+    'progress': progress,
+    'bytesReceived': bytesReceived,
+    if (totalBytes != null) 'totalBytes': totalBytes,
+    if (localFilePath != null) 'localFilePath': localFilePath,
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    if (completedAt != null)
+      'completedAt': completedAt!.toUtc().toIso8601String(),
+    if (failureMessage != null) 'failureMessage': failureMessage,
+  };
+}
+
+const _unset = Object();

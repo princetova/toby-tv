@@ -30,7 +30,12 @@ class MemoryRepository implements AuthRepository {
     this.user = {
       ...this.user,
       email: identity.email,
-      status: identity.emailVerified ? 'ACTIVE' : this.user.status,
+      status:
+        this.user.status === 'DISABLED'
+          ? 'DISABLED'
+          : identity.emailVerified
+            ? 'ACTIVE'
+            : this.user.status,
     };
     return this.user;
   }
@@ -76,5 +81,19 @@ describe('AuthService Firebase profile flow', () => {
     await expect(service.getCurrentUser({ ...identity, emailVerified: true })).resolves.toMatchObject({
       id: 'profile-id',
     });
+  });
+
+  it('does not reactivate a disabled application user', async () => {
+    const repository = new MemoryRepository();
+    const service = new AuthService(repository, config);
+    await service.syncProfile(
+      { ...identity, emailVerified: true },
+      { displayName: 'Toby Viewer', marketingOptIn: false },
+    );
+    repository.user = { ...repository.user!, status: 'DISABLED' };
+
+    await expect(
+      service.getCurrentUser({ ...identity, emailVerified: true }),
+    ).rejects.toMatchObject({ status: 403, code: 'ACCOUNT_DISABLED' });
   });
 });

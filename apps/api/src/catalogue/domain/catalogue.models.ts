@@ -29,6 +29,8 @@ export interface CatalogueSummary extends CatalogueAvailability {
   readonly posterRef: string | null;
   readonly backdropRef: string | null;
   readonly artworkExpiresAt: Date | null;
+  readonly posterArtworkExpiresAt: Date | null;
+  readonly backdropArtworkExpiresAt: Date | null;
   readonly playbackAvailable: boolean;
   readonly licenceName: string | null;
   readonly attributionText: string | null;

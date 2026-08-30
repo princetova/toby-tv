@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/components/branding/toby_wordmark.dart';
-import '../../../../design_system/tokens/app_colors.dart';
 import '../../../../design_system/tokens/app_radius.dart';
 import '../../../../design_system/tokens/app_spacing.dart';
 import '../../../../design_system/typography/app_text_styles.dart';
@@ -44,9 +44,11 @@ class OnboardingHeader extends StatelessWidget {
                     ),
                   ),
                   padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-                  foregroundColor: const WidgetStatePropertyAll(Colors.white),
+                  foregroundColor: WidgetStatePropertyAll(
+                    context.tobyColors.primaryText,
+                  ),
                   overlayColor: WidgetStatePropertyAll(
-                    Colors.white.withValues(alpha: 0.10),
+                    context.tobyColors.selectedSurface,
                   ),
                   shape: WidgetStatePropertyAll(
                     RoundedRectangleBorder(
@@ -56,16 +58,19 @@ class OnboardingHeader extends StatelessWidget {
                 ),
                 child: Material(
                   key: const ValueKey('onboarding-sign-in-visual'),
-                  elevation: 3,
-                  color: AppColors.elevatedSurface,
+                  elevation: 0,
+                  color: context.tobyColors.layeredSurface,
+                  surfaceTintColor: Colors.transparent,
                   borderRadius: BorderRadius.circular(AppRadius.medium),
-                  child: const SizedBox(
+                  child: SizedBox(
                     width: OnboardingLayout.signInVisualWidth,
                     height: OnboardingLayout.signInVisualHeight,
                     child: Center(
                       child: Text(
                         'Sign In',
-                        style: AppTextStyles.compactAction,
+                        style: AppTextStyles.compactAction.copyWith(
+                          color: context.tobyColors.primaryText,
+                        ),
                       ),
                     ),
                   ),

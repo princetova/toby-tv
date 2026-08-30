@@ -54,6 +54,11 @@ enum PlaybackProvider {
   MUX
 }
 
+enum CatalogueArtworkType {
+  POSTER
+  BACKDROP
+}
+
 model User {
   id               String                 @id @default(uuid()) @db.Uuid
   firebaseUid      String?                @unique @map("firebase_uid") @db.VarChar(128)
@@ -118,6 +123,7 @@ model CatalogueTitle {
   watchProgress        WatchProgress[]
   rightsEvidence       RightsEvidence[]
   mediaIngestionJobs   MediaIngestionJob[]
+  customArtwork        CatalogueArtwork[]
 
   @@index([kind, publicationState, releaseYear(sort: Desc), id])
   @@index([publicationState, availableFrom, availableUntil])
@@ -136,9 +142,32 @@ model Administrator {
   reviewedRightsEvidence RightsEvidence[]    @relation("RightsEvidenceReviewedBy")
   auditEvents            AdminAuditEvent[]
   createdIngestionJobs   MediaIngestionJob[] @relation("MediaIngestionCreatedBy")
+  uploadedArtwork        CatalogueArtwork[]  @relation("CatalogueArtworkUploadedBy")
 
   @@index([active, role])
   @@map("administrators")
+}
+
+model CatalogueArtwork {
+  id            String               @id @default(uuid()) @db.Uuid
+  titleId       String               @map("title_id") @db.Uuid
+  type          CatalogueArtworkType
+  storageKey    String               @map("storage_key") @db.VarChar(500)
+  publicRef     String               @map("public_ref") @db.VarChar(1000)
+  mimeType      String               @map("mime_type") @db.VarChar(50)
+  width         Int
+  height        Int
+  fileSizeBytes Int                  @map("file_size_bytes")
+  version       Int                  @default(1)
+  uploadedById  String               @map("uploaded_by_id") @db.Uuid
+  uploadedAt    DateTime             @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+  updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  title         CatalogueTitle       @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  uploadedBy    Administrator        @relation("CatalogueArtworkUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@unique([titleId, type])
+  @@index([uploadedById, uploadedAt(sort: Desc)])
+  @@map("catalogue_artwork")
 }
 
 model RightsEvidence {

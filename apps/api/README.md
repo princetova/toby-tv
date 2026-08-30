@@ -23,7 +23,10 @@ foundation, rights review, fail-closed publication, and immutable audit events.
    private Firebase Admin service-account JSON outside this repository.
    Add the private Mux URL-signing key ID and one-time Base64 private key only
    to the ignored `.env`; never put them in Flutter or source control.
-   Keep both Mux token TTL settings at five minutes or less.
+   Keep both Mux token TTL settings at five minutes or less. Configure
+   `MUX_DIRECT_UPLOAD_TIMEOUT_SECONDS` for the largest expected upload and
+   connection speed; the development template uses six hours and rejects
+   values beyond Mux's seven-day maximum.
 2. From the repository root, start PostgreSQL with `docker compose up -d
    postgres`.
 3. From this directory, run `npm install`.
@@ -83,6 +86,19 @@ API behavior is documented in
 [`playback contract`](../../docs/api/playback-v1.md).
 The protected administrative contract is documented in
 [`docs/api/admin-v1.md`](../../docs/api/admin-v1.md).
+Secure media recovery and local webhook restarts are documented in
+[`docs/api/admin-media-ingestion-v1.md`](../../docs/api/admin-media-ingestion-v1.md)
+and
+[`docs/operations/mux-webhook-development.md`](../../docs/operations/mux-webhook-development.md).
+Custom poster/backdrop upload, validation, fallback, and object-storage
+provisioning are documented in
+[`docs/api/admin-custom-artwork-v1.md`](../../docs/api/admin-custom-artwork-v1.md).
+
+Custom artwork uses an optional S3-compatible object store through a
+backend-only adapter. Configure all `ARTWORK_STORAGE_*` values together in the
+ignored `apps/api/.env`; partial configuration fails closed and credentials are
+never sent to Flutter. PostgreSQL stores image metadata and a versioned public
+reference only, never image bytes or temporary upload URLs.
 
 The optional development seed inserts fictional metadata and the CC-licensed
 Big Buck Bunny demonstration. It fails before a database connection unless

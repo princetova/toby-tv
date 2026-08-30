@@ -38,6 +38,9 @@ const titleSelect = {
   rightsSourceUrl: true,
   availableFrom: true,
   availableUntil: true,
+  customArtwork: {
+    select: { type: true, publicRef: true },
+  },
   genres: {
     select: { genre: { select: { name: true, slug: true } } },
   },
@@ -64,13 +67,14 @@ function mapTitle(
   const genres = row.genres
     .map(({ genre }) => genre)
     .sort((left, right) => left.name.localeCompare(right.name));
-  const { playbackProvider, protectedPlaybackRef, ...title } = row;
+  const { playbackProvider, protectedPlaybackRef, customArtwork, ...title } =
+    row;
   const playbackAvailable = resolvePlaybackAvailability(
     playbackProvider,
     protectedPlaybackRef,
   );
   const artwork = resolveCatalogueArtwork(
-    { ...title, playbackProvider, protectedPlaybackRef },
+    { ...title, playbackProvider, protectedPlaybackRef, customArtwork },
     signer,
     config,
     now,

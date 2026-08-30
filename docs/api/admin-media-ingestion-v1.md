@@ -28,8 +28,11 @@ Successful response:
 ```
 
 The upload URL is not stored in PostgreSQL and must not be logged. Flutter PUTs
-the video bytes directly to the temporary URL; the video does not pass through
-the NestJS filesystem.
+the video bytes directly to the temporary URL in bounded resumable chunks; the
+video does not pass through the NestJS filesystem or PostgreSQL. The URL
+lifetime is configurable from 60 seconds through Mux's seven-day maximum. The
+development example uses six hours so a slow large upload is not forced into a
+one-hour window.
 
 ## Read status
 
@@ -45,6 +48,13 @@ Status responses contain only safe job metadata and one of:
 - `FAILED`
 - `CANCELLED`
 
+Reading status also reconciles a non-terminal job with Mux. A timed-out or
+errored Direct Upload becomes a retryable `FAILED` job, an accepted upload
+advances to `PROCESSING`, and a ready asset advances to `READY` only when Mux
+returns a signed Playback ID. A temporary Mux status outage leaves a still-valid
+upload unchanged. An already-expired browser upload whose remote status cannot
+be retrieved fails safely so it cannot remain locked forever.
+
 ## Client lifecycle actions
 
 - `POST /api/v1/admin/media-ingestion/:ingestionId/uploading`
@@ -56,8 +66,11 @@ A content administrator can mutate only ingestion jobs they created. A super
 administrator may operate any ingestion job. Retry creates a new Direct Upload
 for the same draft title; it does not reuse an expired URL.
 
-Cancellation cancels only a waiting Mux Direct Upload. It does not delete a Mux
-asset, Playback ID, upload record, or signing key.
+Cancellation stops the local browser request first and asks Mux to cancel the
+Direct Upload when possible. If Mux cannot confirm cancellation after upload
+has begun, TOBY TV still moves the local job to recoverable `CANCELLED`, records
+`REMOTE_CANCEL_UNCONFIRMED`, and preserves every remote resource. It does not
+delete a Mux asset, Playback ID, upload record, or signing key.
 
 ## Mux webhook
 

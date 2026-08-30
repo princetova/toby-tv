@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/domain/auth_models.dart';
 import '../data/admin_media_upload.dart';
+import '../data/admin_artwork_upload.dart';
 import '../data/admin_repository.dart';
 import '../domain/admin_models.dart';
 
@@ -20,6 +21,16 @@ final adminDirectUploadClientProvider = Provider<AdminDirectUploadClient>((
   ref,
 ) {
   return HttpAdminDirectUploadClient();
+});
+
+final adminArtworkPickerProvider = Provider<AdminArtworkPicker>((ref) {
+  return FilePickerAdminArtworkPicker();
+});
+
+final adminArtworkUploadClientProvider = Provider<AdminArtworkUploadClient>((
+  ref,
+) {
+  return HttpAdminArtworkUploadClient();
 });
 
 final adminAccessProvider = FutureProvider.autoDispose<bool>((ref) async {

@@ -1,25 +1,28 @@
-import { createHash } from 'node:crypto';
+import { createHash } from "node:crypto";
 
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from "@nestjs/common";
 
-import { ApiHttpException } from '../../common/http/api-http.exception.js';
-import { Prisma, type MediaIngestionState } from '../../generated/prisma/client.js';
-import { PrismaService } from '../../prisma/prisma.service.js';
+import { ApiHttpException } from "../../common/http/api-http.exception.js";
+import {
+  Prisma,
+  type MediaIngestionState,
+} from "../../generated/prisma/client.js";
+import { PrismaService } from "../../prisma/prisma.service.js";
 import {
   activeMediaIngestionStates,
   type MediaUploadSession,
   type MuxWebhookEnvelope,
   type SafeMediaIngestionJob,
-} from '../domain/media-ingestion.models.js';
+} from "../domain/media-ingestion.models.js";
 import {
   MUX_INGESTION_GATEWAY,
   type MuxIngestionGateway,
-} from '../domain/media-ingestion.ports.js';
+} from "../domain/media-ingestion.ports.js";
 import {
   hasAdminCapability,
   type AdminIdentity,
-} from '../domain/admin.models.js';
-import { MuxWebhookVerifier } from '../infrastructure/mux-webhook.verifier.js';
+} from "../domain/admin.models.js";
+import { MuxWebhookVerifier } from "../infrastructure/mux-webhook.verifier.js";
 
 const safeJobSelect = {
   id: true,
@@ -34,6 +37,17 @@ const safeJobSelect = {
 
 type SafeJobRecord = Prisma.MediaIngestionJobGetPayload<{
   select: typeof safeJobSelect;
+}>;
+
+const reconcilableJobSelect = {
+  ...safeJobSelect,
+  createdById: true,
+  muxUploadId: true,
+  muxAssetId: true,
+} satisfies Prisma.MediaIngestionJobSelect;
+
+type ReconcilableJobRecord = Prisma.MediaIngestionJobGetPayload<{
+  select: typeof reconcilableJobSelect;
 }>;
 
 type InternalJob = {
@@ -77,10 +91,10 @@ export class MediaIngestionService {
 
     const job = await this.prisma.mediaIngestionJob.findFirst({
       where: { titleId },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: safeJobSelect,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: reconcilableJobSelect,
     });
-    return job ? this.safeJob(job) : null;
+    return job ? this.reconcileWithMux(actor, job) : null;
   }
 
   async detail(
@@ -90,10 +104,10 @@ export class MediaIngestionService {
     this.requireIngestion(actor);
     const job = await this.prisma.mediaIngestionJob.findUnique({
       where: { id: ingestionId },
-      select: safeJobSelect,
+      select: reconcilableJobSelect,
     });
     if (!job) this.notFound();
-    return this.safeJob(job);
+    return this.reconcileWithMux(actor, job);
   }
 
   async markUploading(
@@ -104,18 +118,18 @@ export class MediaIngestionService {
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
       const job = await this.ownedJob(tx, actor, ingestionId);
-      if (job.state !== 'CREATED') {
-        this.conflict('The upload cannot start from its current state.');
+      if (job.state !== "CREATED") {
+        this.conflict("The upload cannot start from its current state.");
       }
       if (!job.muxUploadId) {
-        this.conflict('The secure upload session is not ready yet.');
+        this.conflict("The secure upload session is not ready yet.");
       }
       const updated = await tx.mediaIngestionJob.update({
         where: { id: job.id },
-        data: { state: 'UPLOADING', uploadStartedAt: now },
+        data: { state: "UPLOADING", uploadStartedAt: now },
         select: safeJobSelect,
       });
-      await this.audit(tx, actor.id, job.titleId, 'MEDIA_UPLOAD_STARTED', {
+      await this.audit(tx, actor.id, job.titleId, "MEDIA_UPLOAD_STARTED", {
         ingestionJobId: job.id,
       });
       return this.safeJob(updated);
@@ -129,22 +143,22 @@ export class MediaIngestionService {
     this.requireIngestion(actor);
     return this.prisma.$transaction(async (tx) => {
       const job = await this.ownedJob(tx, actor, ingestionId);
-      if (!['CREATED', 'UPLOADING'].includes(job.state)) {
-        this.conflict('The upload cannot be failed from its current state.');
+      if (!["CREATED", "UPLOADING"].includes(job.state)) {
+        this.conflict("The upload cannot be failed from its current state.");
       }
       const updated = await tx.mediaIngestionJob.update({
         where: { id: job.id },
         data: {
-          state: 'FAILED',
+          state: "FAILED",
           failedAt: new Date(),
-          lastErrorCode: 'CLIENT_UPLOAD_FAILED',
-          lastErrorMessage: 'The video upload did not complete.',
+          lastErrorCode: "CLIENT_UPLOAD_FAILED",
+          lastErrorMessage: "The video upload did not complete.",
         },
         select: safeJobSelect,
       });
-      await this.audit(tx, actor.id, job.titleId, 'MEDIA_INGESTION_FAILED', {
+      await this.audit(tx, actor.id, job.titleId, "MEDIA_INGESTION_FAILED", {
         ingestionJobId: job.id,
-        stage: 'CLIENT_UPLOAD',
+        stage: "CLIENT_UPLOAD",
       });
       return this.safeJob(updated);
     });
@@ -167,21 +181,24 @@ export class MediaIngestionService {
     });
     if (!job) this.notFound();
     this.requireOwner(actor, job.createdById);
-    if (!['CREATED', 'UPLOADING'].includes(job.state)) {
-      this.conflict('Only a waiting or active upload can be cancelled.');
+    if (!["CREATED", "UPLOADING"].includes(job.state)) {
+      this.conflict("Only a waiting or active upload can be cancelled.");
     }
     if (!job.muxUploadId) {
-      this.conflict('The secure upload session is not ready yet.');
+      this.conflict("The secure upload session is not ready yet.");
     }
+
+    let remoteCancellationConfirmed = true;
 
     try {
       await this.mux.cancelDirectUpload(job.muxUploadId);
     } catch {
-      throw new ApiHttpException(
-        'MEDIA_CANCEL_FAILED',
-        'The upload could not be cancelled. Refresh its status and try again.',
-        503,
-      );
+      // The browser upload has already been stopped locally.
+      // Mux only allows remote cancellation while a Direct Upload
+      // is still waiting, so an active/expired upload may reject this.
+      // We still terminate the TOBY TV ingestion job locally so that
+      // the administrator can safely retry with a fresh upload session.
+      remoteCancellationConfirmed = false;
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -190,16 +207,29 @@ export class MediaIngestionService {
         select: { state: true },
       });
       if (!fresh) this.notFound();
-      if (!['CREATED', 'UPLOADING'].includes(fresh.state)) {
-        this.conflict('The upload changed state while cancellation was in progress.');
+      if (!["CREATED", "UPLOADING"].includes(fresh.state)) {
+        this.conflict(
+          "The upload changed state while cancellation was in progress.",
+        );
       }
       const updated = await tx.mediaIngestionJob.update({
         where: { id: job.id },
-        data: { state: 'CANCELLED', cancelledAt: new Date() },
+        data: {
+          state: "CANCELLED",
+          cancelledAt: new Date(),
+          ...(remoteCancellationConfirmed
+            ? { lastErrorCode: null, lastErrorMessage: null }
+            : {
+                lastErrorCode: "REMOTE_CANCEL_UNCONFIRMED",
+                lastErrorMessage:
+                  "The local ingestion was cancelled, but Mux cancellation could not be confirmed.",
+              }),
+        },
         select: safeJobSelect,
       });
-      await this.audit(tx, actor.id, job.titleId, 'MEDIA_INGESTION_CANCELLED', {
+      await this.audit(tx, actor.id, job.titleId, "MEDIA_INGESTION_CANCELLED", {
         ingestionJobId: job.id,
+        remoteCancellationConfirmed,
       });
       return this.safeJob(updated);
     });
@@ -216,15 +246,15 @@ export class MediaIngestionService {
     });
     if (!job) this.notFound();
     this.requireOwner(actor, job.createdById);
-    if (!['FAILED', 'CANCELLED'].includes(job.state)) {
-      this.conflict('Only a failed or cancelled ingestion can be retried.');
+    if (!["FAILED", "CANCELLED"].includes(job.state)) {
+      this.conflict("Only a failed or cancelled ingestion can be retried.");
     }
 
     await this.prisma.adminAuditEvent.create({
       data: {
         actorAdminId: actor.id,
-        action: 'MEDIA_INGESTION_RETRY_REQUESTED',
-        entityType: 'CATALOGUE_TITLE',
+        action: "MEDIA_INGESTION_RETRY_REQUESTED",
+        entityType: "CATALOGUE_TITLE",
         entityId: job.titleId,
         details: { ingestionJobId: job.id },
       },
@@ -240,23 +270,23 @@ export class MediaIngestionService {
 
     let event: MuxWebhookEnvelope;
     try {
-      event = JSON.parse(rawBody.toString('utf8')) as MuxWebhookEnvelope;
+      event = JSON.parse(rawBody.toString("utf8")) as MuxWebhookEnvelope;
     } catch {
       throw new ApiHttpException(
-        'INVALID_WEBHOOK',
-        'The webhook payload is invalid.',
+        "INVALID_WEBHOOK",
+        "The webhook payload is invalid.",
         400,
       );
     }
     if (!this.validEventEnvelope(event)) {
       throw new ApiHttpException(
-        'INVALID_WEBHOOK',
-        'The webhook payload is invalid.',
+        "INVALID_WEBHOOK",
+        "The webhook payload is invalid.",
         400,
       );
     }
 
-    const payloadSha256 = createHash('sha256').update(rawBody).digest('hex');
+    const payloadSha256 = createHash("sha256").update(rawBody).digest("hex");
     try {
       await this.prisma.$transaction(async (tx) => {
         const record = await tx.muxWebhookEvent.create({
@@ -292,6 +322,279 @@ export class MediaIngestionService {
     }
   }
 
+  private async reconcileWithMux(
+    actor: AdminIdentity,
+    job: ReconcilableJobRecord,
+  ): Promise<SafeMediaIngestionJob> {
+    if (this.isTerminal(job.state) || !job.muxUploadId) {
+      return this.safeJob(job);
+    }
+
+    let upload;
+    try {
+      upload = await this.mux.getDirectUpload(job.muxUploadId);
+    } catch {
+      this.logger.warn(
+        "Mux ingestion reconciliation could not retrieve upload status.",
+      );
+      if (this.isExpiredBrowserUpload(job)) {
+        return this.transitionToFailure(
+          actor,
+          job,
+          "STALE_UPLOAD_STATUS_UNAVAILABLE",
+          "The interrupted upload could not be recovered. Select the file and retry.",
+          "STATUS_RECONCILIATION",
+        );
+      }
+      throw new ApiHttpException(
+        "MEDIA_STATUS_UNAVAILABLE",
+        "Media status is temporarily unavailable. Try again.",
+        503,
+      );
+    }
+
+    if (upload.state === "waiting") return this.safeJob(job);
+    if (upload.state === "timed_out") {
+      return this.transitionToFailure(
+        actor,
+        job,
+        "MUX_UPLOAD_TIMED_OUT",
+        "The secure upload session expired before the video completed. Select the file and retry.",
+        "UPLOAD",
+      );
+    }
+    if (upload.state === "errored") {
+      return this.transitionToFailure(
+        actor,
+        job,
+        "MUX_UPLOAD_ERRORED",
+        "Mux could not accept the uploaded media. Select the file and retry.",
+        "UPLOAD",
+      );
+    }
+    if (upload.state === "cancelled") {
+      return this.transitionToCancelled(actor, job, true);
+    }
+
+    if (!upload.assetId) {
+      return this.transitionToFailure(
+        actor,
+        job,
+        "MUX_ASSET_REFERENCE_MISSING",
+        "Mux accepted the upload but did not provide a media asset. Retry safely.",
+        "PROCESSING",
+      );
+    }
+
+    let asset;
+    try {
+      asset = await this.mux.getAsset(upload.assetId);
+    } catch {
+      this.logger.warn(
+        "Mux ingestion reconciliation could not retrieve asset status.",
+      );
+      throw new ApiHttpException(
+        "MEDIA_STATUS_UNAVAILABLE",
+        "Media processing status is temporarily unavailable. Try again.",
+        503,
+      );
+    }
+
+    if (asset.state === "preparing") {
+      return this.transitionToProcessing(actor, job, asset.assetId);
+    }
+    if (asset.state === "errored") {
+      return this.transitionToFailure(
+        actor,
+        job,
+        "MUX_ASSET_ERRORED",
+        "Mux could not process the uploaded media. Select the file and retry.",
+        "PROCESSING",
+      );
+    }
+
+    const protectedPlaybackRef = this.signedPlaybackId(asset.playbackIds);
+    if (!protectedPlaybackRef) {
+      return this.transitionToFailure(
+        actor,
+        job,
+        "SIGNED_PLAYBACK_MISSING",
+        "Secure playback was not provisioned for this asset.",
+        "ASSET_READY",
+      );
+    }
+    return this.transitionToReady(
+      actor,
+      job,
+      asset.assetId,
+      protectedPlaybackRef,
+    );
+  }
+
+  private transitionToFailure(
+    actor: AdminIdentity,
+    job: ReconcilableJobRecord,
+    code: string,
+    message: string,
+    stage: string,
+  ): Promise<SafeMediaIngestionJob> {
+    return this.prisma.$transaction(async (tx) => {
+      const fresh = await this.reconcilableJob(tx, job.id);
+      if (this.isTerminal(fresh.state)) return this.safeJob(fresh);
+      const updated = await tx.mediaIngestionJob.update({
+        where: { id: fresh.id },
+        data: {
+          state: "FAILED",
+          failedAt: new Date(),
+          lastErrorCode: code,
+          lastErrorMessage: message,
+        },
+        select: safeJobSelect,
+      });
+      await this.audit(tx, actor.id, fresh.titleId, "MEDIA_INGESTION_FAILED", {
+        ingestionJobId: fresh.id,
+        stage,
+        source: "MUX_RECONCILIATION",
+        errorCode: code,
+      });
+      return this.safeJob(updated);
+    });
+  }
+
+  private transitionToCancelled(
+    actor: AdminIdentity,
+    job: ReconcilableJobRecord,
+    remoteCancellationConfirmed: boolean,
+  ): Promise<SafeMediaIngestionJob> {
+    return this.prisma.$transaction(async (tx) => {
+      const fresh = await this.reconcilableJob(tx, job.id);
+      if (this.isTerminal(fresh.state)) return this.safeJob(fresh);
+      const updated = await tx.mediaIngestionJob.update({
+        where: { id: fresh.id },
+        data: {
+          state: "CANCELLED",
+          cancelledAt: new Date(),
+          lastErrorCode: null,
+          lastErrorMessage: null,
+        },
+        select: safeJobSelect,
+      });
+      await this.audit(
+        tx,
+        actor.id,
+        fresh.titleId,
+        "MEDIA_INGESTION_CANCELLED",
+        {
+          ingestionJobId: fresh.id,
+          source: "MUX_RECONCILIATION",
+          remoteCancellationConfirmed,
+        },
+      );
+      return this.safeJob(updated);
+    });
+  }
+
+  private transitionToProcessing(
+    actor: AdminIdentity,
+    job: ReconcilableJobRecord,
+    assetId: string,
+  ): Promise<SafeMediaIngestionJob> {
+    return this.prisma.$transaction(async (tx) => {
+      const fresh = await this.reconcilableJob(tx, job.id);
+      if (this.isTerminal(fresh.state)) return this.safeJob(fresh);
+      if (fresh.state === "PROCESSING" && fresh.muxAssetId === assetId) {
+        return this.safeJob(fresh);
+      }
+      const updated = await tx.mediaIngestionJob.update({
+        where: { id: fresh.id },
+        data: {
+          state: "PROCESSING",
+          muxAssetId: assetId,
+          processingAt: fresh.state === "PROCESSING" ? undefined : new Date(),
+          lastErrorCode: null,
+          lastErrorMessage: null,
+        },
+        select: safeJobSelect,
+      });
+      await this.audit(
+        tx,
+        actor.id,
+        fresh.titleId,
+        "MEDIA_PROCESSING_STARTED",
+        {
+          ingestionJobId: fresh.id,
+          source: "MUX_RECONCILIATION",
+        },
+      );
+      return this.safeJob(updated);
+    });
+  }
+
+  private transitionToReady(
+    actor: AdminIdentity,
+    job: ReconcilableJobRecord,
+    assetId: string,
+    protectedPlaybackRef: string,
+  ): Promise<SafeMediaIngestionJob> {
+    return this.prisma.$transaction(async (tx) => {
+      const fresh = await this.reconcilableJob(tx, job.id);
+      if (this.isTerminal(fresh.state)) return this.safeJob(fresh);
+      const updated = await tx.mediaIngestionJob.update({
+        where: { id: fresh.id },
+        data: {
+          state: "READY",
+          muxAssetId: assetId,
+          protectedPlaybackRef,
+          readyAt: new Date(),
+          lastErrorCode: null,
+          lastErrorMessage: null,
+        },
+        select: safeJobSelect,
+      });
+      await tx.catalogueTitle.update({
+        where: { id: fresh.titleId },
+        data: {
+          playbackProvider: "MUX",
+          playbackRef: null,
+          protectedPlaybackRef,
+        },
+      });
+      await this.audit(tx, actor.id, fresh.titleId, "MEDIA_ATTACHED", {
+        ingestionJobId: fresh.id,
+        source: "MUX_RECONCILIATION",
+      });
+      await this.audit(tx, actor.id, fresh.titleId, "MEDIA_INGESTION_READY", {
+        ingestionJobId: fresh.id,
+        source: "MUX_RECONCILIATION",
+      });
+      return this.safeJob(updated);
+    });
+  }
+
+  private async reconcilableJob(
+    tx: Prisma.TransactionClient,
+    ingestionId: string,
+  ): Promise<ReconcilableJobRecord> {
+    const job = await tx.mediaIngestionJob.findUnique({
+      where: { id: ingestionId },
+      select: reconcilableJobSelect,
+    });
+    if (!job) this.notFound();
+    return job;
+  }
+
+  private isExpiredBrowserUpload(job: ReconcilableJobRecord): boolean {
+    return (
+      (job.state === "CREATED" || job.state === "UPLOADING") &&
+      job.uploadUrlExpiresAt !== null &&
+      job.uploadUrlExpiresAt.getTime() <= Date.now()
+    );
+  }
+
+  private isTerminal(state: MediaIngestionState): boolean {
+    return state === "READY" || state === "FAILED" || state === "CANCELLED";
+  }
+
   private async createUpload(
     actor: AdminIdentity,
     titleId: string,
@@ -307,13 +610,13 @@ export class MediaIngestionService {
             uploadUrlExpiresAt: upload.expiresAt,
           },
         });
-        await this.audit(tx, actor.id, titleId, 'MEDIA_UPLOAD_URL_ISSUED', {
+        await this.audit(tx, actor.id, titleId, "MEDIA_UPLOAD_URL_ISSUED", {
           ingestionJobId: job.id,
         });
       });
       return {
         ingestionId: job.id,
-        state: 'CREATED',
+        state: "CREATED",
         uploadId: upload.uploadId,
         uploadUrl: upload.uploadUrl,
         uploadExpiresAt: upload.expiresAt,
@@ -322,8 +625,8 @@ export class MediaIngestionService {
       if (error instanceof ApiHttpException) throw error;
       await this.markProvisioningFailed(actor, job.id, titleId);
       throw new ApiHttpException(
-        'MEDIA_UPLOAD_SESSION_FAILED',
-        'A secure upload session could not be created. Try again later.',
+        "MEDIA_UPLOAD_SESSION_FAILED",
+        "A secure upload session could not be created. Try again later.",
         503,
       );
     }
@@ -337,8 +640,10 @@ export class MediaIngestionService {
           select: { id: true, publicationState: true },
         });
         if (!title) this.notFound();
-        if (title.publicationState !== 'DRAFT') {
-          this.conflict('Media can only be ingested for a draft catalogue title.');
+        if (!["DRAFT", "APPROVED"].includes(title.publicationState)) {
+          this.conflict(
+            "Media can only be ingested for a draft or approved catalogue title.",
+          );
         }
 
         const active = await tx.mediaIngestionJob.findFirst({
@@ -347,8 +652,8 @@ export class MediaIngestionService {
         });
         if (active) {
           throw new ApiHttpException(
-            'ACTIVE_INGESTION_EXISTS',
-            'This title already has an active media ingestion.',
+            "ACTIVE_INGESTION_EXISTS",
+            "This title already has an active media ingestion.",
             409,
           );
         }
@@ -357,7 +662,7 @@ export class MediaIngestionService {
           data: { titleId, createdById: actor.id },
           select: { id: true, titleId: true },
         });
-        await this.audit(tx, actor.id, titleId, 'MEDIA_INGESTION_CREATED', {
+        await this.audit(tx, actor.id, titleId, "MEDIA_INGESTION_CREATED", {
           ingestionJobId: created.id,
         });
         return created;
@@ -365,8 +670,8 @@ export class MediaIngestionService {
     } catch (error) {
       if (this.isUniqueViolation(error)) {
         throw new ApiHttpException(
-          'ACTIVE_INGESTION_EXISTS',
-          'This title already has an active media ingestion.',
+          "ACTIVE_INGESTION_EXISTS",
+          "This title already has an active media ingestion.",
           409,
         );
       }
@@ -384,19 +689,22 @@ export class MediaIngestionService {
         await tx.mediaIngestionJob.update({
           where: { id: ingestionId },
           data: {
-            state: 'FAILED',
+            state: "FAILED",
             failedAt: new Date(),
-            lastErrorCode: 'UPLOAD_SESSION_PROVISIONING_FAILED',
-            lastErrorMessage: 'A secure upload session could not be created.',
+            lastErrorCode: "UPLOAD_SESSION_PROVISIONING_FAILED",
+            lastErrorMessage: "A secure upload session could not be created.",
           },
         });
-        await this.audit(tx, actor.id, titleId, 'MEDIA_INGESTION_FAILED', {
+        await this.audit(tx, actor.id, titleId, "MEDIA_INGESTION_FAILED", {
           ingestionJobId: ingestionId,
-          stage: 'UPLOAD_SESSION_PROVISIONING',
+          stage: "UPLOAD_SESSION_PROVISIONING",
         });
       });
     } catch (error) {
-      this.logger.error('Failed to record media-ingestion provisioning failure.', error);
+      this.logger.error(
+        "Failed to record media-ingestion provisioning failure.",
+        error,
+      );
     }
   }
 
@@ -408,61 +716,62 @@ export class MediaIngestionService {
     // Mux documents that webhook events can arrive out of order. Once an
     // ingestion is terminal, never let an older/different event regress it or
     // attach media after an administrator has cancelled/retried the job.
-    if (['READY', 'FAILED', 'CANCELLED'].includes(job.state)) return;
+    if (["READY", "FAILED", "CANCELLED"].includes(job.state)) return;
 
     const data = event.data ?? {};
     const now = new Date();
-    if (event.type === 'video.upload.asset_created') {
+    if (event.type === "video.upload.asset_created") {
       const assetId = this.stringValue(data.asset_id);
       await tx.mediaIngestionJob.update({
         where: { id: job.id },
         data: {
-          state: 'PROCESSING',
+          state: "PROCESSING",
           ...(assetId ? { muxAssetId: assetId } : {}),
-          processingAt: job.state === 'PROCESSING' ? undefined : now,
+          processingAt: job.state === "PROCESSING" ? undefined : now,
           lastErrorCode: null,
           lastErrorMessage: null,
         },
       });
-      if (job.state !== 'PROCESSING') {
-        await this.webhookAudit(tx, job, event, 'MEDIA_PROCESSING_STARTED');
+      if (job.state !== "PROCESSING") {
+        await this.webhookAudit(tx, job, event, "MEDIA_PROCESSING_STARTED");
       }
       return;
     }
 
-    if (event.type === 'video.asset.created') {
+    if (event.type === "video.asset.created") {
       const assetId = this.stringValue(data.id);
       await tx.mediaIngestionJob.update({
         where: { id: job.id },
         data: {
-          state: 'PROCESSING',
+          state: "PROCESSING",
           ...(assetId ? { muxAssetId: assetId } : {}),
-          processingAt: job.state === 'PROCESSING' ? undefined : now,
+          processingAt: job.state === "PROCESSING" ? undefined : now,
           lastErrorCode: null,
           lastErrorMessage: null,
         },
       });
-      if (job.state !== 'PROCESSING') {
-        await this.webhookAudit(tx, job, event, 'MEDIA_PROCESSING_STARTED');
+      if (job.state !== "PROCESSING") {
+        await this.webhookAudit(tx, job, event, "MEDIA_PROCESSING_STARTED");
       }
       return;
     }
 
-    if (event.type === 'video.asset.ready') {
+    if (event.type === "video.asset.ready") {
       const assetId = this.stringValue(data.id) ?? job.muxAssetId;
       const protectedPlaybackRef = this.signedPlaybackId(data.playback_ids);
       if (!assetId || !protectedPlaybackRef) {
         await tx.mediaIngestionJob.update({
           where: { id: job.id },
           data: {
-            state: 'FAILED',
+            state: "FAILED",
             failedAt: now,
-            lastErrorCode: 'SIGNED_PLAYBACK_MISSING',
-            lastErrorMessage: 'Secure playback was not provisioned for this asset.',
+            lastErrorCode: "SIGNED_PLAYBACK_MISSING",
+            lastErrorMessage:
+              "Secure playback was not provisioned for this asset.",
           },
         });
-        await this.webhookAudit(tx, job, event, 'MEDIA_INGESTION_FAILED', {
-          stage: 'ASSET_READY',
+        await this.webhookAudit(tx, job, event, "MEDIA_INGESTION_FAILED", {
+          stage: "ASSET_READY",
         });
         return;
       }
@@ -470,7 +779,7 @@ export class MediaIngestionService {
       await tx.mediaIngestionJob.update({
         where: { id: job.id },
         data: {
-          state: 'READY',
+          state: "READY",
           muxAssetId: assetId,
           protectedPlaybackRef,
           readyAt: now,
@@ -481,39 +790,45 @@ export class MediaIngestionService {
       await tx.catalogueTitle.update({
         where: { id: job.titleId },
         data: {
-          playbackProvider: 'MUX',
+          playbackProvider: "MUX",
           playbackRef: null,
           protectedPlaybackRef,
         },
       });
-      await this.webhookAudit(tx, job, event, 'MEDIA_ATTACHED');
-      await this.webhookAudit(tx, job, event, 'MEDIA_INGESTION_READY');
+      await this.webhookAudit(tx, job, event, "MEDIA_ATTACHED");
+      await this.webhookAudit(tx, job, event, "MEDIA_INGESTION_READY");
       return;
     }
 
-    if (event.type === 'video.asset.errored' || event.type === 'video.upload.errored') {
+    if (
+      event.type === "video.asset.errored" ||
+      event.type === "video.upload.errored"
+    ) {
       await tx.mediaIngestionJob.update({
         where: { id: job.id },
         data: {
-          state: 'FAILED',
+          state: "FAILED",
           failedAt: now,
-          lastErrorCode: event.type === 'video.asset.errored' ? 'MUX_ASSET_ERRORED' : 'MUX_UPLOAD_ERRORED',
-          lastErrorMessage: 'Mux could not process the uploaded media.',
+          lastErrorCode:
+            event.type === "video.asset.errored"
+              ? "MUX_ASSET_ERRORED"
+              : "MUX_UPLOAD_ERRORED",
+          lastErrorMessage: "Mux could not process the uploaded media.",
         },
       });
-      await this.webhookAudit(tx, job, event, 'MEDIA_INGESTION_FAILED', {
-        stage: event.type === 'video.asset.errored' ? 'PROCESSING' : 'UPLOAD',
+      await this.webhookAudit(tx, job, event, "MEDIA_INGESTION_FAILED", {
+        stage: event.type === "video.asset.errored" ? "PROCESSING" : "UPLOAD",
       });
       return;
     }
 
-    if (event.type === 'video.upload.cancelled') {
-      if (job.state !== 'READY') {
+    if (event.type === "video.upload.cancelled") {
+      if (job.state !== "READY") {
         await tx.mediaIngestionJob.update({
           where: { id: job.id },
-          data: { state: 'CANCELLED', cancelledAt: now },
+          data: { state: "CANCELLED", cancelledAt: now },
         });
-        await this.webhookAudit(tx, job, event, 'MEDIA_INGESTION_CANCELLED');
+        await this.webhookAudit(tx, job, event, "MEDIA_INGESTION_CANCELLED");
       }
     }
   }
@@ -541,7 +856,7 @@ export class MediaIngestionService {
       if (job && this.webhookReferencesMatch(job, event)) return job;
     }
 
-    const uploadId = event.type.startsWith('video.upload.')
+    const uploadId = event.type.startsWith("video.upload.")
       ? this.stringValue(data.id)
       : this.stringValue(data.upload_id);
     if (uploadId) {
@@ -552,7 +867,7 @@ export class MediaIngestionService {
       if (job && this.webhookReferencesMatch(job, event)) return job;
     }
 
-    if (event.type.startsWith('video.asset.')) {
+    if (event.type.startsWith("video.asset.")) {
       const assetId = this.stringValue(data.id);
       if (assetId) {
         const job = await tx.mediaIngestionJob.findUnique({
@@ -569,12 +884,10 @@ export class MediaIngestionService {
     const direct = this.stringValue(data.passthrough);
     if (direct) return direct;
     const settings = data.new_asset_settings;
-    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
       return null;
     }
-    return this.stringValue(
-      (settings as Record<string, unknown>).passthrough,
-    );
+    return this.stringValue((settings as Record<string, unknown>).passthrough);
   }
 
   private webhookReferencesMatch(
@@ -582,14 +895,14 @@ export class MediaIngestionService {
     event: MuxWebhookEnvelope,
   ): boolean {
     const data = event.data ?? {};
-    const uploadId = event.type.startsWith('video.upload.')
+    const uploadId = event.type.startsWith("video.upload.")
       ? this.stringValue(data.id)
       : this.stringValue(data.upload_id);
     if (job.muxUploadId && uploadId && job.muxUploadId !== uploadId) {
       return false;
     }
 
-    const assetId = event.type.startsWith('video.asset.')
+    const assetId = event.type.startsWith("video.asset.")
       ? this.stringValue(data.id)
       : this.stringValue(data.asset_id);
     if (job.muxAssetId && assetId && job.muxAssetId !== assetId) {
@@ -629,7 +942,7 @@ export class MediaIngestionService {
     return this.audit(tx, job.createdById, job.titleId, action, {
       ...details,
       ingestionJobId: job.id,
-      source: 'MUX_WEBHOOK',
+      source: "MUX_WEBHOOK",
       eventType: event.type,
     });
   }
@@ -645,7 +958,7 @@ export class MediaIngestionService {
       data: {
         actorAdminId,
         action,
-        entityType: 'CATALOGUE_TITLE',
+        entityType: "CATALOGUE_TITLE",
         entityId: titleId,
         details,
       },
@@ -666,20 +979,20 @@ export class MediaIngestionService {
   }
 
   private requireIngestion(actor: AdminIdentity): void {
-    if (!hasAdminCapability(actor.role, 'INGEST_MEDIA')) {
+    if (!hasAdminCapability(actor.role, "INGEST_MEDIA")) {
       throw new ApiHttpException(
-        'FORBIDDEN',
-        'You do not have permission to perform this action.',
+        "FORBIDDEN",
+        "You do not have permission to perform this action.",
         403,
       );
     }
   }
 
   private requireOwner(actor: AdminIdentity, createdById: string): void {
-    if (actor.role !== 'SUPER_ADMIN' && actor.id !== createdById) {
+    if (actor.role !== "SUPER_ADMIN" && actor.id !== createdById) {
       throw new ApiHttpException(
-        'FORBIDDEN',
-        'You do not have permission to perform this action.',
+        "FORBIDDEN",
+        "You do not have permission to perform this action.",
         403,
       );
     }
@@ -688,13 +1001,13 @@ export class MediaIngestionService {
   private validEventEnvelope(event: MuxWebhookEnvelope): boolean {
     return Boolean(
       event &&
-        typeof event.id === 'string' &&
-        event.id.length > 0 &&
-        event.id.length <= 255 &&
-        typeof event.type === 'string' &&
-        event.type.length > 0 &&
-        event.type.length <= 120 &&
-        (!event.data || typeof event.data === 'object'),
+      typeof event.id === "string" &&
+      event.id.length > 0 &&
+      event.id.length <= 255 &&
+      typeof event.type === "string" &&
+      event.type.length > 0 &&
+      event.type.length <= 120 &&
+      (!event.data || typeof event.data === "object"),
     );
   }
 
@@ -707,9 +1020,13 @@ export class MediaIngestionService {
   private signedPlaybackId(value: unknown): string | null {
     if (!Array.isArray(value)) return null;
     for (const item of value) {
-      if (!item || typeof item !== 'object') continue;
+      if (!item || typeof item !== "object") continue;
       const record = item as Record<string, unknown>;
-      if (record.policy === 'signed' && typeof record.id === 'string' && record.id) {
+      if (
+        record.policy === "signed" &&
+        typeof record.id === "string" &&
+        record.id
+      ) {
         return record.id;
       }
     }
@@ -717,42 +1034,50 @@ export class MediaIngestionService {
   }
 
   private stringValue(value: unknown): string | null {
-    return typeof value === 'string' && value.length > 0 ? value : null;
+    return typeof value === "string" && value.length > 0 ? value : null;
   }
 
   private uuid(value: string): boolean {
-    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      value,
+    );
   }
 
   private isUniqueViolation(error: unknown): boolean {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
-      return error.code === 'P2002';
+      return error.code === "P2002";
     }
     return Boolean(
       error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        (error as { code?: unknown }).code === 'P2002',
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code?: unknown }).code === "P2002",
     );
   }
 
   private isWebhookReplay(error: unknown): boolean {
-    if (!this.isUniqueViolation(error) || !error || typeof error !== 'object') {
+    if (!this.isUniqueViolation(error) || !error || typeof error !== "object") {
       return false;
     }
-    if (!('meta' in error)) return false;
+    if (!("meta" in error)) return false;
     const target = (error as { meta?: { target?: unknown } }).meta?.target;
-    const values = Array.isArray(target) ? target.map(String) : [String(target ?? '')];
-    return values.some((value) =>
-      value.includes('mux_event_id') || value.includes('muxEventId'),
+    const values = Array.isArray(target)
+      ? target.map(String)
+      : [String(target ?? "")];
+    return values.some(
+      (value) => value.includes("mux_event_id") || value.includes("muxEventId"),
     );
   }
 
   private notFound(): never {
-    throw new ApiHttpException('NOT_FOUND', 'The requested resource was not found.', 404);
+    throw new ApiHttpException(
+      "NOT_FOUND",
+      "The requested resource was not found.",
+      404,
+    );
   }
 
   private conflict(message: string): never {
-    throw new ApiHttpException('INVALID_STATE', message, 409);
+    throw new ApiHttpException("INVALID_STATE", message, 409);
   }
 }

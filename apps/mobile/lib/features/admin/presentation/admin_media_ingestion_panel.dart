@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../../app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -37,8 +38,19 @@ class _AdminMediaIngestionPanelState
     _drafts = _loadDrafts();
   }
 
-  Future<List<AdminCatalogueItem>> _loadDrafts() =>
-      ref.read(adminRepositoryProvider).catalogue(state: 'DRAFT');
+  Future<List<AdminCatalogueItem>> _loadDrafts() async {
+  final repository = ref.read(adminRepositoryProvider);
+
+  final results = await Future.wait([
+    repository.catalogue(state: 'DRAFT'),
+    repository.catalogue(state: 'APPROVED'),
+  ]);
+
+  return [
+    ...results[0],
+    ...results[1],
+  ];
+}
 
   @override
   void dispose() {
@@ -68,7 +80,10 @@ class _AdminMediaIngestionPanelState
           .read(adminRepositoryProvider)
           .currentMediaIngestion(title.id);
       if (!mounted || _selectedTitle?.id != title.id) return;
-      setState(() => _job = job);
+      setState(() {
+        _job = job;
+        if (job != null) _applyJobPresentation(job);
+      });
       if (job != null && !job.isTerminal) _startPolling(job.id);
     } on AuthApiException catch (error) {
       _show(error.message, error: true);
@@ -87,7 +102,9 @@ class _AdminMediaIngestionPanelState
         _progress = 0;
         _message = null;
       });
-    } catch (_) {
+    } catch (error, stackTrace) {
+      debugPrint('Admin video picker failed (${error.runtimeType}).');
+      debugPrintStack(stackTrace: stackTrace);
       _show(
         'The video could not be selected. Try another local file.',
         error: true,
@@ -118,7 +135,8 @@ class _AdminMediaIngestionPanelState
           : await repository.createMediaIngestion(title.id);
       if (!mounted) return;
       setState(() {
-        _message = 'Uploading directly to secure media storage…';
+        _message =
+            'Uploading directly to Mux in resumable chunks. Failed chunks retry automatically…';
       });
 
       final uploading = await repository.markMediaUploading(
@@ -150,7 +168,13 @@ class _AdminMediaIngestionPanelState
         _startPolling(session.ingestionId);
       }
     } on AdminUploadCancelled {
-      if (mounted) _show('Upload cancelled.', error: false);
+      if (mounted) {
+        setState(() {
+          _video = null;
+          _progress = 0;
+        });
+        _show('Upload stopped. Select the video again to retry.', error: false);
+      }
     } on AuthApiException catch (error) {
       _show(error.message, error: true);
     } catch (_) {
@@ -159,14 +183,20 @@ class _AdminMediaIngestionPanelState
           final failed = await repository.reportMediaUploadFailed(
             session.ingestionId,
           );
-          if (mounted) setState(() => _job = failed);
+          if (mounted) {
+            setState(() {
+              _job = failed;
+              _video = null;
+              _progress = 0;
+            });
+          }
         } catch (_) {
           // A webhook may already have advanced the state; a later refresh
           // resolves the authoritative server status.
         }
       }
       _show(
-        'The upload did not complete. Check your connection, then retry safely.',
+        'Upload interrupted. Check your connection, select the video again, then retry safely.',
         error: true,
       );
     } finally {
@@ -188,7 +218,11 @@ class _AdminMediaIngestionPanelState
       setState(() {
         _job = cancelled;
         _busy = false;
-        _message = 'Upload cancelled safely. No media asset was deleted.';
+        _video = null;
+        _progress = 0;
+        _message = cancelled.lastErrorCode == 'REMOTE_CANCEL_UNCONFIRMED'
+            ? 'Upload stopped locally. Remote cancellation was not confirmed, but this draft is safe to retry. No media asset was deleted.'
+            : 'Upload cancelled safely. No media asset was deleted.';
         _messageIsError = false;
       });
     } on AuthApiException catch (error) {
@@ -211,17 +245,7 @@ class _AdminMediaIngestionPanelState
       if (!mounted) return null;
       setState(() {
         _job = job;
-        if (job.state == AdminMediaIngestionState.ready) {
-          _message =
-              'Media ready. Secure signed playback is attached to the draft.';
-          _messageIsError = false;
-        } else if (job.state == AdminMediaIngestionState.failed) {
-          _message = job.lastErrorMessage ?? 'Media processing failed safely.';
-          _messageIsError = true;
-        } else if (job.state == AdminMediaIngestionState.cancelled) {
-          _message = 'Media ingestion is cancelled.';
-          _messageIsError = false;
-        }
+        _applyJobPresentation(job);
       });
       if (job.isTerminal) _pollTimer?.cancel();
       return job;
@@ -241,7 +265,7 @@ class _AdminMediaIngestionPanelState
 
   void _startPolling(String ingestionId) {
     _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       unawaited(_refreshJob(ingestionId));
     });
   }
@@ -254,15 +278,48 @@ class _AdminMediaIngestionPanelState
     });
   }
 
+  void _applyJobPresentation(AdminMediaIngestionJob job) {
+    _message = null;
+    _messageIsError = false;
+    switch (job.state) {
+      case AdminMediaIngestionState.created:
+        if (_cancellation == null) {
+          _message =
+              'This secure upload session is not available after a browser restart. Cancel it, then select the video again.';
+        }
+      case AdminMediaIngestionState.uploading:
+        if (_cancellation == null) {
+          _message =
+              'Upload interrupted in this browser. Refresh checks Mux; if it cannot recover, cancel and select the file again.';
+        }
+      case AdminMediaIngestionState.processing:
+        _message = 'Upload accepted. Mux is processing the video.';
+      case AdminMediaIngestionState.ready:
+        _message =
+            'Media ready. Secure signed playback is attached to the draft.';
+      case AdminMediaIngestionState.failed:
+        _video = null;
+        _progress = 0;
+        _message = job.lastErrorMessage ?? 'Media processing failed safely.';
+        _messageIsError = true;
+      case AdminMediaIngestionState.cancelled:
+        _video = null;
+        _progress = 0;
+        _message = job.lastErrorCode == 'REMOTE_CANCEL_UNCONFIRMED'
+            ? 'Upload interrupted and cancelled locally. Select the video again to retry.'
+            : 'Media ingestion is cancelled. Select the video again to retry.';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
       key: const ValueKey('admin-media-ingestion-panel'),
       padding: const EdgeInsets.all(AppSpacing.large),
       decoration: BoxDecoration(
-        color: const Color(0xE6171A20),
+        color: context.tobyColors.layeredSurface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF32415F)),
+        border: Border.all(color: context.tobyColors.outline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -278,22 +335,25 @@ class _AdminMediaIngestionPanelState
                 child: Text(
                   'Secure media ingestion',
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: Colors.white,
+                    color: context.tobyColors.primaryText,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
               IconButton(
-                tooltip: 'Reload draft titles',
+                tooltip: 'Reload eligible titles',
                 onPressed: _busy ? null : _reloadDrafts,
                 icon: const Icon(Icons.refresh_rounded),
               ),
             ],
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'Choose a draft, upload directly to Mux, then wait for verified processing. Viewer publication stays locked until rights and availability gates pass.',
-            style: TextStyle(color: AppColors.muted, height: 1.4),
+            style: TextStyle(
+              color: context.tobyColors.secondaryText,
+              height: 1.4,
+            ),
           ),
           const SizedBox(height: AppSpacing.large),
           FutureBuilder<List<AdminCatalogueItem>>(
@@ -315,7 +375,7 @@ class _AdminMediaIngestionPanelState
               if (drafts.isEmpty) {
                 return const _InlineState(
                   icon: Icons.video_file_outlined,
-                  message: 'No draft titles are available for media ingestion.',
+                  message: 'No eligible titles are available for media ingestion.',
                 );
               }
               return LayoutBuilder(
@@ -328,7 +388,7 @@ class _AdminMediaIngestionPanelState
                           ? _selectedTitle
                           : null,
                       isExpanded: true,
-                      dropdownColor: const Color(0xFF20242C),
+                      dropdownColor: context.tobyColors.layeredSurface,
                       decoration: const InputDecoration(
                         labelText: 'Draft title',
                       ),
@@ -379,7 +439,7 @@ class _AdminMediaIngestionPanelState
             const SizedBox(height: 10),
             Text(
               '${_video!.name} • ${_formatBytes(_video!.size)}',
-              style: const TextStyle(color: AppColors.muted),
+              style: TextStyle(color: context.tobyColors.secondaryText),
             ),
           ],
           if (_job != null) ...[
@@ -401,7 +461,7 @@ class _AdminMediaIngestionPanelState
                       : Icons.info_outline_rounded,
                   size: 18,
                   color: _messageIsError
-                      ? Colors.orangeAccent
+                      ? context.tobyColors.warning
                       : AppColors.brandBlue,
                 ),
                 const SizedBox(width: 8),
@@ -410,8 +470,8 @@ class _AdminMediaIngestionPanelState
                     _message!,
                     style: TextStyle(
                       color: _messageIsError
-                          ? Colors.orangeAccent
-                          : AppColors.muted,
+                          ? context.tobyColors.warning
+                          : context.tobyColors.secondaryText,
                     ),
                   ),
                 ),
@@ -491,7 +551,8 @@ class _StatusCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = switch (job.state) {
       AdminMediaIngestionState.created => 'Secure session created',
-      AdminMediaIngestionState.uploading => 'Uploading',
+      AdminMediaIngestionState.uploading =>
+        uploadingLocally ? 'Uploading' : 'Upload interrupted',
       AdminMediaIngestionState.processing => 'Processing',
       AdminMediaIngestionState.ready => 'Ready',
       AdminMediaIngestionState.failed => 'Failed safely',
@@ -500,36 +561,36 @@ class _StatusCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.28),
+        color: context.tobyColors.elevatedSurface,
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: context.tobyColors.outline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(_icon(job.state), color: _color(job.state)),
+              Icon(_icon(job.state), color: _color(context, job.state)),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   label,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: context.tobyColors.primaryText,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
             ],
           ),
-          if (uploadingLocally ||
-              job.state == AdminMediaIngestionState.uploading) ...[
+          if (uploadingLocally) ...[
             const SizedBox(height: 12),
             LinearProgressIndicator(value: progress > 0 ? progress : null),
             if (progress > 0) ...[
               const SizedBox(height: 6),
               Text(
                 '${(progress * 100).round()}%',
-                style: const TextStyle(color: AppColors.muted),
+                style: TextStyle(color: context.tobyColors.secondaryText),
               ),
             ],
           ],
@@ -547,12 +608,13 @@ class _StatusCard extends StatelessWidget {
     AdminMediaIngestionState.cancelled => Icons.cancel_outlined,
   };
 
-  Color _color(AdminMediaIngestionState state) => switch (state) {
-    AdminMediaIngestionState.ready => Colors.greenAccent,
-    AdminMediaIngestionState.failed => Colors.orangeAccent,
-    AdminMediaIngestionState.cancelled => AppColors.muted,
-    _ => AppColors.brandBlue,
-  };
+  Color _color(BuildContext context, AdminMediaIngestionState state) =>
+      switch (state) {
+        AdminMediaIngestionState.ready => context.tobyColors.success,
+        AdminMediaIngestionState.failed => context.tobyColors.warning,
+        AdminMediaIngestionState.cancelled => context.tobyColors.secondaryText,
+        _ => Theme.of(context).colorScheme.primary,
+      };
 }
 
 class _InlineState extends StatelessWidget {
@@ -573,12 +635,13 @@ class _InlineState extends StatelessWidget {
     width: double.infinity,
     padding: const EdgeInsets.all(20),
     decoration: BoxDecoration(
-      color: Colors.black.withValues(alpha: 0.24),
+      color: context.tobyColors.elevatedSurface,
       borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: context.tobyColors.outline),
     ),
     child: Column(
       children: [
-        Icon(icon, color: AppColors.muted),
+        Icon(icon, color: context.tobyColors.secondaryText),
         const SizedBox(height: 8),
         Text(message, textAlign: TextAlign.center),
         if (actionLabel != null && onAction != null) ...[

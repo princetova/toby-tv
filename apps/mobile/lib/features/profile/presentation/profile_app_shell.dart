@@ -141,7 +141,7 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
       const DownloadsScreen(),
     ];
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       extendBody: true,
       body: Stack(
         children: [

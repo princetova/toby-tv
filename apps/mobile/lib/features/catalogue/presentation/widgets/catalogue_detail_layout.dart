@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../design_system/tokens/app_colors.dart';
+import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/tokens/app_spacing.dart';
 import '../../domain/catalogue_models.dart';
 import 'catalogue_artwork.dart';
@@ -50,8 +50,8 @@ class CatalogueDetailLayout extends StatelessWidget {
                 for (final genre in title.genres)
                   Text(
                     genre.name,
-                    style: const TextStyle(
-                      color: AppColors.muted,
+                    style: TextStyle(
+                      color: context.tobyColors.secondaryText,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -84,7 +84,7 @@ class _Hero extends StatelessWidget {
       children: [
         CatalogueArtwork(
           reference: title.backdropRef,
-          expiresAt: title.artworkExpiresAt,
+          expiresAt: title.backdropArtworkExpiresAt,
           variant: CatalogueArtworkVariant.backdrop,
         ),
         const DecoratedBox(
@@ -128,6 +128,7 @@ class _Hero extends StatelessWidget {
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                color: Colors.white,
                 fontWeight: FontWeight.w900,
                 height: 0.98,
                 shadows: const [Shadow(blurRadius: 18, color: Colors.black)],
@@ -147,9 +148,9 @@ class _MetaPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: const Color(0xFF1A1F2B),
+      color: context.tobyColors.elevatedSurface,
       borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: AppColors.outline),
+      border: Border.all(color: context.tobyColors.outline),
     ),
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),

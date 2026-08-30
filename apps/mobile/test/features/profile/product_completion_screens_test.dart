@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/product/application/coming_soon_controller.dart';
 import 'package:toby_tv/features/product/application/local_preferences.dart';
+import 'package:toby_tv/features/downloads/application/local_download_manager.dart';
+import 'package:toby_tv/features/downloads/data/local_download_store.dart';
+import 'package:toby_tv/features/downloads/data/local_download_store_stub.dart';
 import 'package:toby_tv/features/profile/presentation/app_settings_screen.dart';
 import 'package:toby_tv/features/profile/presentation/coming_soon_screen.dart';
 import 'package:toby_tv/features/profile/presentation/downloads_screen.dart';
@@ -46,14 +50,17 @@ Widget _app(
   Widget child, {
   LocalPreferenceStore? preferences,
   UpcomingTitleSource? upcoming,
+  LocalDownloadStore? downloadStore,
 }) => ProviderScope(
   overrides: [
     if (preferences != null)
       localPreferenceStoreProvider.overrideWithValue(preferences),
     if (upcoming != null)
       upcomingTitleSourceProvider.overrideWithValue(upcoming),
+    if (downloadStore != null)
+      localDownloadStoreProvider.overrideWithValue(downloadStore),
   ],
-  child: MaterialApp(theme: ThemeData.dark(), home: child),
+  child: MaterialApp(theme: AppTheme.dark, home: child),
 );
 
 void main() {
@@ -90,38 +97,29 @@ void main() {
       await tester.tap(find.byType(Switch).first);
       await tester.pumpAndSettle();
       expect(preferences.values['settings.autoplay'], false);
-      await tester.tap(find.text('Sign Out'));
+      final signOut = find.byKey(const ValueKey('app-settings-sign-out'));
+      await tester.scrollUntilVisible(signOut, 360);
+      await tester.tap(signOut);
       expect(signedOut, isTrue);
     },
   );
 
-  testWidgets('Downloads exposes honest failure, retry and delete states', (
+  testWidgets('Downloads exposes the honest Web capability boundary', (
     tester,
   ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(
       _app(
-        const DownloadsScreen(
-          items: [
-            DownloadViewItem(
-              title: 'Development download',
-              progress: .4,
-              status: DownloadStatus.failed,
-            ),
-          ],
-        ),
+        const DownloadsScreen(),
+        downloadStore: const UnsupportedLocalDownloadStore(),
       ),
     );
+    await tester.pumpAndSettle();
 
-    expect(find.textContaining('not enabled'), findsOneWidget);
-    expect(find.text('Download failed'), findsOneWidget);
-    await tester.tap(find.text('Retry'));
-    await tester.pump();
-    expect(find.text('Downloading 0%'), findsOneWidget);
-    await tester.tap(find.text('Delete'));
-    await tester.pumpAndSettle();
-    expect(find.text('Remove download?'), findsOneWidget);
-    await tester.tap(find.text('Remove'));
-    await tester.pumpAndSettle();
+    expect(find.textContaining('Android and iOS mobile apps'), findsOneWidget);
     expect(find.text('No downloaded titles'), findsOneWidget);
   });
 

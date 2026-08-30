@@ -13,6 +13,7 @@ import { RequestIdMiddleware } from './common/http/request-id.middleware.js';
 import { AppConfigModule } from './config/app-config.module.js';
 import { HealthModule } from './health/health.module.js';
 import { DiscoveryModule } from './discovery/discovery.module.js';
+import { DownloadsModule } from './downloads/downloads.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ProfileModule } from './profile/profile.module.js';
 import { PlaybackModule } from './playback/playback.module.js';
@@ -28,6 +29,7 @@ import { PlaybackModule } from './playback/playback.module.js';
     AdminModule,
     CatalogueModule,
     DiscoveryModule,
+    DownloadsModule,
     ProfileModule,
     PlaybackModule,
     HealthModule,

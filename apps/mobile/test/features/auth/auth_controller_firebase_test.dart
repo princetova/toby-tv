@@ -171,6 +171,7 @@ void main() {
       final state = await container.read(authControllerProvider.future);
       expect(state.status, AuthStatus.authenticated);
       expect(state.user?.id, 'profile-1');
+      expect(firebase.lastTokenForceRefresh, isTrue);
     },
   );
 
@@ -218,19 +219,150 @@ void main() {
       );
     },
   );
+
+  test('one API 401 obtains a new Firebase token and retries once', () async {
+    final firebase = _FakeFirebaseGateway(
+      tokenSequence: ['first-token', 'refreshed-token'],
+    );
+    var requests = 0;
+    final client = MockClient((request) async {
+      requests += 1;
+      if (requests == 1) {
+        expect(request.headers['authorization'], 'Bearer first-token');
+        return http.Response(
+          '{"error":{"code":"AUTH_TOKEN_EXPIRED","message":"Authentication is required.","details":[]}}',
+          401,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      expect(request.headers['authorization'], 'Bearer refreshed-token');
+      return http.Response(
+        '{"id":"profile-1","displayName":"Toby Viewer","email":"viewer@example.com"}',
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final container = ProviderContainer(
+      overrides: [
+        firebaseAuthGatewayProvider.overrideWithValue(firebase),
+        authApiClientProvider.overrideWithValue(
+          AuthApiClient(
+            client: client,
+            baseUri: Uri.parse('https://example.test/api/v1/'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+
+    final outcome = await container
+        .read(authControllerProvider.notifier)
+        .login(
+          email: 'viewer@example.com',
+          password: 'a long memorable passphrase',
+        );
+
+    expect(outcome, LoginOutcome.authenticated);
+    expect(requests, 2);
+    expect(firebase.tokenRequests, 2);
+    expect(firebase.signOuts, 0);
+  });
+
+  test('repeated API 401 stops after one retry and signs out safely', () async {
+    final firebase = _FakeFirebaseGateway();
+    var requests = 0;
+    final client = MockClient((_) async {
+      requests += 1;
+      return http.Response(
+        '{"error":{"code":"AUTH_TOKEN_INVALID","message":"Authentication is required.","details":[]}}',
+        401,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final container = ProviderContainer(
+      overrides: [
+        firebaseAuthGatewayProvider.overrideWithValue(firebase),
+        authApiClientProvider.overrideWithValue(
+          AuthApiClient(
+            client: client,
+            baseUri: Uri.parse('https://example.test/api/v1/'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+
+    final outcome = await container
+        .read(authControllerProvider.notifier)
+        .login(
+          email: 'viewer@example.com',
+          password: 'a long memorable passphrase',
+        );
+
+    expect(outcome, LoginOutcome.failed);
+    expect(requests, 2);
+    expect(firebase.tokenRequests, 2);
+    expect(firebase.signOuts, 1);
+  });
+
+  test('sign out clears authenticated application state', () async {
+    final firebase = _FakeFirebaseGateway(
+      initialUser: const FirebaseAuthIdentity(
+        uid: 'uid',
+        email: 'viewer@example.com',
+        emailVerified: true,
+      ),
+    );
+    final client = MockClient(
+      (_) async => http.Response(
+        '{"id":"profile-1","displayName":"Toby Viewer","email":"viewer@example.com"}',
+        200,
+        headers: {'content-type': 'application/json'},
+      ),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        firebaseAuthGatewayProvider.overrideWithValue(firebase),
+        authApiClientProvider.overrideWithValue(
+          AuthApiClient(
+            client: client,
+            baseUri: Uri.parse('https://example.test/api/v1/'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+
+    await container.read(authControllerProvider.notifier).signOut();
+
+    expect(firebase.signOuts, 1);
+    expect(
+      container.read(authControllerProvider).value?.status,
+      AuthStatus.unauthenticated,
+    );
+  });
 }
 
 class _FakeFirebaseGateway implements FirebaseAuthGateway {
-  _FakeFirebaseGateway({this.initialUser, this.registrationError});
+  _FakeFirebaseGateway({
+    this.initialUser,
+    this.registrationError,
+    this.tokenSequence = const [],
+  });
 
   final FirebaseAuthIdentity? initialUser;
   final Object? registrationError;
+  final List<String> tokenSequence;
   String? registrationEmail;
   var verificationEmailsSent = 0;
   var deletedUsers = 0;
   var signOuts = 0;
   String? signInEmail;
   bool? lastTokenForceRefresh;
+  var tokenRequests = 0;
 
   @override
   Future<void> deleteCurrentUser() async => deletedUsers += 1;
@@ -238,6 +370,11 @@ class _FakeFirebaseGateway implements FirebaseAuthGateway {
   @override
   Future<String> getIdToken({bool forceRefresh = false}) async {
     lastTokenForceRefresh = forceRefresh;
+    final index = tokenRequests;
+    tokenRequests += 1;
+    if (index < tokenSequence.length) {
+      return tokenSequence[index];
+    }
     return 'firebase-id-token';
   }
 

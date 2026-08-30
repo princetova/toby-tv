@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../design_system/tokens/app_colors.dart';
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../domain/catalogue_models.dart';
 import 'widgets/catalogue_artwork.dart';
@@ -17,12 +17,12 @@ class EpisodeList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (episodes.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: AppSpacing.extraLarge),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.extraLarge),
         child: Center(
           child: Text(
             'No episodes are available in this season yet.',
-            style: TextStyle(color: AppColors.muted),
+            style: TextStyle(color: context.tobyColors.secondaryText),
             textAlign: TextAlign.center,
           ),
         ),
@@ -84,8 +84,8 @@ class _EpisodeTile extends StatelessWidget {
                           : 'Unavailable',
                       style: TextStyle(
                         color: episode.isAvailable
-                            ? AppColors.muted
-                            : AppColors.error,
+                            ? context.tobyColors.secondaryText
+                            : context.tobyColors.error,
                         fontSize: 12,
                       ),
                     ),
@@ -94,8 +94,8 @@ class _EpisodeTile extends StatelessWidget {
                       episode.synopsis,
                       maxLines: compact ? 1 : 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.muted,
+                      style: TextStyle(
+                        color: context.tobyColors.secondaryText,
                         fontSize: 13,
                         height: 1.25,
                       ),

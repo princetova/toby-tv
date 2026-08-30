@@ -4,6 +4,7 @@ import '../domain/admin_models.dart';
 abstract interface class AdminRepository {
   Future<AdminDashboard> dashboard();
   Future<List<AdminCatalogueItem>> catalogue({String? query, String? state});
+  Future<String> createTitle(Map<String, dynamic> input);
   Future<AdminTitleDetail> detail(String titleId);
   Future<List<AdminAuditEvent>> audit(String titleId);
   Future<void> updateMetadata(String titleId, Map<String, dynamic> input);
@@ -21,6 +22,18 @@ abstract interface class AdminRepository {
   Future<AdminMediaIngestionJob> reportMediaUploadFailed(String ingestionId);
   Future<AdminMediaIngestionJob> cancelMediaIngestion(String ingestionId);
   Future<AdminMediaUploadSession> retryMediaIngestion(String ingestionId);
+  Future<AdminArtworkUploadSession> createArtworkUploadSession(
+    String titleId,
+    AdminArtworkType type,
+    String mimeType,
+    int fileSizeBytes,
+  );
+  Future<AdminCatalogueArtwork> completeArtworkUpload(
+    String titleId,
+    AdminArtworkType type,
+    String storageKey,
+  );
+  Future<void> removeArtwork(String titleId, AdminArtworkType type);
 }
 
 class HttpAdminRepository implements AdminRepository {
@@ -57,6 +70,17 @@ class HttpAdminRepository implements AdminRepository {
   }
 
   @override
+  Future<String> createTitle(Map<String, dynamic> input) async {
+    final response = await _client.post(
+      'admin/catalogue',
+      input,
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201, 204},
+    );
+    return response['id'] as String;
+  }
+
+  @override
   Future<AdminTitleDetail> detail(String titleId) async =>
       AdminTitleDetail.fromJson(
         await _client.get(
@@ -85,6 +109,7 @@ class HttpAdminRepository implements AdminRepository {
       'admin/catalogue/$titleId',
       input,
       bearerToken: await _token(),
+      acceptedStatuses: const {200, 201, 204},
     );
   }
 
@@ -97,7 +122,7 @@ class HttpAdminRepository implements AdminRepository {
       'admin/catalogue/$titleId/rights-evidence',
       input,
       bearerToken: await _token(),
-      acceptedStatuses: const {200, 201},
+      acceptedStatuses: const {200, 201, 204},
     );
   }
 
@@ -110,6 +135,7 @@ class HttpAdminRepository implements AdminRepository {
       'admin/rights-evidence/$evidenceId',
       input,
       bearerToken: await _token(),
+      acceptedStatuses: const {200, 201, 204},
     );
   }
 
@@ -123,7 +149,7 @@ class HttpAdminRepository implements AdminRepository {
       'admin/catalogue/$titleId/$action',
       input,
       bearerToken: await _token(),
-      acceptedStatuses: const {200, 201},
+      acceptedStatuses: const {200, 201, 204},
     );
   }
 
@@ -193,4 +219,42 @@ class HttpAdminRepository implements AdminRepository {
       acceptedStatuses: const {200, 201},
     ),
   );
+
+  @override
+  Future<AdminArtworkUploadSession> createArtworkUploadSession(
+    String titleId,
+    AdminArtworkType type,
+    String mimeType,
+    int fileSizeBytes,
+  ) async => AdminArtworkUploadSession.fromJson(
+    await _client.post(
+      'admin/catalogue/$titleId/artwork/${type.apiValue}/upload-session',
+      {'mimeType': mimeType, 'fileSizeBytes': fileSizeBytes},
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
+
+  @override
+  Future<AdminCatalogueArtwork> completeArtworkUpload(
+    String titleId,
+    AdminArtworkType type,
+    String storageKey,
+  ) async => AdminCatalogueArtwork.fromJson(
+    await _client.post(
+      'admin/catalogue/$titleId/artwork/${type.apiValue}/complete',
+      {'storageKey': storageKey},
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
+
+  @override
+  Future<void> removeArtwork(String titleId, AdminArtworkType type) async {
+    await _client.delete(
+      'admin/catalogue/$titleId/artwork/${type.apiValue}',
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 204},
+    );
+  }
 }

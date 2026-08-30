@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../design_system/tokens/app_colors.dart';
+import '../../../../app/theme/app_theme.dart';
 import '../../domain/auth_models.dart';
 
 class AuthErrorBanner extends StatelessWidget {
@@ -20,19 +20,21 @@ class AuthErrorBanner extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: AppColors.error.withValues(alpha: 0.12),
-          border: Border.all(color: AppColors.error.withValues(alpha: 0.7)),
+          color: context.tobyColors.error.withValues(alpha: 0.12),
+          border: Border.all(
+            color: context.tobyColors.error.withValues(alpha: 0.7),
+          ),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.error_outline_rounded, color: AppColors.error),
+            Icon(Icons.error_outline_rounded, color: context.tobyColors.error),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 message,
-                style: const TextStyle(color: AppColors.error, height: 1.35),
+                style: TextStyle(color: context.tobyColors.error, height: 1.35),
               ),
             ),
           ],

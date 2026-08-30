@@ -24,7 +24,7 @@ function testConfig(databaseUrl: string): AppConfig {
     databaseUrl,
     firebase: { projectId: 'toby-tv-development' },
     auth: { termsVersion: '2026-08-06' },
-    mux: {
+  mux: {
       tokenId: 'test-token-id',
       tokenSecret: 'test-token-secret',
       webhookSigningSecret: 'test-webhook-secret',
@@ -34,9 +34,22 @@ function testConfig(databaseUrl: string): AppConfig {
       signingKeyId: 'test-signing-key',
       signingPrivateKeyBase64: 'test-private-key',
       playbackTokenTtlSeconds: 300,
+      downloadTokenTtlSeconds: 7_200,
       artworkTokenTtlSeconds: 300,
-    },
-  };
+  },
+  artworkStorage: {
+    enabled: false,
+    endpoint: '',
+    region: '',
+    bucket: '',
+    accessKeyId: '',
+    secretAccessKey: '',
+    publicBaseUrl: '',
+    forcePathStyle: true,
+    uploadTokenTtlSeconds: 300,
+    maxFileSizeBytes: 10 * 1024 * 1024,
+  },
+};
 }
 
 describeWithPostgres('PrismaAuthRepository Firebase profile synchronization', () => {

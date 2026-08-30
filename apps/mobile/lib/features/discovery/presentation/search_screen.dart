@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../design_system/tokens/app_colors.dart';
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../catalogue/domain/catalogue_models.dart';
 import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
@@ -55,7 +55,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Widget build(BuildContext context) {
     final search = ref.watch(catalogueSearchProvider);
     return Material(
-      color: Colors.black,
+      key: const ValueKey('search-theme-surface'),
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: CatalogueArtworkRefreshScope(
         onRetry: () => ref.read(catalogueSearchProvider.notifier).retry(),
         child: SafeArea(
@@ -73,7 +74,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 child: Text(
                   'Search',
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    color: Colors.white,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
@@ -106,7 +106,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                             icon: const Icon(Icons.close_rounded),
                           ),
                     filled: true,
-                    fillColor: const Color(0xFF1A1B20),
+                    fillColor: context.tobyColors.elevatedSurface,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(24),
                       borderSide: BorderSide.none,
@@ -149,9 +149,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   );
 
   Widget _body(AsyncValue<SearchState> search) => search.when(
-    loading: () => const Center(
-      child: CircularProgressIndicator(color: AppColors.brandBlue),
-    ),
+    loading: () => const Center(child: CircularProgressIndicator()),
     error: (_, _) => DiscoveryMessageState(
       title: 'Search is offline',
       message: 'Check your connection, then try your search again.',

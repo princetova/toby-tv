@@ -80,6 +80,30 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Who’s watching?'), findsNothing);
+    expect(find.byType(ProfileEducationScreen), findsNothing);
+  });
+
+  testWidgets('returning sign-in routes directly to profile entry', (
+    tester,
+  ) async {
+    final controller = _RouterAuthController.unauthenticated();
+    final container = await _pumpApp(tester, controller);
+    await container.read(authControllerProvider.future);
+
+    container
+        .read(appRouterProvider)
+        .goNamed(AppRoutes.signInPasswordName, extra: 'viewer@example.com');
+    await tester.pumpAndSettle();
+    controller.authenticate();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FoundationScreen), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('profile-entry-cinematic-layout')),
+      findsOneWidget,
+    );
+    expect(find.byType(ProfileEducationScreen), findsNothing);
+    expect(find.byType(NotificationInvitationScreen), findsNothing);
   });
 
   testWidgets('signing out returns to onboarding', (tester) async {
@@ -341,6 +365,10 @@ class _RouterAuthController extends AuthController {
   }
 
   void complete(AuthState value) => _restoration!.complete(value);
+
+  void authenticate() {
+    state = const AsyncData(AuthState.authenticated(restoredUser));
+  }
 
   @override
   Future<void> signOut() async {

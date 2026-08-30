@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
@@ -172,11 +173,14 @@ class _FinishSignUpScreenState extends ConsumerState<FinishSignUpScreen> {
               textInputAction: TextInputAction.next,
               autofillHints: const [AutofillHints.email],
             ),
-            const Padding(
-              padding: EdgeInsets.only(top: 7, left: 2),
+            Padding(
+              padding: const EdgeInsets.only(top: 7, left: 2),
               child: Text(
                 'We’ll email you with verification and important account updates.',
-                style: TextStyle(color: AppColors.muted, height: 1.35),
+                style: TextStyle(
+                  color: context.tobyColors.secondaryText,
+                  height: 1.35,
+                ),
               ),
             ),
             const SizedBox(height: AppSpacing.medium),
@@ -268,10 +272,10 @@ class _FinishSignUpScreenState extends ConsumerState<FinishSignUpScreen> {
               controlAffinity: ListTileControlAffinity.leading,
               contentPadding: EdgeInsets.zero,
               activeColor: AppColors.brandBlue,
-              title: const Text(
+              title: Text(
                 'Send me occasional TOBY TV news, new-release updates and recommendations.',
                 style: TextStyle(
-                  color: Colors.white,
+                  color: context.tobyColors.primaryText,
                   fontSize: 14,
                   height: 1.4,
                 ),
@@ -300,14 +304,18 @@ class _PasswordGuideLine extends StatelessWidget {
           Icon(
             satisfied ? Icons.check_circle_outline : Icons.info_outline,
             size: 16,
-            color: satisfied ? const Color(0xFF74D9A6) : AppColors.muted,
+            color: satisfied
+                ? context.tobyColors.success
+                : context.tobyColors.secondaryText,
           ),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               text,
               style: TextStyle(
-                color: satisfied ? const Color(0xFFB8EBD0) : AppColors.muted,
+                color: satisfied
+                    ? context.tobyColors.success
+                    : context.tobyColors.secondaryText,
                 fontSize: 13,
                 height: 1.3,
               ),
@@ -327,39 +335,43 @@ class _LegalAgreement extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const style = TextStyle(color: Colors.white, fontSize: 14, height: 1.4);
+    final style = TextStyle(
+      color: context.tobyColors.primaryText,
+      fontSize: 14,
+      height: 1.4,
+    );
     final linkStyle = TextButton.styleFrom(
-      foregroundColor: const Color(0xFF31A9FF),
+      foregroundColor: Theme.of(context).colorScheme.primary,
       padding: const EdgeInsets.symmetric(horizontal: 2),
       minimumSize: Size.zero,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
-    const linkTextStyle = TextStyle(
+    final linkTextStyle = TextStyle(
       fontSize: 14,
       height: 1.4,
       decoration: TextDecoration.underline,
-      decorationColor: Color(0xFF31A9FF),
+      decorationColor: Theme.of(context).colorScheme.primary,
     );
     return Wrap(
       alignment: WrapAlignment.center,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        const Text(
+        Text(
           'By selecting Agree and continue, you agree to the TOBY TV ',
           style: style,
         ),
         TextButton(
           onPressed: onTermsOfUse ?? () {},
           style: linkStyle,
-          child: const Text('Terms of Use', style: linkTextStyle),
+          child: Text('Terms of Use', style: linkTextStyle),
         ),
-        const Text(' and acknowledge the ', style: style),
+        Text(' and acknowledge the ', style: style),
         TextButton(
           onPressed: onPrivacyPolicy ?? () {},
           style: linkStyle,
-          child: const Text('Privacy Policy', style: linkTextStyle),
+          child: Text('Privacy Policy', style: linkTextStyle),
         ),
-        const Text('.', style: style),
+        Text('.', style: style),
       ],
     );
   }

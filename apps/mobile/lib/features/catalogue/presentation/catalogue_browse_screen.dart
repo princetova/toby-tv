@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../profile/domain/viewing_profile.dart';
@@ -57,7 +58,7 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
   Widget build(BuildContext context) {
     final catalogue = ref.watch(catalogueControllerProvider);
     final content = Material(
-      color: Colors.black,
+      color: context.tobyColors.pageBackground,
       child: catalogue.when(
         loading: _CatalogueHomeLoading.new,
         error: (_, _) => SafeArea(
@@ -92,6 +93,8 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
       variant: CatalogueArtworkVariant.backdrop,
       seed: visibleTitles.isEmpty ? 0 : visibleTitles.first.id.hashCode,
     );
+    final colors = context.tobyColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -100,11 +103,14 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
           end: Alignment.bottomCenter,
           colors: [
             Color.alphaBlend(
-              palette.first.withValues(alpha: 0.76),
-              Colors.black,
+              palette.first.withValues(alpha: isDark ? 0.38 : 0.08),
+              colors.pageBackground,
             ),
-            Color.alphaBlend(palette[1].withValues(alpha: 0.5), Colors.black),
-            Colors.black,
+            Color.alphaBlend(
+              palette[1].withValues(alpha: isDark ? 0.18 : 0.04),
+              colors.pageBackground,
+            ),
+            colors.pageBackground,
           ],
           stops: const [0, 0.34, 0.68],
         ),
@@ -189,14 +195,14 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
+        Row(
           children: [
-            TobyHomeBrand(),
-            SizedBox(width: 9),
+            const TobyHomeBrand(),
+            const SizedBox(width: 9),
             Text(
               'Home',
               style: TextStyle(
-                color: Colors.white,
+                color: context.tobyColors.primaryText,
                 fontSize: 18,
                 height: 1,
                 fontWeight: FontWeight.w800,
@@ -215,7 +221,7 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
                   key: const ValueKey('catalogue-filter-back'),
                   tooltip: 'Back to Home',
                   onPressed: _resetFilters,
-                  color: Colors.white,
+                  color: context.tobyColors.primaryText,
                   icon: const Icon(Icons.chevron_left_rounded),
                 )
               else
@@ -294,6 +300,9 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
           loadPlaybackSession: () => ref
               .read(playbackSessionRepositoryProvider)
               .create(titleId: title.id),
+          loadPlaybackSessionForQuality: (quality) => ref
+              .read(playbackSessionRepositoryProvider)
+              .create(titleId: title.id, quality: quality),
         ),
       ),
     );
@@ -320,8 +329,8 @@ class _HomePill extends StatelessWidget {
   Widget build(BuildContext context) => OutlinedButton(
     onPressed: onPressed,
     style: OutlinedButton.styleFrom(
-      foregroundColor: Colors.white,
-      side: const BorderSide(color: Colors.white70),
+      foregroundColor: context.tobyColors.primaryText,
+      side: BorderSide(color: context.tobyColors.outline),
       padding: const EdgeInsets.symmetric(horizontal: 14),
       shape: const StadiumBorder(),
     ),
@@ -364,15 +373,15 @@ class _CatalogueHomeLoading extends StatelessWidget {
               width: 390,
               height: 500,
               decoration: BoxDecoration(
-                color: const Color(0xFF202534),
+                color: context.tobyColors.elevatedSurface,
                 borderRadius: BorderRadius.circular(18),
               ),
             ),
           ),
           const SizedBox(height: 28),
-          const LinearProgressIndicator(
-            color: AppColors.brandBlue,
-            backgroundColor: Color(0xFF202534),
+          LinearProgressIndicator(
+            color: Theme.of(context).colorScheme.primary,
+            backgroundColor: context.tobyColors.outline,
           ),
         ],
       ),
@@ -392,9 +401,9 @@ class _CatalogueHomeEmpty extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.movie_filter_outlined,
-            color: AppColors.muted,
+            color: context.tobyColors.secondaryText,
             size: 58,
           ),
           const SizedBox(height: AppSpacing.medium),
@@ -404,9 +413,9 @@ class _CatalogueHomeEmpty extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: AppSpacing.small),
-          const Text(
+          Text(
             'Try another category.',
-            style: TextStyle(color: AppColors.muted),
+            style: TextStyle(color: context.tobyColors.secondaryText),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: AppSpacing.large),
@@ -430,9 +439,9 @@ class _DeferredCategoryState extends StatelessWidget {
         padding: const EdgeInsets.all(AppSpacing.large),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0xFF151515),
+            color: context.tobyColors.layeredSurface,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.white24),
+            border: Border.all(color: context.tobyColors.outline),
           ),
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.large),
@@ -453,9 +462,9 @@ class _DeferredCategoryState extends StatelessWidget {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: AppSpacing.small),
-                const Text(
+                Text(
                   'Coming in a later TOBY TV milestone.',
-                  style: TextStyle(color: AppColors.muted),
+                  style: TextStyle(color: context.tobyColors.secondaryText),
                   textAlign: TextAlign.center,
                 ),
               ],

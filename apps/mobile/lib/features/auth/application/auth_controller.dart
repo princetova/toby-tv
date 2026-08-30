@@ -44,8 +44,7 @@ class AuthController extends AsyncNotifier<AuthState> {
       if (!identity.emailVerified) {
         return AuthState.awaitingVerification(email: identity.email);
       }
-      final token = await _firebase.getIdToken(forceRefresh: true);
-      final user = await _repository.getCurrentUser(token);
+      final user = await _loadCurrentUserWithFreshToken();
       return AuthState.authenticated(user);
     } catch (_) {
       await _safeFirebaseSignOut();
@@ -131,8 +130,7 @@ class AuthController extends AsyncNotifier<AuthState> {
         );
         return false;
       }
-      final token = await _firebase.getIdToken(forceRefresh: true);
-      final user = await _repository.getCurrentUser(token);
+      final user = await _loadCurrentUserWithFreshToken();
       state = AsyncData(AuthState.authenticated(user));
       return true;
     } catch (error, stackTrace) {
@@ -154,11 +152,13 @@ class AuthController extends AsyncNotifier<AuthState> {
         );
         return LoginOutcome.verificationRequired;
       }
-      final token = await _firebase.getIdToken(forceRefresh: true);
-      final user = await _repository.getCurrentUser(token);
+      final user = await _loadCurrentUserWithFreshToken();
       state = AsyncData(AuthState.authenticated(user));
       return LoginOutcome.authenticated;
     } catch (error, stackTrace) {
+      if (_isAuthenticationRejection(error)) {
+        await _safeFirebaseSignOut();
+      }
       state = AsyncError(error, stackTrace);
       return LoginOutcome.failed;
     }
@@ -186,5 +186,34 @@ class AuthController extends AsyncNotifier<AuthState> {
     } catch (_) {
       // The local app still returns to an unauthenticated state.
     }
+  }
+
+  Future<AuthUser> _loadCurrentUserWithFreshToken() async {
+    final token = await _firebase.getIdToken(forceRefresh: true);
+    try {
+      return await _repository.getCurrentUser(token);
+    } on AuthApiException catch (error) {
+      if (!_isAuthenticationRejection(error)) {
+        rethrow;
+      }
+      final refreshedToken = await _firebase.getIdToken(forceRefresh: true);
+      return _repository.getCurrentUser(refreshedToken);
+    }
+  }
+
+  bool _isAuthenticationRejection(Object error) {
+    return error is AuthApiException &&
+        const {
+          'UNAUTHORIZED',
+          'AUTH_TOKEN_MISSING',
+          'AUTH_TOKEN_MALFORMED',
+          'AUTH_TOKEN_EXPIRED',
+          'AUTH_TOKEN_REVOKED',
+          'AUTH_TOKEN_INVALID',
+          'AUTH_TOKEN_PROJECT_MISMATCH',
+          'AUTH_TOKEN_NOT_YET_VALID',
+          'AUTH_TOKEN_SIGNATURE_INVALID',
+          'AUTH_ADMIN_CONFIGURATION_ERROR',
+        }.contains(error.code);
   }
 }

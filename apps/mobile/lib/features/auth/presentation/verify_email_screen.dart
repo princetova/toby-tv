@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
@@ -105,9 +106,13 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
             semanticLabel: 'Verification email sent',
           ),
           const SizedBox(height: AppSpacing.medium),
-          const Text(
+          Text(
             'We sent a verification link to your email. Open the link, then return to TOBY TV and check your status.',
-            style: TextStyle(color: Colors.white, fontSize: 16, height: 1.45),
+            style: TextStyle(
+              color: context.tobyColors.primaryText,
+              fontSize: 16,
+              height: 1.45,
+            ),
           ),
           const SizedBox(height: AppSpacing.large),
           TobyPrimaryButton(
@@ -122,16 +127,16 @@ class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
           TextButton(
             onPressed: isBusy ? null : _resend,
             style: TextButton.styleFrom(
-              foregroundColor: Colors.white,
-              disabledForegroundColor: AppColors.muted,
+              foregroundColor: Theme.of(context).colorScheme.primary,
+              disabledForegroundColor: context.tobyColors.secondaryText,
             ),
             child: _isResending
                 ? const Text('Sending...')
-                : const Text(
+                : Text(
                     'Resend verification email',
                     style: TextStyle(
                       decoration: TextDecoration.underline,
-                      decorationColor: Colors.white,
+                      decorationColor: Theme.of(context).colorScheme.primary,
                     ),
                   ),
           ),

@@ -1,0 +1,279 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:toby_tv/app/theme/app_theme.dart';
+import 'package:toby_tv/features/downloads/application/download_session_controller.dart';
+import 'package:toby_tv/features/downloads/application/local_download_manager.dart';
+import 'package:toby_tv/features/downloads/data/download_session_repository.dart';
+import 'package:toby_tv/features/downloads/data/download_transport.dart';
+import 'package:toby_tv/features/downloads/data/local_download_store.dart';
+import 'package:toby_tv/features/downloads/domain/download_session.dart';
+import 'package:toby_tv/features/downloads/domain/local_download.dart';
+import 'package:toby_tv/features/downloads/presentation/offline_movie_player_screen.dart';
+import 'package:toby_tv/features/downloads/presentation/offline_playback_driver.dart';
+import 'package:toby_tv/features/profile/presentation/downloads_screen.dart';
+
+const titleId = '10000000-0000-4000-8000-000000000001';
+
+void main() {
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null);
+  });
+
+  testWidgets(
+    'Downloads uses persisted manager state and local-file playback',
+    (tester) async {
+      final path = '/private/offline/movie.mp4';
+      final store = _MemoryStore(
+        records: [completeRecord(path)],
+        existingPaths: {path},
+      );
+      final driver = _OfflineDriver();
+      await tester.pumpWidget(
+        _app(store, DownloadsScreen(offlineDriverFactory: (_) => driver)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Offline Test Movie'), findsOneWidget);
+      expect(find.text('720p'), findsOneWidget);
+      expect(find.text('Available offline'), findsOneWidget);
+
+      await tester.tap(find.text('Play'));
+      for (var index = 0; index < 12; index++) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+
+      expect(find.byType(OfflineMoviePlayerScreen), findsOneWidget);
+      expect(driver.initializeCalls, 1);
+      await tester.tap(find.byKey(const ValueKey('offline-player-play-pause')));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(driver.playCalls, 1);
+      expect(driver.pauseCalls, 1);
+    },
+  );
+
+  testWidgets('missing completed file is never labelled available offline', (
+    tester,
+  ) async {
+    final store = _MemoryStore(records: [completeRecord('/missing/movie.mp4')]);
+    await tester.pumpWidget(_app(store, const DownloadsScreen()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Available offline'), findsNothing);
+    expect(find.textContaining('missing'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('failed item retries from zero and delete removes its record', (
+    tester,
+  ) async {
+    final store = _MemoryStore(records: [failedRecord()]);
+    await tester.pumpWidget(_app(store, const DownloadsScreen()));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('interrupted'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Available offline'), findsOneWidget);
+
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove download?'), findsOneWidget);
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(find.text('No downloaded titles'), findsOneWidget);
+    expect(store.records, isEmpty);
+  });
+}
+
+Widget _app(LocalDownloadStore store, Widget child) => ProviderScope(
+  overrides: [
+    localDownloadStoreProvider.overrideWithValue(store),
+    downloadSessionRepositoryProvider.overrideWithValue(
+      _Sessions(readySession()),
+    ),
+    downloadTransportProvider.overrideWithValue(_Transport()),
+    downloadProgressThrottleProvider.overrideWithValue(Duration.zero),
+  ],
+  child: MaterialApp(theme: AppTheme.dark, home: child),
+);
+
+LocalDownloadRecord completeRecord(String path) => LocalDownloadRecord(
+  id: LocalDownloadRecord.stableId(titleId, DownloadQuality.p720),
+  titleId: titleId,
+  title: 'Offline Test Movie',
+  quality: DownloadQuality.p720,
+  status: LocalDownloadStatus.complete,
+  progress: 1,
+  bytesReceived: 3,
+  totalBytes: 3,
+  localFilePath: path,
+  createdAt: DateTime.utc(2026),
+  completedAt: DateTime.utc(2026),
+);
+
+LocalDownloadRecord failedRecord() => LocalDownloadRecord(
+  id: LocalDownloadRecord.stableId(titleId, DownloadQuality.p720),
+  titleId: titleId,
+  title: 'Offline Test Movie',
+  quality: DownloadQuality.p720,
+  status: LocalDownloadStatus.failed,
+  progress: 0,
+  bytesReceived: 0,
+  createdAt: DateTime.utc(2026),
+  failureMessage: 'Download interrupted. Retry to start again.',
+);
+
+DownloadSession readySession() => DownloadSession(
+  status: DownloadSessionStatus.ready,
+  quality: DownloadQuality.p720,
+  message: 'Ready',
+  downloadUri: Uri.parse(
+    'https://stream.mux.com/protected/720p.mp4?token=unit-test-token',
+  ),
+  expiresAt: DateTime.now().add(const Duration(hours: 1)),
+);
+
+class _MemoryStore implements LocalDownloadStore {
+  _MemoryStore({List<LocalDownloadRecord>? records, Set<String>? existingPaths})
+    : records = [...?records],
+      existingPaths = {...?existingPaths};
+
+  List<LocalDownloadRecord> records;
+  final Set<String> existingPaths;
+  final Map<String, List<int>> parts = {};
+
+  @override
+  bool get supported => true;
+
+  @override
+  Future<bool> fileExists(String path) async => existingPaths.contains(path);
+
+  @override
+  Future<List<LocalDownloadRecord>> load() async => [...records];
+
+  @override
+  Future<LocalDownloadByteSink> openPart(String recordId) async {
+    parts[recordId] = [];
+    return _Sink(parts[recordId]!);
+  }
+
+  @override
+  Future<String> promotePart(String recordId) async {
+    final path = '/private/offline/$recordId.mp4';
+    parts.remove(recordId);
+    existingPaths.add(path);
+    return path;
+  }
+
+  @override
+  Future<void> removeFile(String path) async => existingPaths.remove(path);
+
+  @override
+  Future<void> removePart(String recordId) async => parts.remove(recordId);
+
+  @override
+  Future<void> save(List<LocalDownloadRecord> records) async {
+    this.records = [...records];
+  }
+}
+
+class _Sink implements LocalDownloadByteSink {
+  _Sink(this.bytes);
+  final List<int> bytes;
+
+  @override
+  Future<void> add(List<int> value) async => bytes.addAll(value);
+
+  @override
+  Future<void> close() async {}
+}
+
+class _Sessions implements DownloadSessionRepository {
+  _Sessions(this.session);
+  final DownloadSession session;
+
+  @override
+  Future<DownloadSession> create({
+    required String titleId,
+    required DownloadQuality quality,
+  }) async => session;
+}
+
+class _Transport implements DownloadTransport {
+  @override
+  Future<DownloadTransferResult> transfer({
+    required Uri uri,
+    required LocalDownloadByteSink sink,
+    required DownloadCancellation cancellation,
+    required DownloadProgress onProgress,
+  }) async {
+    await sink.add([1, 2, 3]);
+    onProgress(3, 3);
+    return const DownloadTransferResult(bytesReceived: 3, totalBytes: 3);
+  }
+}
+
+class _OfflineDriver extends OfflinePlaybackDriver {
+  var initializeCalls = 0;
+  var playCalls = 0;
+  var pauseCalls = 0;
+  final speedValues = <double>[];
+  var _snapshot = const OfflinePlaybackSnapshot();
+
+  @override
+  OfflinePlaybackSnapshot get snapshot => _snapshot;
+
+  @override
+  Widget buildVideo() => const ColoredBox(color: Colors.black);
+
+  @override
+  Future<void> close() async {}
+
+  @override
+  Future<void> initialize() async {
+    initializeCalls += 1;
+    _snapshot = const OfflinePlaybackSnapshot(
+      initialized: true,
+      duration: Duration(minutes: 10),
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> pause() async {
+    pauseCalls += 1;
+    _snapshot = OfflinePlaybackSnapshot(
+      initialized: true,
+      playing: false,
+      duration: _snapshot.duration,
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> play() async {
+    playCalls += 1;
+    _snapshot = OfflinePlaybackSnapshot(
+      initialized: true,
+      playing: true,
+      duration: _snapshot.duration,
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> seekTo(Duration position) async {}
+
+  @override
+  Future<void> setPlaybackSpeed(double speed) async {
+    speedValues.add(speed);
+  }
+}

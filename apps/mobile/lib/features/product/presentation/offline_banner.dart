@@ -2,7 +2,6 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 
 final onlineStatusProvider = StreamProvider<bool>((ref) async* {
@@ -26,22 +25,29 @@ class GlobalOfflineBanner extends ConsumerWidget {
       liveRegion: true,
       label: 'You are offline',
       child: Material(
-        color: AppColors.primaryContainer,
-        child: const SafeArea(
+        color: Theme.of(context).colorScheme.primaryContainer,
+        child: SafeArea(
           bottom: false,
           child: Padding(
-            padding: EdgeInsets.symmetric(
+            padding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.medium,
               vertical: AppSpacing.small,
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.cloud_off_rounded, size: 18),
-                SizedBox(width: AppSpacing.small),
+                Icon(
+                  Icons.cloud_off_rounded,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                ),
+                const SizedBox(width: AppSpacing.small),
                 Flexible(
                   child: Text(
                     'Offline — some TOBY TV features may be unavailable.',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    ),
                   ),
                 ),
               ],

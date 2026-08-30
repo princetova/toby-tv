@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,6 +7,10 @@ import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../application/catalogue_controller.dart';
 import '../domain/catalogue_models.dart';
 import '../../discovery/data/discovery_repository.dart';
+import '../../downloads/application/local_download_manager.dart';
+import '../../downloads/data/download_session_repository.dart';
+import '../../downloads/domain/download_session.dart';
+import '../../downloads/domain/local_download.dart';
 import '../../playback/application/playback_session_controller.dart';
 import 'movie_player_screen.dart';
 import 'widgets/catalogue_detail_layout.dart';
@@ -16,17 +22,20 @@ class MovieDetailsScreen extends ConsumerWidget {
     required this.slug,
     this.driverFactory = createMoviePlaybackDriver,
     this.discoveryRepository,
+    this.downloadRepository,
     super.key,
   });
   final String slug;
   final MoviePlaybackDriverFactory driverFactory;
   final DiscoveryRepository? discoveryRepository;
+  final DownloadSessionRepository? downloadRepository;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final movie = ref.watch(movieDetailsProvider(slug));
     return Scaffold(
-      backgroundColor: Colors.black,
+      key: const ValueKey('movie-details-theme-surface'),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: movie.when(
         loading: () => const CatalogueLoadingState(detail: true),
         error: (_, _) => CatalogueErrorState(
@@ -34,38 +43,68 @@ class MovieDetailsScreen extends ConsumerWidget {
         ),
         data: (value) {
           final playbackAvailable = value.playbackAvailable;
+          final playAction = TobyPrimaryButton(
+            label: playbackAvailable ? 'Play' : 'Playback unavailable',
+            fullWidth: true,
+            onPressed: !playbackAvailable
+                ? null
+                : () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => MoviePlayerScreen(
+                        title: value.title,
+                        titleId: value.id,
+                        loadPlaybackSession: () => ref
+                            .read(playbackSessionRepositoryProvider)
+                            .create(titleId: value.id),
+                        loadPlaybackSessionForQuality: (quality) => ref
+                            .read(playbackSessionRepositoryProvider)
+                            .create(titleId: value.id, quality: quality),
+                        driverFactory: driverFactory,
+                        loadProgress: discoveryRepository == null
+                            ? null
+                            : () => discoveryRepository!.progress(value.id),
+                        saveProgress: discoveryRepository == null
+                            ? null
+                            : (position, duration) =>
+                                  discoveryRepository!.saveProgress(
+                                    value.id,
+                                    position: position,
+                                    duration: duration,
+                                  ),
+                      ),
+                    ),
+                  ),
+          );
+          final downloadAction = _MovieDownloadAction(
+            titleId: value.id,
+            title: value.title,
+            enabled: playbackAvailable,
+            repository: downloadRepository,
+          );
           return CatalogueArtworkRefreshScope(
             onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
             child: CatalogueDetailLayout(
               title: value,
-              action: TobyPrimaryButton(
-                label: playbackAvailable ? 'Play' : 'Playback unavailable',
-                fullWidth: true,
-                onPressed: !playbackAvailable
-                    ? null
-                    : () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => MoviePlayerScreen(
-                            title: value.title,
-                            titleId: value.id,
-                            loadPlaybackSession: () => ref
-                                .read(playbackSessionRepositoryProvider)
-                                .create(titleId: value.id),
-                            driverFactory: driverFactory,
-                            loadProgress: discoveryRepository == null
-                                ? null
-                                : () => discoveryRepository!.progress(value.id),
-                            saveProgress: discoveryRepository == null
-                                ? null
-                                : (position, duration) =>
-                                      discoveryRepository!.saveProgress(
-                                        value.id,
-                                        position: position,
-                                        duration: duration,
-                                      ),
-                          ),
-                        ),
-                      ),
+              action: LayoutBuilder(
+                builder: (context, constraints) {
+                  if (constraints.maxWidth >= 600) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: playAction),
+                        const SizedBox(width: 12),
+                        Expanded(child: downloadAction),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [
+                      playAction,
+                      const SizedBox(height: 12),
+                      downloadAction,
+                    ],
+                  );
+                },
               ),
               children: [
                 if (value.attributionText != null)
@@ -74,6 +113,176 @@ class MovieDetailsScreen extends ConsumerWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _MovieDownloadAction extends ConsumerStatefulWidget {
+  const _MovieDownloadAction({
+    required this.titleId,
+    required this.title,
+    required this.enabled,
+    this.repository,
+  });
+
+  final String titleId;
+  final String title;
+  final bool enabled;
+  final DownloadSessionRepository? repository;
+
+  @override
+  ConsumerState<_MovieDownloadAction> createState() =>
+      _MovieDownloadActionState();
+}
+
+class _MovieDownloadActionState extends ConsumerState<_MovieDownloadAction> {
+  DownloadQuality? _selectedQuality;
+
+  Future<void> _chooseQuality() async {
+    final quality = await showModalBottomSheet<DownloadQuality>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          key: const ValueKey('download-quality-sheet'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 22, 24, 8),
+              child: Text(
+                'Download quality',
+                style: Theme.of(
+                  sheetContext,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              ),
+            ),
+            for (final option in DownloadQuality.values)
+              ListTile(
+                key: ValueKey('download-quality-${option.name}'),
+                minTileHeight: 56,
+                title: Text(option.label),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.pop(sheetContext, option),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || quality == null) return;
+    setState(() => _selectedQuality = quality);
+    unawaited(
+      ref
+          .read(localDownloadManagerProvider.notifier)
+          .start(
+            titleId: widget.titleId,
+            title: widget.title,
+            quality: quality,
+            repository: widget.repository,
+          ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final localState = _selectedQuality == null
+        ? null
+        : ref.watch(localDownloadManagerProvider);
+    final recordId = _selectedQuality == null
+        ? null
+        : LocalDownloadRecord.stableId(widget.titleId, _selectedQuality!);
+    final localRecord = recordId == null
+        ? null
+        : localState!.records
+              .where((record) => record.id == recordId)
+              .firstOrNull;
+    final transferActive =
+        localRecord?.status == LocalDownloadStatus.queued ||
+        localRecord?.status == LocalDownloadStatus.downloading;
+    final statusMessage = switch (localRecord?.status) {
+      LocalDownloadStatus.queued => 'Preparing download…',
+      LocalDownloadStatus.checkAgain =>
+        localRecord?.failureMessage ??
+            'Your download is still being prepared. Check again.',
+      LocalDownloadStatus.unavailable =>
+        localRecord?.failureMessage ?? 'This download is unavailable.',
+      LocalDownloadStatus.downloading =>
+        'Downloading… ${((localRecord?.progress ?? 0) * 100).round()}%',
+      LocalDownloadStatus.failed =>
+        localRecord?.failureMessage ?? 'Download interrupted. Try again.',
+      LocalDownloadStatus.complete => 'Downloaded',
+      null => null,
+    };
+    return Semantics(
+      container: true,
+      label: 'Offline download preparation',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: const ValueKey('movie-download-action'),
+              onPressed: !widget.enabled || transferActive
+                  ? null
+                  : _chooseQuality,
+              icon: const Icon(Icons.download_rounded),
+              label: const Text('Download'),
+            ),
+          ),
+          if (localRecord != null) ...[
+            const SizedBox(height: 10),
+            if (transferActive)
+              LinearProgressIndicator(
+                value:
+                    localRecord.status == LocalDownloadStatus.downloading &&
+                        localRecord.totalBytes != null
+                    ? localRecord.progress
+                    : null,
+              ),
+            if (transferActive) const SizedBox(height: 8),
+            Text(
+              statusMessage ?? '',
+              key: const ValueKey('movie-download-status'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: localRecord.status == LocalDownloadStatus.failed
+                    ? Theme.of(context).colorScheme.error
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (transferActive && recordId != null)
+              Align(
+                alignment: Alignment.center,
+                child: TextButton(
+                  key: const ValueKey('movie-download-cancel'),
+                  onPressed: () => ref
+                      .read(localDownloadManagerProvider.notifier)
+                      .cancel(recordId),
+                  child: const Text('Cancel'),
+                ),
+              )
+            else if ((localRecord.status == LocalDownloadStatus.failed ||
+                    localRecord.status == LocalDownloadStatus.checkAgain) &&
+                recordId != null)
+              Align(
+                alignment: Alignment.center,
+                child: TextButton(
+                  key: const ValueKey('movie-local-download-retry'),
+                  onPressed: () => ref
+                      .read(localDownloadManagerProvider.notifier)
+                      .retry(recordId),
+                  child: Text(
+                    localRecord.status == LocalDownloadStatus.checkAgain
+                        ? 'Check again'
+                        : 'Retry',
+                  ),
+                ),
+              ),
+          ],
+        ],
       ),
     );
   }
@@ -111,7 +320,7 @@ class _ContentInformation extends StatelessWidget {
             const SizedBox(height: 6),
             SelectableText(
               title.rightsSourceUrl!,
-              style: const TextStyle(color: Colors.lightBlueAccent),
+              style: TextStyle(color: Theme.of(context).colorScheme.primary),
             ),
           ],
         ],

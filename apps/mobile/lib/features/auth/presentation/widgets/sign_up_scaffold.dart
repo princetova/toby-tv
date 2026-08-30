@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/tokens/app_spacing.dart';
 
 class SignUpScaffold extends StatelessWidget {
@@ -23,7 +24,7 @@ class SignUpScaffold extends StatelessWidget {
       child: Scaffold(
         key: const ValueKey('sign-up-scaffold'),
         resizeToAvoidBottomInset: true,
-        backgroundColor: Colors.black,
+        backgroundColor: context.tobyColors.pageBackground,
         body: DecoratedBox(
           decoration: const BoxDecoration(
             gradient: LinearGradient(
@@ -47,7 +48,7 @@ class SignUpScaffold extends StatelessWidget {
                           top: Radius.circular(34),
                         ),
                         child: ColoredBox(
-                          color: Colors.black,
+                          color: context.tobyColors.pageBackground,
                           child: Material(
                             color: Colors.transparent,
                             child: Column(
@@ -96,9 +97,7 @@ class _SignUpHeader extends StatelessWidget {
     return Container(
       height: 64,
       decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: Colors.white.withValues(alpha: 0.24)),
-        ),
+        border: Border(bottom: BorderSide(color: context.tobyColors.outline)),
       ),
       child: Stack(
         fit: StackFit.expand,
@@ -109,9 +108,9 @@ class _SignUpHeader extends StatelessWidget {
               tooltip: 'Back',
               onPressed: onBack,
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              icon: const Icon(
+              icon: Icon(
                 Icons.arrow_back_ios_new_rounded,
-                color: Colors.white,
+                color: context.tobyColors.primaryText,
                 size: 23,
               ),
             ),
@@ -125,8 +124,8 @@ class _SignUpHeader extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: context.tobyColors.primaryText,
                     fontSize: 24,
                     fontWeight: FontWeight.w700,
                   ),

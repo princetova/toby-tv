@@ -12,6 +12,7 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
 } from 'class-validator';
 
 const trimmed = ({ value }: { value: unknown }) =>
@@ -43,12 +44,67 @@ export class AdminEvidenceIdDto {
   evidenceId!: string;
 }
 
+export class AdminArtworkParamsDto extends AdminTitleIdDto {
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.toUpperCase() : value,
+  )
+  @IsIn(['POSTER', 'BACKDROP'])
+  type!: 'POSTER' | 'BACKDROP';
+}
+
+export class CreateArtworkUploadSessionDto {
+  @IsIn(['image/jpeg', 'image/png', 'image/webp'])
+  mimeType!: 'image/jpeg' | 'image/png' | 'image/webp';
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10 * 1024 * 1024)
+  fileSizeBytes!: number;
+}
+
+export class CompleteArtworkUploadDto {
+  @Transform(trimmed)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  storageKey!: string;
+}
+
+export class CreateCatalogueTitleDto {
+  @IsIn(['MOVIE', 'SERIES'])
+  kind!: 'MOVIE' | 'SERIES';
+
+  @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(200)
+  title!: string;
+
+  @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(5000)
+  synopsis!: string;
+
+  @Type(() => Number) @IsInt() @Min(1888) @Max(2200)
+  releaseYear!: number;
+
+  @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(16)
+  maturityRating!: string;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(32767)
+  runtimeMinutes?: number;
+
+  @IsOptional() @IsArray() @ArrayMaxSize(12)
+  @Transform(({ value }) => Array.isArray(value) ? value.map((item) => String(item).trim()).filter(Boolean) : value)
+  @IsString({ each: true }) @MaxLength(80, { each: true })
+  genres?: string[];
+}
+
 export class UpdateCatalogueMetadataDto {
   @IsOptional() @Transform(trimmed) @IsString() @MaxLength(200) title?: string;
   @IsOptional() @Transform(trimmed) @IsString() @MaxLength(5000) synopsis?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1888) @Max(2200) releaseYear?: number;
   @IsOptional() @Transform(trimmed) @IsString() @MaxLength(16) maturityRating?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(32767) runtimeMinutes?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(12)
+  @Transform(({ value }) => Array.isArray(value) ? value.map((item) => String(item).trim()).filter(Boolean) : value)
+  @IsString({ each: true }) @MaxLength(80, { each: true }) genres?: string[];
   @IsOptional() @IsISO8601({ strict: true }) availableFrom?: string;
   @IsOptional() @IsISO8601({ strict: true }) availableUntil?: string;
 }

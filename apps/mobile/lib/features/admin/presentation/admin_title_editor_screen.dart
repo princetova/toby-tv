@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../design_system/tokens/app_colors.dart';
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../application/admin_controller.dart';
 import '../domain/admin_models.dart';
+import 'admin_artwork_panel.dart';
 
 class AdminTitleEditorScreen extends ConsumerStatefulWidget {
   const AdminTitleEditorScreen({
@@ -66,9 +67,7 @@ class _AdminTitleEditorScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: Colors.black,
         title: const Text('Title operations'),
         actions: [
           IconButton(
@@ -111,14 +110,16 @@ class _AdminTitleEditorScreenState
                             title.title,
                             style: Theme.of(context).textTheme.headlineMedium
                                 ?.copyWith(
-                                  color: Colors.white,
+                                  color: context.tobyColors.primaryText,
                                   fontWeight: FontWeight.w800,
                                 ),
                           ),
                           const SizedBox(height: 6),
                           Text(
                             '${title.releaseYear} • ${title.maturityRating}',
-                            style: const TextStyle(color: AppColors.muted),
+                            style: TextStyle(
+                              color: context.tobyColors.secondaryText,
+                            ),
                           ),
                         ],
                       ),
@@ -171,18 +172,24 @@ class _AdminTitleEditorScreenState
                   },
                 ),
                 const SizedBox(height: AppSpacing.extraLarge),
+                AdminArtworkPanel(
+                  title: title,
+                  editable: widget.role != AdminRole.rightsReviewer,
+                  onChanged: _reload,
+                ),
+                const SizedBox(height: AppSpacing.extraLarge),
                 Text(
                   'Immutable audit timeline',
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: Colors.white,
+                    color: context.tobyColors.primaryText,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 12),
                 if (audit.isEmpty)
-                  const Text(
+                  Text(
                     'No administrative actions have been recorded.',
-                    style: TextStyle(color: AppColors.muted),
+                    style: TextStyle(color: context.tobyColors.secondaryText),
                   )
                 else
                   ...audit.map((event) => _AuditTile(event: event)),
@@ -208,7 +215,6 @@ class _AdminTitleEditorScreenState
     final submit = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: const Color(0xFF1B1B1E),
         title: const Text('Add rights evidence'),
         content: SizedBox(
           width: 560,
@@ -243,11 +249,14 @@ class _AdminTitleEditorScreenState
                     required: false,
                     maxLines: 3,
                   ),
-                  const Align(
+                  Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
                       'Store only a reference here—never upload a rights document or media binary to PostgreSQL.',
-                      style: TextStyle(color: AppColors.muted, fontSize: 12),
+                      style: TextStyle(
+                        color: dialogContext.tobyColors.secondaryText,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                 ],
@@ -272,6 +281,12 @@ class _AdminTitleEditorScreenState
       ),
     );
     if (submit == true) {
+      // Allow the dialog route and its Form/TextField dependencies
+      // to fully detach before rebuilding the title screen.
+      await WidgetsBinding.instance.endOfFrame;
+
+      if (!mounted) return;
+
       await _run(
         () => ref.read(adminRepositoryProvider).createEvidence(title.id, {
           'licensor': licensor.text.trim(),
@@ -291,6 +306,7 @@ class _AdminTitleEditorScreenState
         }),
       );
     }
+    await WidgetsBinding.instance.endOfFrame;
     for (final controller in [
       licensor,
       licence,
@@ -336,14 +352,15 @@ class _AdminTitleEditorScreenState
   }
 
   String _actionLabel(String action) => switch (action) {
-    'submit-review' => 'Submit for review',
-    'approve' => 'Approve rights',
-    'reject' => 'Reject rights',
-    'publish' => 'Publish title',
-    'unpublish' => 'Unpublish title',
-    'archive' => 'Archive title',
-    _ => action,
-  };
+  'submit-review' => 'Submit for review',
+  'approve' => 'Approve rights',
+  'reject' => 'Reject rights',
+  'publish' => 'Publish title',
+  'unpublish' => 'Unpublish title',
+  'archive' => 'Archive title',
+  'restore' => 'Restore title',
+  _ => action,
+};
 }
 
 class _MetadataPanel extends StatefulWidget {
@@ -365,6 +382,7 @@ class _MetadataPanelState extends State<_MetadataPanel> {
   late final TextEditingController year;
   late final TextEditingController rating;
   late final TextEditingController runtime;
+  late final TextEditingController genres;
   final formKey = GlobalKey<FormState>();
   @override
   void initState() {
@@ -377,6 +395,7 @@ class _MetadataPanelState extends State<_MetadataPanel> {
     runtime = TextEditingController(
       text: value.runtimeMinutes?.toString() ?? '',
     );
+    genres = TextEditingController(text: value.genres.join(', '));
   }
 
   @override
@@ -386,6 +405,7 @@ class _MetadataPanelState extends State<_MetadataPanel> {
     year.dispose();
     rating.dispose();
     runtime.dispose();
+    genres.dispose();
     super.dispose();
   }
 
@@ -430,6 +450,12 @@ class _MetadataPanelState extends State<_MetadataPanel> {
             required: false,
             number: true,
           ),
+          _Field(
+            controller: genres,
+            label: 'Genres (comma separated)',
+            enabled: widget.editable,
+            required: false,
+          ),
           if (widget.editable)
             Align(
               alignment: Alignment.centerRight,
@@ -443,6 +469,11 @@ class _MetadataPanelState extends State<_MetadataPanel> {
                       'maturityRating': rating.text.trim(),
                       if (runtime.text.trim().isNotEmpty)
                         'runtimeMinutes': int.parse(runtime.text),
+                      'genres': genres.text
+                          .split(',')
+                          .map((value) => value.trim())
+                          .where((value) => value.isNotEmpty)
+                          .toList(),
                     });
                   }
                 },
@@ -490,7 +521,8 @@ class _RightsPanel extends StatelessWidget {
           else
             ...title.evidence.map(
               (item) => Card(
-                color: const Color(0xFF101114),
+                color: context.tobyColors.elevatedSurface,
+                surfaceTintColor: Colors.transparent,
                 child: ListTile(
                   title: Text(item.licenceType),
                   subtitle: Text(
@@ -534,23 +566,31 @@ class _RightsPanel extends StatelessWidget {
                   child: const Text('Reject'),
                 ),
               ],
-              if (canPublish && title.state == 'APPROVED')
-                FilledButton(
-                  onPressed: () => onLifecycle('publish', const {}),
-                  child: const Text('Publish'),
-                ),
-              if (canPublish && title.state == 'PUBLISHED')
-                OutlinedButton(
-                  onPressed: () => onLifecycle('unpublish', const {}),
-                  child: const Text('Unpublish'),
-                ),
-              if (canPublish &&
-                  title.state != 'PUBLISHED' &&
-                  title.state != 'ARCHIVED')
-                TextButton(
-                  onPressed: () => onLifecycle('archive', const {}),
-                  child: const Text('Archive'),
-                ),
+             if (canPublish && title.state == 'APPROVED')
+  FilledButton(
+    onPressed: () => onLifecycle('publish', const {}),
+    child: const Text('Publish'),
+  ),
+
+if (canPublish && title.state == 'PUBLISHED')
+  OutlinedButton(
+    onPressed: () => onLifecycle('unpublish', const {}),
+    child: const Text('Unpublish'),
+  ),
+
+if (canPublish && title.state == 'ARCHIVED')
+  FilledButton(
+    onPressed: () => onLifecycle('restore', const {}),
+    child: const Text('Restore'),
+  ),
+
+if (canPublish &&
+    title.state != 'PUBLISHED' &&
+    title.state != 'ARCHIVED')
+  TextButton(
+    onPressed: () => onLifecycle('archive', const {}),
+    child: const Text('Archive'),
+  ),
             ],
           ),
         ],
@@ -567,8 +607,8 @@ class _Panel extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
-      color: const Color(0xFF1B1B1E),
-      border: Border.all(color: const Color(0xFF383B43)),
+      color: context.tobyColors.layeredSurface,
+      border: Border.all(color: context.tobyColors.outline),
       borderRadius: BorderRadius.circular(18),
     ),
     child: Column(
@@ -629,8 +669,8 @@ class _StatusChip extends StatelessWidget {
     label: 'Status ${value.replaceAll('_', ' ')}',
     child: Chip(
       label: Text(value.replaceAll('_', ' ')),
-      backgroundColor: const Color(0xFF123D76),
-      side: const BorderSide(color: AppColors.brandBlue),
+      backgroundColor: context.tobyColors.selectedSurface,
+      side: BorderSide(color: Theme.of(context).colorScheme.primary),
     ),
   );
 }
@@ -638,16 +678,20 @@ class _StatusChip extends StatelessWidget {
 class _RightsEmpty extends StatelessWidget {
   const _RightsEmpty();
   @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.symmetric(vertical: 20),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 20),
     child: Column(
       children: [
-        Icon(Icons.gpp_maybe_outlined, color: AppColors.muted, size: 44),
-        SizedBox(height: 8),
+        Icon(
+          Icons.gpp_maybe_outlined,
+          color: context.tobyColors.secondaryText,
+          size: 44,
+        ),
+        const SizedBox(height: 8),
         Text(
           'No rights evidence. This title remains unavailable to viewers.',
           textAlign: TextAlign.center,
-          style: TextStyle(color: AppColors.muted),
+          style: TextStyle(color: context.tobyColors.secondaryText),
         ),
       ],
     ),
@@ -662,9 +706,12 @@ class _AuditTile extends StatelessWidget {
     label: '${event.action} by ${event.actorName}',
     child: ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: const CircleAvatar(
-        backgroundColor: Color(0xFF123D76),
-        child: Icon(Icons.history_rounded, color: Colors.white),
+      leading: CircleAvatar(
+        backgroundColor: context.tobyColors.selectedSurface,
+        child: Icon(
+          Icons.history_rounded,
+          color: Theme.of(context).colorScheme.primary,
+        ),
       ),
       title: Text(event.action.replaceAll('_', ' ')),
       subtitle: Text('${event.actorName} • ${event.createdAt.toLocal()}'),

@@ -12,7 +12,8 @@ export type AdminCapability =
   | 'EDIT_RIGHTS'
   | 'REVIEW_RIGHTS'
   | 'PUBLISH_CATALOGUE'
-  | 'INGEST_MEDIA';
+  | 'INGEST_MEDIA'
+  | 'MANAGE_ARTWORK';
 
 const permissions: Record<AdministratorRole, ReadonlySet<AdminCapability>> = {
   SUPER_ADMIN: new Set<AdminCapability>([
@@ -22,6 +23,7 @@ const permissions: Record<AdministratorRole, ReadonlySet<AdminCapability>> = {
     'REVIEW_RIGHTS',
     'PUBLISH_CATALOGUE',
     'INGEST_MEDIA',
+    'MANAGE_ARTWORK',
   ]),
   CONTENT_ADMIN: new Set<AdminCapability>([
     'VIEW_ADMIN',
@@ -29,6 +31,7 @@ const permissions: Record<AdministratorRole, ReadonlySet<AdminCapability>> = {
     'EDIT_RIGHTS',
     'PUBLISH_CATALOGUE',
     'INGEST_MEDIA',
+    'MANAGE_ARTWORK',
   ]),
   RIGHTS_REVIEWER: new Set<AdminCapability>(['VIEW_ADMIN', 'REVIEW_RIGHTS']),
 };

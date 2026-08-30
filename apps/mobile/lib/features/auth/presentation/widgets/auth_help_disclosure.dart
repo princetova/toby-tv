@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../design_system/tokens/app_colors.dart';
+import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/tokens/app_spacing.dart';
 
 class AuthHelpDisclosure extends StatefulWidget {
@@ -32,10 +32,10 @@ class _AuthHelpDisclosureState extends State<AuthHelpDisclosure> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
+                  Text(
                     'Get help',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: context.tobyColors.primaryText,
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                     ),
@@ -44,9 +44,9 @@ class _AuthHelpDisclosureState extends State<AuthHelpDisclosure> {
                   AnimatedRotation(
                     turns: _expanded ? 0.5 : 0,
                     duration: const Duration(milliseconds: 180),
-                    child: const Icon(
+                    child: Icon(
                       Icons.keyboard_arrow_down_rounded,
-                      color: AppColors.muted,
+                      color: context.tobyColors.secondaryText,
                       size: 20,
                     ),
                   ),
@@ -63,8 +63,8 @@ class _AuthHelpDisclosureState extends State<AuthHelpDisclosure> {
                   padding: const EdgeInsets.only(top: AppSpacing.small),
                   child: Text(
                     widget.message,
-                    style: const TextStyle(
-                      color: AppColors.muted,
+                    style: TextStyle(
+                      color: context.tobyColors.secondaryText,
                       fontSize: 14,
                       height: 1.4,
                     ),

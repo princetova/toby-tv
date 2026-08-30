@@ -42,6 +42,8 @@ Future<void> playDiscoveryTitle(
         title: title.title,
         titleId: title.id,
         loadPlaybackSession: () => playbackRepository.create(titleId: title.id),
+        loadPlaybackSessionForQuality: (quality) =>
+            playbackRepository.create(titleId: title.id, quality: quality),
         initialProgress: initialProgress,
         loadProgress: () => repository.progress(title.id),
         saveProgress: (position, duration) => repository.saveProgress(

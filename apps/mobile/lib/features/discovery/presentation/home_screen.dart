@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../catalogue/domain/catalogue_models.dart';
 import '../../catalogue/presentation/catalogue_browse_screen.dart';
@@ -30,7 +31,8 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final discovery = ref.watch(homeDiscoveryProvider);
     return Material(
-      color: Colors.black,
+      key: const ValueKey('home-theme-surface'),
+      color: context.tobyColors.pageBackground,
       child: CatalogueArtworkRefreshScope(
         onRetry: () => ref.read(homeDiscoveryProvider.notifier).retry(),
         child: discovery.when(
@@ -86,6 +88,8 @@ class _HomeContent extends ConsumerWidget {
         onAction: () => ref.read(homeDiscoveryProvider.notifier).retry(),
       );
     }
+    final colors = context.tobyColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -93,10 +97,10 @@ class _HomeContent extends ConsumerWidget {
           end: Alignment.bottomCenter,
           colors: [
             Color.alphaBlend(
-              palette.first.withValues(alpha: 0.7),
-              Colors.black,
+              palette.first.withValues(alpha: isDark ? 0.42 : 0.08),
+              colors.pageBackground,
             ),
-            Colors.black,
+            colors.pageBackground,
           ],
           stops: const [0, 0.52],
         ),
@@ -180,14 +184,14 @@ class _HomeContent extends ConsumerWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
+        Row(
           children: [
-            TobyHomeBrand(),
-            SizedBox(width: 9),
+            const TobyHomeBrand(),
+            const SizedBox(width: 9),
             Text(
               'Home',
               style: TextStyle(
-                color: Colors.white,
+                color: context.tobyColors.primaryText,
                 fontSize: 18,
                 fontWeight: FontWeight.w900,
               ),

@@ -1,0 +1,355 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../app/theme/app_theme.dart';
+import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
+import '../application/admin_controller.dart';
+import '../data/admin_artwork_upload.dart';
+import '../domain/admin_models.dart';
+
+class AdminArtworkPanel extends ConsumerStatefulWidget {
+  const AdminArtworkPanel({
+    required this.title,
+    required this.editable,
+    required this.onChanged,
+    super.key,
+  });
+
+  final AdminTitleDetail title;
+  final bool editable;
+  final VoidCallback onChanged;
+
+  @override
+  ConsumerState<AdminArtworkPanel> createState() => _AdminArtworkPanelState();
+}
+
+class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
+  final Map<AdminArtworkType, PickedAdminArtwork?> _selected = {};
+  final Map<AdminArtworkType, double> _progress = {};
+  final Set<AdminArtworkType> _busy = {};
+  final Map<AdminArtworkType, String> _errors = {};
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+      color: context.tobyColors.layeredSurface,
+      border: Border.all(color: context.tobyColors.outline),
+      borderRadius: BorderRadius.circular(18),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Artwork',
+          style: Theme.of(
+            context,
+          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Custom artwork takes priority over the protected Mux thumbnail. Removing it restores the generated or branded fallback.',
+          style: TextStyle(color: context.tobyColors.secondaryText),
+        ),
+        const SizedBox(height: 18),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final cards = AdminArtworkType.values
+                .map(
+                  (type) => SizedBox(
+                    width: constraints.maxWidth >= 760
+                        ? (constraints.maxWidth - 16) / 2
+                        : constraints.maxWidth,
+                    child: _artworkCard(type),
+                  ),
+                )
+                .toList(growable: false);
+            return Wrap(spacing: 16, runSpacing: 16, children: cards);
+          },
+        ),
+      ],
+    ),
+  );
+
+  Widget _artworkCard(AdminArtworkType type) {
+    final existing = widget.title.artworkFor(type);
+    final selected = _selected[type];
+    final busy = _busy.contains(type);
+    final progress = _progress[type];
+    final error = _errors[type];
+    final description = type == AdminArtworkType.poster
+        ? 'Used on cards, categories, Search and My List.'
+        : 'Used on Home hero, details and featured surfaces.';
+    final recommendation = type == AdminArtworkType.poster
+        ? 'Recommended: 2:3, around 1000×1500.'
+        : 'Recommended: 16:9, around 1920×1080.';
+
+    return Semantics(
+      container: true,
+      label: '${type.label} artwork management',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: context.tobyColors.elevatedSurface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: context.tobyColors.outline),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                type.label.toUpperCase(),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 12),
+              Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: type == AdminArtworkType.poster ? 180 : 430,
+                  ),
+                  child: AspectRatio(
+                    aspectRatio: type.aspectRatio,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: _preview(type, selected?.bytes, existing),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(description),
+              const SizedBox(height: 4),
+              Text(
+                recommendation,
+                style: TextStyle(color: context.tobyColors.secondaryText),
+              ),
+              if (selected != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '${selected.name} • ${_fileSize(selected.size)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ] else if (existing != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '${existing.width}×${existing.height} • ${_fileSize(existing.fileSizeBytes)}',
+                ),
+              ],
+              if (progress != null) ...[
+                const SizedBox(height: 10),
+                LinearProgressIndicator(value: progress),
+                const SizedBox(height: 4),
+                Text('Uploading ${(progress * 100).round()}%'),
+              ],
+              if (error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  error,
+                  key: ValueKey('artwork-error-${type.name}'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+              if (widget.editable) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      key: ValueKey('choose-${type.name}'),
+                      onPressed: busy ? null : () => _choose(type),
+                      icon: const Icon(Icons.image_outlined),
+                      label: Text(
+                        existing == null && selected == null
+                            ? 'Choose ${type.name}'
+                            : 'Replace ${type.name}',
+                      ),
+                    ),
+                    if (selected != null)
+                      FilledButton.icon(
+                        key: ValueKey('upload-${type.name}'),
+                        onPressed: busy ? null : () => _upload(type, selected),
+                        icon: const Icon(Icons.cloud_upload_outlined),
+                        label: Text(error == null ? 'Upload' : 'Retry upload'),
+                      ),
+                    if (existing != null && selected == null)
+                      TextButton.icon(
+                        key: ValueKey('remove-${type.name}'),
+                        onPressed: busy ? null : () => _remove(type),
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Remove custom'),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _preview(
+    AdminArtworkType type,
+    Uint8List? bytes,
+    AdminCatalogueArtwork? existing,
+  ) {
+    if (bytes != null) {
+      return Image.memory(
+        bytes,
+        key: ValueKey('local-preview-${type.name}'),
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _fallback(type),
+      );
+    }
+    return CatalogueArtwork(
+      reference: existing?.publicRef,
+      variant: type == AdminArtworkType.poster
+          ? CatalogueArtworkVariant.poster
+          : CatalogueArtworkVariant.backdrop,
+      fallback: _fallback(type),
+    );
+  }
+
+  Widget _fallback(AdminArtworkType type) => ColoredBox(
+    color: context.tobyColors.layeredSurface,
+    child: Center(
+      child: Icon(
+        type == AdminArtworkType.poster
+            ? Icons.movie_outlined
+            : Icons.landscape_outlined,
+        size: 42,
+        color: context.tobyColors.secondaryText,
+      ),
+    ),
+  );
+
+  Future<void> _choose(AdminArtworkType type) async {
+    final picked = await ref.read(adminArtworkPickerProvider).pickArtwork();
+    if (picked == null || !mounted) return;
+    setState(() {
+      _selected[type] = picked;
+      _errors.remove(type);
+      _progress.remove(type);
+    });
+  }
+
+  Future<void> _upload(
+    AdminArtworkType type,
+    PickedAdminArtwork artwork,
+  ) async {
+    setState(() {
+      _busy.add(type);
+      _errors.remove(type);
+      _progress[type] = 0;
+    });
+
+    try {
+      final repository = ref.read(adminRepositoryProvider);
+
+      final session = await repository.createArtworkUploadSession(
+        widget.title.id,
+        type,
+        artwork.mimeType,
+        artwork.size,
+      );
+
+      await ref
+          .read(adminArtworkUploadClientProvider)
+          .upload(
+            artwork: artwork,
+            uploadUrl: session.uploadUrl,
+            headers: session.requiredHeaders,
+            onProgress: (value) {
+              if (mounted) {
+                setState(() => _progress[type] = value);
+              }
+            },
+          );
+
+      await repository.completeArtworkUpload(
+        widget.title.id,
+        type,
+        session.storageKey,
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _errors[type] =
+              'The artwork could not be uploaded. Check the file and try again.';
+          _progress.remove(type);
+        });
+      }
+      return;
+    } finally {
+      if (mounted) {
+        setState(() => _busy.remove(type));
+      }
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      _selected.remove(type);
+      _progress.remove(type);
+      _errors.remove(type);
+    });
+
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('${type.label} artwork is ready.')));
+
+    widget.onChanged();
+  }
+
+  Future<void> _remove(AdminArtworkType type) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Remove custom ${type.name}?'),
+        content: const Text(
+          'TOBY TV will return to the protected generated artwork or branded fallback. The remote object is retained for safe cleanup later.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy.add(type));
+    try {
+      await ref
+          .read(adminRepositoryProvider)
+          .removeArtwork(widget.title.id, type);
+      widget.onChanged();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _errors[type] = 'The custom artwork could not be removed.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy.remove(type));
+    }
+  }
+
+  String _fileSize(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / 1024).toStringAsFixed(0)} KB';
+  }
+}

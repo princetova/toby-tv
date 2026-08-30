@@ -7,8 +7,10 @@ import {
 } from '../src/catalogue/infrastructure/catalogue-artwork.mapper.js';
 import type {
   MuxArtworkSession,
+  MuxDownloadSession,
   PlaybackSession,
   SignMuxArtworkInput,
+  SignMuxDownloadInput,
   SignMuxPlaybackInput,
 } from '../src/playback/domain/playback.models.js';
 import type { MuxPlaybackSigner } from '../src/playback/domain/playback.ports.js';
@@ -27,6 +29,12 @@ class ArtworkSigner implements MuxPlaybackSigner {
     throw new Error('not used');
   }
 
+  async createDownload(
+    _: SignMuxDownloadInput,
+  ): Promise<MuxDownloadSession> {
+    throw new Error('not used');
+  }
+
   createArtwork(input: SignMuxArtworkInput): MuxArtworkSession {
     this.lastInput = input;
     if (this.fail) throw new Error('private signing failure');
@@ -39,6 +47,62 @@ class ArtworkSigner implements MuxPlaybackSigner {
 }
 
 describe('catalogue artwork resolution', () => {
+  it('prefers custom poster and backdrop references without invoking Mux', () => {
+    const signer = new ArtworkSigner();
+    const result = resolveCatalogueArtwork(
+      {
+        playbackProvider: 'MUX',
+        protectedPlaybackRef: 'protected-playback-id',
+        posterRef: dynamicMuxThumbnailReference,
+        backdropRef: dynamicMuxThumbnailReference,
+        customArtwork: [
+          { type: 'POSTER', publicRef: 'https://cdn.example.test/poster.jpg?v=2' },
+          { type: 'BACKDROP', publicRef: 'https://cdn.example.test/backdrop.jpg?v=3' },
+        ],
+      },
+      signer,
+      config,
+      new Date(),
+    );
+
+    expect(result).toEqual({
+      posterRef: 'https://cdn.example.test/poster.jpg?v=2',
+      backdropRef: 'https://cdn.example.test/backdrop.jpg?v=3',
+      artworkExpiresAt: null,
+      posterArtworkExpiresAt: null,
+      backdropArtworkExpiresAt: null,
+    });
+    expect(signer.lastInput).toBeUndefined();
+  });
+
+  it('uses custom poster while retaining signed Mux backdrop fallback', () => {
+    const signer = new ArtworkSigner();
+    const result = resolveCatalogueArtwork(
+      {
+        playbackProvider: 'MUX',
+        protectedPlaybackRef: 'protected-playback-id',
+        posterRef: dynamicMuxThumbnailReference,
+        backdropRef: dynamicMuxThumbnailReference,
+        customArtwork: [
+          { type: 'POSTER', publicRef: 'https://cdn.example.test/poster.jpg?v=1' },
+        ],
+      },
+      signer,
+      config,
+      new Date('2026-08-09T12:00:00.000Z'),
+    );
+
+    expect(result.posterRef).toBe('https://cdn.example.test/poster.jpg?v=1');
+    expect(result.backdropRef).toContain('image.mux.com');
+    expect(result.artworkExpiresAt).toEqual(
+      new Date('2026-08-09T12:05:00.000Z'),
+    );
+    expect(result.posterArtworkExpiresAt).toBeNull();
+    expect(result.backdropArtworkExpiresAt).toEqual(
+      new Date('2026-08-09T12:05:00.000Z'),
+    );
+  });
+
   it('uses the protected ID only to mint temporary artwork references', () => {
     const signer = new ArtworkSigner();
     const now = new Date('2026-08-09T12:00:00.000Z');
@@ -62,6 +126,8 @@ describe('catalogue artwork resolution', () => {
       posterRef: 'https://image.mux.com/signed/thumbnail.jpg?token=poster',
       backdropRef: 'https://image.mux.com/signed/thumbnail.jpg?token=backdrop',
       artworkExpiresAt: new Date('2026-08-09T12:05:00.000Z'),
+      posterArtworkExpiresAt: new Date('2026-08-09T12:05:00.000Z'),
+      backdropArtworkExpiresAt: new Date('2026-08-09T12:05:00.000Z'),
     });
     expect(JSON.stringify(result)).not.toContain('protected-playback-id');
   });
@@ -85,6 +151,8 @@ describe('catalogue artwork resolution', () => {
       posterRef: null,
       backdropRef: null,
       artworkExpiresAt: null,
+      posterArtworkExpiresAt: null,
+      backdropArtworkExpiresAt: null,
     });
   });
 });

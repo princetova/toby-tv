@@ -29,7 +29,8 @@ apps/api/src/generated/
 
 # Editors and IDEs
 .idea/
-.vscode/
+.vscode/*
+!.vscode/launch.json
 *.iml
 *.swp
 *.swo

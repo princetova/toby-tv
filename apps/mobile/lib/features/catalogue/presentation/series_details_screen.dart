@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../design_system/tokens/app_colors.dart';
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../application/catalogue_controller.dart';
 import 'episode_information_screen.dart';
@@ -26,7 +26,7 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
   Widget build(BuildContext context) {
     final series = ref.watch(seriesDetailsProvider(widget.slug));
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: context.tobyColors.pageBackground,
       body: series.when(
         loading: () => const CatalogueLoadingState(detail: true),
         error: (_, _) => CatalogueErrorState(onRetry: _retryAll),
@@ -40,11 +40,11 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
                 return CatalogueDetailLayout(
                   title: title,
                   action: const _NoSeasonAction(),
-                  children: const [
-                    SizedBox(height: AppSpacing.large),
+                  children: [
+                    const SizedBox(height: AppSpacing.large),
                     Text(
                       'Episodes are not available for this series yet.',
-                      style: TextStyle(color: AppColors.muted),
+                      style: TextStyle(color: context.tobyColors.secondaryText),
                     ),
                   ],
                 );
@@ -64,8 +64,8 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
                   key: const ValueKey('season-selector'),
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size.fromHeight(52),
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: AppColors.outline),
+                    foregroundColor: context.tobyColors.primaryText,
+                    side: BorderSide(color: context.tobyColors.outline),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -102,7 +102,9 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
                       ),
                       Text(
                         '${selected.episodeCount}',
-                        style: const TextStyle(color: AppColors.muted),
+                        style: TextStyle(
+                          color: context.tobyColors.secondaryText,
+                        ),
                       ),
                     ],
                   ),
@@ -152,18 +154,14 @@ class _NoSeasonAction extends StatelessWidget {
   const _NoSeasonAction();
 
   @override
-  Widget build(BuildContext context) => const DecoratedBox(
+  Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: Color(0xFF171B25),
-      borderRadius: BorderRadius.all(Radius.circular(14)),
+      color: context.tobyColors.elevatedSurface,
+      borderRadius: const BorderRadius.all(Radius.circular(14)),
     ),
-    child: Padding(
+    child: const Padding(
       padding: EdgeInsets.all(AppSpacing.medium),
-      child: Text(
-        'No seasons available',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: AppColors.muted),
-      ),
+      child: Text('No seasons available', textAlign: TextAlign.center),
     ),
   );
 }

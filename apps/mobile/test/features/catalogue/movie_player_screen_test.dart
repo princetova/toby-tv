@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
@@ -11,10 +12,21 @@ import 'package:toby_tv/features/playback/application/playback_session_controlle
 import 'package:toby_tv/features/playback/data/playback_session_repository.dart';
 import 'package:toby_tv/features/playback/domain/playback_diagnostics.dart';
 import 'package:toby_tv/features/playback/domain/playback_session.dart';
+import 'package:toby_tv/features/playback/presentation/streaming_player_chrome.dart';
 
 import 'catalogue_test_repository.dart';
 
 void main() {
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null);
+  });
+
   test('catalogue JSON exposes availability without a permanent stream', () {
     final title = CatalogueTitle.fromJson({
       'id': 'movie-3',
@@ -58,7 +70,7 @@ void main() {
   ) async {
     final driver = FakeMoviePlaybackDriver();
     await tester.pumpWidget(_testApp(driver));
-    await tester.pumpAndSettle();
+    await _pumpUi(tester);
 
     expect(driver.initializeCalls, 1);
     expect(driver.playCalls, 1);
@@ -66,7 +78,7 @@ void main() {
     expect(find.text('0:05 / 10:00'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('movie-player-play-pause')));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(driver.pauseCalls, 1);
 
     final slider = tester.widget<Slider>(
@@ -105,11 +117,11 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUi(tester);
 
     expect(driver.lastSeek, const Duration(seconds: 75));
     await tester.tap(find.byKey(const ValueKey('movie-player-play-pause')));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(saved, isNotEmpty);
   });
 
@@ -136,14 +148,14 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUi(tester);
 
     expect(find.text('Creative Commons Attribution 3.0'), findsOneWidget);
     expect(find.textContaining('© 2008 Blender Foundation'), findsOneWidget);
     expect(find.text('https://www.bigbuckbunny.org/'), findsOneWidget);
 
     await tester.tap(find.text('Play'));
-    await tester.pumpAndSettle();
+    await _pumpUi(tester);
     expect(find.byType(MoviePlayerScreen), findsOneWidget);
     expect(find.byKey(const ValueKey('fake-video')), findsOneWidget);
   });
@@ -166,7 +178,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUi(tester);
 
     expect(sessionCalls, 2);
     expect(failed.closed, isTrue);
@@ -190,7 +202,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpUi(tester);
 
       expect(sessionCalls, 1);
       expect(driver.initializeCalls, 1);
@@ -226,7 +238,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUi(tester);
 
     expect(find.text('Playback service could not be reached'), findsOneWidget);
     expect(
@@ -234,7 +246,7 @@ void main() {
       findsNothing,
     );
     await tester.tap(find.text('Retry'));
-    await tester.pumpAndSettle();
+    await _pumpUi(tester);
 
     expect(sessionCalls, 2);
     expect(driver.initializeCalls, 1);
@@ -257,7 +269,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUi(tester);
 
     expect(calls, 2);
     expect(find.text('Video stream could not start'), findsOneWidget);
@@ -269,21 +281,249 @@ void main() {
     expect(find.textContaining('temporary-'), findsNothing);
   });
 
-  testWidgets('fullscreen control remains available after initialization', (
+  testWidgets('controls auto-hide and a surface tap reveals them', (
     tester,
   ) async {
     final driver = FakeMoviePlaybackDriver();
-    await tester.pumpWidget(_testApp(driver));
-    await tester.pumpAndSettle();
+    await tester.pumpWidget(
+      _testApp(
+        driver,
+        systemUi: _FakeSystemUi(),
+        controlsHideDelay: const Duration(milliseconds: 500),
+      ),
+    );
+    await _pumpUi(
+      tester,
+      frames: 5,
+      interval: const Duration(milliseconds: 10),
+    );
 
-    await tester.tap(find.byKey(const ValueKey('movie-player-fullscreen')));
-    await tester.pump();
-    expect(find.byTooltip('Exit fullscreen'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 550));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 180));
+    expect(
+      tester
+          .widget<AnimatedOpacity>(
+            find.byKey(const ValueKey('movie-player-controls')),
+          )
+          .opacity,
+      0,
+    );
 
-    await tester.tap(find.byKey(const ValueKey('movie-player-fullscreen')));
-    await tester.pump();
-    expect(find.byTooltip('Fullscreen'), findsOneWidget);
+    tester
+        .widget<GestureDetector>(
+          find.byKey(const ValueKey('movie-player-gesture-surface')),
+        )
+        .onTap!();
+    await tester.pump(const Duration(milliseconds: 180));
+    expect(
+      tester
+          .widget<AnimatedOpacity>(
+            find.byKey(const ValueKey('movie-player-controls')),
+          )
+          .opacity,
+      1,
+    );
   });
+
+  testWidgets('buttons, double taps and horizontal swipes seek safely', (
+    tester,
+  ) async {
+    final driver = FakeMoviePlaybackDriver(
+      initialPosition: const Duration(seconds: 60),
+    );
+    await tester.pumpWidget(
+      _testApp(
+        driver,
+        systemUi: _FakeSystemUi(),
+        controlsHideDelay: const Duration(minutes: 1),
+      ),
+    );
+    await _pumpUi(tester);
+
+    await tester.tap(find.byKey(const ValueKey('movie-player-forward-10')));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(driver.lastSeek, const Duration(seconds: 70));
+    expect(
+      find.byKey(const ValueKey('movie-player-seek-overlay')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('movie-player-rewind-10')));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(driver.lastSeek, const Duration(seconds: 60));
+
+    final surface = find.byKey(const ValueKey('movie-player-gesture-surface'));
+    final rect = tester.getRect(surface);
+    final right = Offset(rect.left + rect.width * 0.75, rect.center.dy);
+    await tester.tapAt(right);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(right);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(driver.lastSeek, const Duration(seconds: 70));
+
+    final beforeSwipe = driver.lastSeek;
+    await tester.dragFrom(rect.center, const Offset(10, 0));
+    await tester.pump();
+    expect(driver.lastSeek, beforeSwipe);
+
+    await tester.dragFrom(rect.center, const Offset(120, 0));
+    await tester.pump();
+    expect(driver.lastSeek, greaterThan(const Duration(seconds: 70)));
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets(
+    'Fit is default and display changes preserve the signed playback state',
+    (tester) async {
+      final driver = FakeMoviePlaybackDriver(
+        initialPosition: const Duration(seconds: 82),
+      );
+      var sessionCalls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: MoviePlayerScreen(
+            title: 'Big Buck Bunny',
+            titleId: bigBuckBunny.id,
+            loadPlaybackSession: () async => _session(++sessionCalls),
+            driverFactory: (_) => driver,
+            systemUiController: _FakeSystemUi(),
+            controlsHideDelay: const Duration(minutes: 1),
+          ),
+        ),
+      );
+      await _pumpUi(tester);
+
+      expect(
+        find.byKey(const ValueKey('movie-player-video-fit')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('movie-player-settings')));
+      await _pumpUi(tester);
+      for (final label in ['Fit', 'Fill', 'Original / Auto', '16:9', '4:3']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(
+        tester
+            .widget<ChoiceChip>(
+              find.byKey(const ValueKey('movie-player-display-fit')),
+            )
+            .selected,
+        isTrue,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('movie-player-display-fill')));
+      await _pumpUi(tester);
+
+      expect(
+        find.byKey(const ValueKey('movie-player-video-fill')),
+        findsOneWidget,
+      );
+      expect(sessionCalls, 1);
+      expect(driver.initializeCalls, 1);
+      expect(driver.playCalls, 1);
+      expect(driver.snapshot.position, const Duration(seconds: 82));
+    },
+  );
+
+  testWidgets(
+    'settings expose speed, existing quality, and truthful captions',
+    (tester) async {
+      final first = FakeMoviePlaybackDriver(
+        initialPosition: const Duration(seconds: 75),
+      );
+      final second = FakeMoviePlaybackDriver(initialPosition: Duration.zero);
+      final requestedQualities = <PlaybackQuality>[];
+      var driversCreated = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: MoviePlayerScreen(
+            title: 'Big Buck Bunny',
+            titleId: bigBuckBunny.id,
+            loadPlaybackSession: () async => _session(),
+            loadPlaybackSessionForQuality: (quality) async {
+              requestedQualities.add(quality);
+              return _session(requestedQualities.length);
+            },
+            driverFactory: (_) => driversCreated++ == 0 ? first : second,
+            systemUiController: _FakeSystemUi(),
+            controlsHideDelay: const Duration(minutes: 1),
+          ),
+        ),
+      );
+      await _pumpUi(tester);
+
+      await tester.tap(find.byKey(const ValueKey('movie-player-settings')));
+      await _pumpUi(tester);
+      expect(find.text('Playback speed'), findsOneWidget);
+      expect(find.text('Quality'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('movie-player-speed-1.5')));
+      await _pumpUi(tester);
+      expect(first.speedValues.last, 1.5);
+
+      await tester.tap(find.byKey(const ValueKey('movie-player-settings')));
+      await _pumpUi(tester);
+      await tester.tap(find.byKey(const ValueKey('movie-player-quality-720p')));
+      await _pumpUi(tester);
+      expect(requestedQualities.last, PlaybackQuality.p720);
+      expect(second.lastSeek, const Duration(seconds: 75));
+      expect(second.playCalls, 1);
+      expect(second.speedValues.last, 1.5);
+
+      await tester.tap(find.byKey(const ValueKey('movie-player-captions')));
+      await _pumpUi(tester);
+      expect(find.text('Off'), findsOneWidget);
+      expect(
+        find.text('No captions are available for this title.'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('movie-player-captions-off')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('enters landscape before playback and restores UI on exit', (
+    tester,
+  ) async {
+    final events = <String>[];
+    final systemUi = _FakeSystemUi(events);
+    final driver = FakeMoviePlaybackDriver();
+    driver.events = events;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: _PlayerLauncher(driver: driver, systemUi: systemUi),
+      ),
+    );
+    await tester.tap(find.text('Open player'));
+    await _pumpUi(tester);
+
+    expect(events.take(2), ['enter-landscape', 'initialize']);
+    expect(systemUi.enterCalls, 1);
+
+    tester
+        .widget<IconButton>(find.byKey(const ValueKey('movie-player-back')))
+        .onPressed!();
+    expect(systemUi.restoreCalls, 0);
+    await tester.pumpAndSettle();
+    expect(find.byType(MoviePlayerScreen), findsNothing);
+    expect(systemUi.restoreCalls, 1);
+    expect(find.text('Open player'), findsOneWidget);
+  });
+}
+
+Future<void> _pumpUi(
+  WidgetTester tester, {
+  int frames = 12,
+  Duration interval = const Duration(milliseconds: 40),
+}) async {
+  for (var index = 0; index < frames; index++) {
+    await tester.pump(interval);
+  }
 }
 
 PlaybackSession _session([int sequence = 1]) => PlaybackSession(
@@ -300,16 +540,25 @@ class FakePlaybackSessionRepository implements PlaybackSessionRepository {
   Future<PlaybackSession> create({
     required String titleId,
     String? episodeId,
-  }) async => _session();
+    PlaybackQuality quality = PlaybackQuality.auto,
+  }) async {
+    return _session();
+  }
 }
 
-Widget _testApp(FakeMoviePlaybackDriver driver) => MaterialApp(
+Widget _testApp(
+  FakeMoviePlaybackDriver driver, {
+  PlayerSystemUiController systemUi = const SystemPlayerSystemUiController(),
+  Duration controlsHideDelay = const Duration(milliseconds: 2500),
+}) => MaterialApp(
   theme: AppTheme.dark,
   home: MoviePlayerScreen(
     title: 'Big Buck Bunny',
     titleId: bigBuckBunny.id,
     loadPlaybackSession: () async => _session(),
     driverFactory: (_) => driver,
+    systemUiController: systemUi,
+    controlsHideDelay: controlsHideDelay,
   ),
 );
 
@@ -317,15 +566,19 @@ class FakeMoviePlaybackDriver extends MoviePlaybackDriver {
   FakeMoviePlaybackDriver({
     this.failInitialization = false,
     this.failPlay = false,
+    this.initialPosition = const Duration(seconds: 5),
   });
 
   final bool failInitialization;
   final bool failPlay;
+  final Duration initialPosition;
+  List<String>? events;
   var initializeCalls = 0;
   var playCalls = 0;
   var pauseCalls = 0;
   var closed = false;
   Duration? lastSeek;
+  final speedValues = <double>[];
   var _snapshot = const MoviePlaybackSnapshot();
 
   @override
@@ -338,11 +591,12 @@ class FakeMoviePlaybackDriver extends MoviePlaybackDriver {
   @override
   Future<void> initialize() async {
     initializeCalls++;
+    events?.add('initialize');
     if (failInitialization) throw StateError('stream unavailable');
-    _snapshot = const MoviePlaybackSnapshot(
+    _snapshot = MoviePlaybackSnapshot(
       initialized: true,
-      position: Duration(seconds: 5),
-      duration: Duration(minutes: 10),
+      position: initialPosition,
+      duration: const Duration(minutes: 10),
     );
     notifyListeners();
   }
@@ -374,6 +628,18 @@ class FakeMoviePlaybackDriver extends MoviePlaybackDriver {
   @override
   Future<void> seekTo(Duration position) async {
     lastSeek = position;
+    _snapshot = MoviePlaybackSnapshot(
+      initialized: true,
+      playing: _snapshot.playing,
+      position: position,
+      duration: _snapshot.duration,
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setPlaybackSpeed(double speed) async {
+    speedValues.add(speed);
   }
 
   @override
@@ -382,4 +648,52 @@ class FakeMoviePlaybackDriver extends MoviePlaybackDriver {
     closed = true;
     super.dispose();
   }
+}
+
+class _FakeSystemUi implements PlayerSystemUiController {
+  _FakeSystemUi([this.events]);
+
+  final List<String>? events;
+  var enterCalls = 0;
+  var restoreCalls = 0;
+
+  @override
+  Future<void> enterLandscapeImmersive() async {
+    enterCalls++;
+    events?.add('enter-landscape');
+  }
+
+  @override
+  Future<void> restoreApplicationUi() async {
+    restoreCalls++;
+    events?.add('restore-ui');
+  }
+}
+
+class _PlayerLauncher extends StatelessWidget {
+  const _PlayerLauncher({required this.driver, required this.systemUi});
+
+  final FakeMoviePlaybackDriver driver;
+  final PlayerSystemUiController systemUi;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: FilledButton(
+        onPressed: () => Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => MoviePlayerScreen(
+              title: 'Big Buck Bunny',
+              titleId: bigBuckBunny.id,
+              loadPlaybackSession: () async => _session(),
+              driverFactory: (_) => driver,
+              systemUiController: systemUi,
+              controlsHideDelay: const Duration(minutes: 1),
+            ),
+          ),
+        ),
+        child: const Text('Open player'),
+      ),
+    ),
+  );
 }

@@ -5,7 +5,11 @@ import '../domain/playback_diagnostics.dart';
 import '../domain/playback_session.dart';
 
 abstract interface class PlaybackSessionRepository {
-  Future<PlaybackSession> create({required String titleId, String? episodeId});
+  Future<PlaybackSession> create({
+    required String titleId,
+    String? episodeId,
+    PlaybackQuality quality = PlaybackQuality.auto,
+  });
 }
 
 class HttpPlaybackSessionRepository implements PlaybackSessionRepository {
@@ -18,6 +22,7 @@ class HttpPlaybackSessionRepository implements PlaybackSessionRepository {
   Future<PlaybackSession> create({
     required String titleId,
     String? episodeId,
+    PlaybackQuality quality = PlaybackQuality.auto,
   }) async {
     final String token;
     try {
@@ -39,7 +44,11 @@ class HttpPlaybackSessionRepository implements PlaybackSessionRepository {
     try {
       response = await _client.post(
         'playback/sessions',
-        {'titleId': titleId, 'episodeId': ?episodeId},
+        {
+          'titleId': titleId,
+          'episodeId': ?episodeId,
+          'quality': quality.apiValue,
+        },
         bearerToken: token,
         onResponseStatus: (status) => responseStatus = status,
       );

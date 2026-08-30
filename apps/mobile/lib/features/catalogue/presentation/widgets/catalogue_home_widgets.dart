@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/components/branding/toby_wordmark.dart';
 import '../../../../design_system/tokens/app_colors.dart';
 import '../../domain/catalogue_models.dart';
@@ -40,12 +41,14 @@ class CatalogueFeaturedHero extends StatelessWidget {
           height: height,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(17),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.52)),
-            boxShadow: const [
+            border: Border.all(color: context.tobyColors.outline),
+            boxShadow: [
               BoxShadow(
-                color: Color(0x55000000),
-                blurRadius: 24,
-                offset: Offset(0, 10),
+                color: Theme.of(
+                  context,
+                ).colorScheme.shadow.withValues(alpha: 0.18),
+                blurRadius: 16,
+                offset: const Offset(0, 8),
               ),
             ],
           ),
@@ -55,7 +58,7 @@ class CatalogueFeaturedHero extends StatelessWidget {
             children: [
               CatalogueArtwork(
                 reference: title.posterRef,
-                expiresAt: title.artworkExpiresAt,
+                expiresAt: title.posterArtworkExpiresAt,
                 variant: CatalogueArtworkVariant.poster,
               ),
               const DecoratedBox(
@@ -196,8 +199,8 @@ class CatalogueHomeRail extends StatelessWidget {
                     title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: context.tobyColors.primaryText,
                       fontSize: 14,
                       height: 1.18,
                       fontWeight: FontWeight.w800,
@@ -209,7 +212,7 @@ class CatalogueHomeRail extends StatelessWidget {
                     key: const ValueKey('catalogue-my-list-see-all'),
                     onPressed: onSeeAll,
                     style: TextButton.styleFrom(
-                      foregroundColor: Colors.white,
+                      foregroundColor: context.tobyColors.primaryText,
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.only(left: 12),
                       minimumSize: const Size(44, 44),
@@ -222,25 +225,27 @@ class CatalogueHomeRail extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: cardHeight,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              itemCount: titles.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) => SizedBox(
-                width: cardWidth,
-                child: _CompactTitleCard(
-                  title: titles[index],
-                  cropIndex: presentationIndex + index,
-                  showProgress: showProgress,
-                  onTap: () => onSelected(titles[index]),
+          if (titles.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: cardHeight,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                itemCount: titles.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (context, index) => SizedBox(
+                  width: cardWidth,
+                  child: _CompactTitleCard(
+                    title: titles[index],
+                    cropIndex: presentationIndex + index,
+                    showProgress: showProgress,
+                    onTap: () => onSelected(titles[index]),
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -299,7 +304,8 @@ class _CompactTitleCard extends StatelessWidget {
     button: true,
     label: '${title.title}, ${title.kind.label}',
     child: Material(
-      color: const Color(0xFF101014),
+      color: context.tobyColors.layeredSurface,
+      surfaceTintColor: Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -311,7 +317,7 @@ class _CompactTitleCard extends StatelessWidget {
           children: [
             CatalogueArtwork(
               reference: title.posterRef,
-              expiresAt: title.artworkExpiresAt,
+              expiresAt: title.posterArtworkExpiresAt,
               variant: CatalogueArtworkVariant.poster,
               cropIndex: cropIndex,
             ),

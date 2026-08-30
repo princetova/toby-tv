@@ -12,8 +12,10 @@ import { PlaybackService } from '../src/playback/application/playback.service.js
 import type {
   FindPlayableContentInput,
   MuxArtworkSession,
+  MuxDownloadSession,
   PlayableContent,
   PlaybackSession,
+  SignMuxDownloadInput,
   SignMuxPlaybackInput,
 } from '../src/playback/domain/playback.models.js';
 import type {
@@ -37,6 +39,7 @@ const baseConfig = {
     signingKeyId: 'test-key-id',
     signingPrivateKeyBase64: 'not-returned-to-viewers',
     playbackTokenTtlSeconds: 300,
+    downloadTokenTtlSeconds: 7_200,
     artworkTokenTtlSeconds: 300,
   },
 } as AppConfig;
@@ -71,6 +74,12 @@ class MemorySigner implements MuxPlaybackSigner {
       playbackUrl: 'https://stream.mux.com/signed.m3u8?token=viewer-token',
       expiresAt: '2026-08-09T12:05:00.000Z',
     };
+  }
+
+  async createDownload(
+    _: SignMuxDownloadInput,
+  ): Promise<MuxDownloadSession> {
+    throw new Error('not used');
   }
 
   createArtwork(): MuxArtworkSession {
@@ -242,6 +251,50 @@ describe('RS256 Mux playback signer', () => {
     expect(JSON.stringify(artwork)).not.toContain(
       baseConfig.mux.signingPrivateKeyBase64,
     );
+  });
+
+  it('creates a short-lived static MP4 URL with the video audience', async () => {
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+    });
+    const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const signer = new Rs256MuxPlaybackSigner({
+      ...baseConfig,
+      mux: {
+        ...baseConfig.mux,
+        signingPrivateKeyBase64: Buffer.from(privatePem).toString('base64'),
+      },
+    } as AppConfig);
+    const now = new Date('2026-08-09T12:00:00.000Z');
+    const download = await signer.createDownload({
+      playbackId: protectedPlaybackId,
+      renditionName: '720p.mp4',
+      now,
+      ttlSeconds: 300,
+    });
+    const url = new URL(download.downloadUrl);
+    const token = url.searchParams.get('token')!;
+    const [encodedHeader, encodedPayload, encodedSignature] = token.split('.');
+    const payload = JSON.parse(
+      Buffer.from(encodedPayload!, 'base64url').toString('utf8'),
+    );
+    expect(payload).toMatchObject({
+      sub: protectedPlaybackId,
+      aud: 'v',
+      exp: Math.floor(now.getTime() / 1000) + 300,
+      kid: 'test-key-id',
+    });
+    expect(
+      verify(
+        'RSA-SHA256',
+        Buffer.from(`${encodedHeader}.${encodedPayload}`),
+        publicKey,
+        Buffer.from(encodedSignature!, 'base64url'),
+      ),
+    ).toBe(true);
+    expect(url.origin).toBe('https://stream.mux.com');
+    expect(url.pathname).toBe(`/${protectedPlaybackId}/720p.mp4`);
+    expect(download.expiresAt).toBe('2026-08-09T12:05:00.000Z');
   });
 });
 

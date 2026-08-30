@@ -17,7 +17,8 @@ class MyListScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final list = ref.watch(myListControllerProvider);
     return Material(
-      color: Colors.black,
+      key: const ValueKey('my-list-theme-surface'),
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: CatalogueArtworkRefreshScope(
         onRetry: () => ref.read(myListControllerProvider.notifier).retry(),
         child: SafeArea(

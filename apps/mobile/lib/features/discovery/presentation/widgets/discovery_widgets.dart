@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../design_system/tokens/app_colors.dart';
+import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/tokens/app_spacing.dart';
 import '../../../catalogue/domain/catalogue_models.dart';
 import '../../../catalogue/presentation/widgets/catalogue_artwork.dart';
@@ -27,7 +27,7 @@ class DiscoveryTitleTile extends StatelessWidget {
     button: true,
     label: '${title.title}, ${title.kind.label}',
     child: Material(
-      color: const Color(0xFF111216),
+      color: context.tobyColors.layeredSurface,
       borderRadius: BorderRadius.circular(9),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -42,7 +42,9 @@ class DiscoveryTitleTile extends StatelessWidget {
                 children: [
                   CatalogueArtwork(
                     reference: wide ? title.backdropRef : title.posterRef,
-                    expiresAt: title.artworkExpiresAt,
+                    expiresAt: wide
+                        ? title.backdropArtworkExpiresAt
+                        : title.posterArtworkExpiresAt,
                     variant: wide
                         ? CatalogueArtworkVariant.backdrop
                         : CatalogueArtworkVariant.poster,
@@ -71,7 +73,7 @@ class DiscoveryTitleTile extends StatelessWidget {
                       child: LinearProgressIndicator(
                         value: progress!.clamp(0, 1),
                         minHeight: 4,
-                        color: AppColors.brandBlue,
+                        color: Theme.of(context).colorScheme.primary,
                         backgroundColor: Colors.white30,
                       ),
                     ),
@@ -87,8 +89,8 @@ class DiscoveryTitleTile extends StatelessWidget {
                     title.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurface,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -97,8 +99,8 @@ class DiscoveryTitleTile extends StatelessWidget {
                     '${title.releaseYear}  â€¢  ${title.kind.label}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.muted,
+                    style: TextStyle(
+                      color: context.tobyColors.subduedText,
                       fontSize: 11,
                     ),
                   ),
@@ -177,8 +179,8 @@ class DiscoverySectionHeader extends StatelessWidget {
             title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: context.tobyColors.primaryText,
               fontSize: 17,
               fontWeight: FontWeight.w900,
             ),
@@ -187,10 +189,10 @@ class DiscoverySectionHeader extends StatelessWidget {
         if (onSeeAll != null)
           TextButton(
             onPressed: onSeeAll,
-            child: const Text(
+            child: Text(
               'See All',
               style: TextStyle(
-                color: Colors.white,
+                color: context.tobyColors.primaryText,
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -216,15 +218,15 @@ class DiscoveryLoadingState extends StatelessWidget {
           Container(
             height: index == 0 ? 320 : 130,
             decoration: BoxDecoration(
-              color: const Color(0xFF171A22),
+              color: context.tobyColors.elevatedSurface,
               borderRadius: BorderRadius.circular(12),
             ),
           ),
           const SizedBox(height: 18),
         ],
-        const LinearProgressIndicator(
-          color: AppColors.brandBlue,
-          backgroundColor: Color(0xFF242630),
+        LinearProgressIndicator(
+          color: Theme.of(context).colorScheme.primary,
+          backgroundColor: context.tobyColors.subtleBorder,
         ),
       ],
     ),
@@ -256,7 +258,7 @@ class DiscoveryMessageState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: AppColors.brandBlue, size: 56),
+            Icon(icon, color: Theme.of(context).colorScheme.primary, size: 56),
             const SizedBox(height: AppSpacing.medium),
             Text(
               title,
@@ -268,7 +270,7 @@ class DiscoveryMessageState extends StatelessWidget {
             const SizedBox(height: AppSpacing.small),
             Text(
               message,
-              style: const TextStyle(color: AppColors.muted),
+              style: TextStyle(color: context.tobyColors.subduedText),
               textAlign: TextAlign.center,
             ),
             if (onAction != null && actionLabel != null) ...[

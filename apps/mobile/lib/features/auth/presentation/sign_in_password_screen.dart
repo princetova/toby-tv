@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
-import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../application/auth_controller.dart';
 import 'widgets/auth_error_banner.dart';
@@ -103,12 +103,14 @@ class _SignInPasswordScreenState extends ConsumerState<SignInPasswordScreen> {
               child: TextButton(
                 key: const ValueKey('forgot-password'),
                 onPressed: auth.isLoading ? null : widget.onForgotPassword,
-                style: TextButton.styleFrom(foregroundColor: Colors.white),
-                child: const Text(
+                style: TextButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.primary,
+                ),
+                child: Text(
                   'Forgot password?',
                   style: TextStyle(
                     decoration: TextDecoration.underline,
-                    decorationColor: Colors.white,
+                    decorationColor: Theme.of(context).colorScheme.primary,
                   ),
                 ),
               ),
@@ -126,11 +128,11 @@ class _SignInPasswordScreenState extends ConsumerState<SignInPasswordScreen> {
               message: 'Check your email and password, then try again.',
             ),
             const SizedBox(height: AppSpacing.large),
-            const Text(
+            Text(
               'By signing in, you acknowledge the TOBY TV Terms of Use and '
               'Privacy Policy.',
               style: TextStyle(
-                color: AppColors.muted,
+                color: context.tobyColors.secondaryText,
                 fontSize: 13,
                 height: 1.4,
               ),

@@ -52,3 +52,11 @@ Media ingestion is permitted only while the title is `DRAFT`. Media becoming
 
 Viewer catalogue/discovery/playback remain governed by the existing fail-closed
 publication, availability, rights, ownership, and protected-playback rules.
+
+## Recovery boundary
+
+Non-terminal rows are durable across browser and API restarts. Status reads
+query Mux with backend-only credentials and reconcile remote upload/asset state
+into an explicit local transition and immutable audit event. Retry creates a
+new row and secure Direct Upload; it never deletes or reuses the earlier Mux
+resource. No new database migration is required for this recovery behavior.

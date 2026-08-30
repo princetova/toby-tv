@@ -123,8 +123,10 @@ class AdminTitleDetail {
     required this.releaseYear,
     required this.maturityRating,
     required this.runtimeMinutes,
+    required this.genres,
     required this.state,
     required this.evidence,
+    required this.artwork,
   });
 
   factory AdminTitleDetail.fromJson(Map<String, dynamic> json) =>
@@ -135,6 +137,7 @@ class AdminTitleDetail {
         releaseYear: json['releaseYear'] as int,
         maturityRating: json['maturityRating'] as String,
         runtimeMinutes: json['runtimeMinutes'] as int?,
+        genres: (json['genres'] as List<dynamic>? ?? const []).cast<String>(),
         state: json['publicationState'] as String,
         evidence: (json['rightsEvidence'] as List<dynamic>? ?? const [])
             .map(
@@ -142,6 +145,12 @@ class AdminTitleDetail {
                   AdminRightsEvidence.fromJson(item as Map<String, dynamic>),
             )
             .toList(),
+        artwork: (json['customArtwork'] as List<dynamic>? ?? const [])
+            .map(
+              (item) =>
+                  AdminCatalogueArtwork.fromJson(item as Map<String, dynamic>),
+            )
+            .toList(growable: false),
       );
 
   final String id;
@@ -150,8 +159,89 @@ class AdminTitleDetail {
   final int releaseYear;
   final String maturityRating;
   final int? runtimeMinutes;
+  final List<String> genres;
   final String state;
   final List<AdminRightsEvidence> evidence;
+  final List<AdminCatalogueArtwork> artwork;
+
+  AdminCatalogueArtwork? artworkFor(AdminArtworkType type) {
+    for (final item in artwork) {
+      if (item.type == type) return item;
+    }
+    return null;
+  }
+}
+
+enum AdminArtworkType {
+  poster,
+  backdrop;
+
+  String get apiValue => name.toUpperCase();
+  String get label => this == poster ? 'Poster' : 'Backdrop';
+  double get aspectRatio => this == poster ? 2 / 3 : 16 / 9;
+}
+
+class AdminCatalogueArtwork {
+  const AdminCatalogueArtwork({
+    required this.id,
+    required this.type,
+    required this.publicRef,
+    required this.mimeType,
+    required this.width,
+    required this.height,
+    required this.fileSizeBytes,
+    required this.version,
+    required this.uploadedAt,
+  });
+
+  factory AdminCatalogueArtwork.fromJson(Map<String, dynamic> json) =>
+      AdminCatalogueArtwork(
+        id: json['id'] as String,
+        type: (json['type'] as String) == 'BACKDROP'
+            ? AdminArtworkType.backdrop
+            : AdminArtworkType.poster,
+        publicRef: json['publicRef'] as String,
+        mimeType: json['mimeType'] as String,
+        width: json['width'] as int,
+        height: json['height'] as int,
+        fileSizeBytes: json['fileSizeBytes'] as int,
+        version: json['version'] as int,
+        uploadedAt: DateTime.parse(json['uploadedAt'] as String),
+      );
+
+  final String id;
+  final AdminArtworkType type;
+  final String publicRef;
+  final String mimeType;
+  final int width;
+  final int height;
+  final int fileSizeBytes;
+  final int version;
+  final DateTime uploadedAt;
+}
+
+class AdminArtworkUploadSession {
+  const AdminArtworkUploadSession({
+    required this.storageKey,
+    required this.uploadUrl,
+    required this.expiresAt,
+    required this.requiredHeaders,
+  });
+
+  factory AdminArtworkUploadSession.fromJson(Map<String, dynamic> json) =>
+      AdminArtworkUploadSession(
+        storageKey: json['storageKey'] as String,
+        uploadUrl: Uri.parse(json['uploadUrl'] as String),
+        expiresAt: DateTime.parse(json['expiresAt'] as String),
+        requiredHeaders: (json['requiredHeaders'] as Map<String, dynamic>).map(
+          (key, value) => MapEntry(key, value as String),
+        ),
+      );
+
+  final String storageKey;
+  final Uri uploadUrl;
+  final DateTime expiresAt;
+  final Map<String, String> requiredHeaders;
 }
 
 class AdminAuditEvent {

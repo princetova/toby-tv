@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
@@ -61,7 +62,7 @@ void main() {
     expect(find.text('More'), findsOneWidget);
   });
 
-  testWidgets('profile entry uses catalogue and saved viewing-profile state', (
+  testWidgets('profile entry uses safe artwork and saved viewing-profile state', (
     tester,
   ) async {
     const savedProfile = ViewingProfile(
@@ -91,12 +92,55 @@ void main() {
     );
     expect(
       find.byKey(
-        const ValueKey(
-          'catalogue-artwork-network-https://media.example.test/feature-backdrop.webp',
-        ),
+        const ValueKey('assets/images/auth/profile_education_cube.png'),
       ),
       findsOneWidget,
     );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('toby-wordmark'))).width,
+      104,
+    );
+    expect(find.text('Who’s watching?'), findsNothing);
+  });
+
+  testWidgets('profile entry is semantic and keyboard activatable', (
+    tester,
+  ) async {
+    final controller = _ProfileController();
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(_harness(controller, onSignOut: () {}));
+    await tester.pumpAndSettle();
+
+    expect(find.bySemanticsLabel('Continue as Toby Viewer'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+
+    expect(find.byType(ProfileLoadingScreen), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileAppShell), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('profile selection enters Home exactly once', (tester) async {
+    final controller = _ProfileController();
+    await tester.pumpWidget(_harness(controller, onSignOut: () {}));
+    await tester.pumpAndSettle();
+    final tile = tester.widget<InkWell>(
+      find.byKey(const ValueKey('profile-entry-tile')),
+    );
+
+    tile.onTap!();
+    tile.onTap!();
+    await tester.pump();
+    expect(find.byType(ProfileLoadingScreen), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ProfileAppShell), findsOneWidget);
+    expect(find.byType(TobyBottomNavigation), findsOneWidget);
   });
 
   testWidgets('floating bottom navigation preserves all five destinations', (
@@ -315,14 +359,19 @@ void main() {
     expect(signedOut, isTrue);
   });
 
-  testWidgets('profile load failure presents a working retry state', (
+  testWidgets('profile load failure presents working retry and sign-out', (
     tester,
   ) async {
     final controller = _FailingProfileController();
-    await tester.pumpWidget(_harness(controller, onSignOut: () {}));
+    var signedOut = false;
+    await tester.pumpWidget(
+      _harness(controller, onSignOut: () => signedOut = true),
+    );
     await tester.pump();
 
     expect(find.text('We couldn’t load your profile'), findsOneWidget);
+    await tester.tap(find.text('Sign Out'));
+    expect(signedOut, isTrue);
     await tester.tap(find.text('Retry'));
     await tester.pump();
     expect(find.byType(ProfileEntryScreen), findsOneWidget);
@@ -348,6 +397,14 @@ void main() {
         );
         await tester.pump();
         expect(find.byType(ProfileEntryScreen), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
+        await tester.pump();
+        expect(find.byType(ProfileLoadingScreen), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pumpAndSettle();
+        expect(find.byType(ProfileAppShell), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

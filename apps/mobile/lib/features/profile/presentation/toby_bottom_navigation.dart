@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../app/theme/app_theme.dart';
+
 class TobyBottomNavigation extends StatelessWidget {
   const TobyBottomNavigation({
     required this.currentIndex,
@@ -20,19 +22,20 @@ class TobyBottomNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.fromLTRB(10, 0, 10, 9),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xFF171719),
+          color: context.tobyColors.navigationBackground,
           borderRadius: BorderRadius.circular(17),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-          boxShadow: const [
+          border: Border.all(color: context.tobyColors.subtleBorder),
+          boxShadow: [
             BoxShadow(
-              color: Color(0xB8000000),
-              blurRadius: 24,
-              spreadRadius: 3,
+              color: scheme.shadow.withValues(alpha: 0.18),
+              blurRadius: 18,
+              spreadRadius: 1,
               offset: Offset(0, 8),
             ),
           ],
@@ -81,7 +84,8 @@ class _NavigationItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? Colors.white : const Color(0xFF8E8E93);
+    final scheme = Theme.of(context).colorScheme;
+    final color = selected ? scheme.primary : context.tobyColors.secondaryText;
     return Semantics(
       selected: selected,
       button: true,
@@ -93,7 +97,7 @@ class _NavigationItem extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
           decoration: BoxDecoration(
             color: selected
-                ? Colors.white.withValues(alpha: 0.055)
+                ? context.tobyColors.selectedSurface
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(13),
           ),

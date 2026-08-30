@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/admin/application/admin_controller.dart';
 import 'package:toby_tv/features/admin/data/admin_repository.dart';
 import 'package:toby_tv/features/admin/domain/admin_models.dart';
+import 'package:toby_tv/features/admin/presentation/admin_create_title_screen.dart';
 import 'package:toby_tv/features/admin/presentation/admin_dashboard_screen.dart';
 import 'package:toby_tv/features/admin/presentation/admin_title_editor_screen.dart';
 import 'package:toby_tv/features/profile/presentation/more_sheet.dart';
@@ -60,6 +62,100 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final testCase in [('Light', AppTheme.light), ('Dark', AppTheme.dark)]) {
+    testWidgets('${testCase.$1} theme reaches the Admin dashboard surface', (
+      tester,
+    ) async {
+      await _pumpDashboard(tester, theme: testCase.$2);
+      expect(
+        tester
+            .widget<Scaffold>(find.byKey(const ValueKey('admin-theme-surface')))
+            .backgroundColor,
+        testCase.$2.extension<TobySemanticColors>()!.pageBackground,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('administrator can create a draft title for media ingestion', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final repository = _FakeAdminRepository();
+    await _pumpDashboard(tester, repository: repository);
+
+    final createButton = find.byKey(const ValueKey('admin-new-title'));
+    final dashboardScrollable = find
+        .descendant(
+          of: find.byKey(const ValueKey('admin-theme-surface')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      createButton,
+      300,
+      scrollable: dashboardScrollable,
+    );
+    await tester.ensureVisible(createButton);
+    await tester.pumpAndSettle();
+    await tester.tap(createButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AdminCreateTitleScreen), findsOneWidget);
+    final createScrollable = find
+        .descendant(
+          of: find.byType(AdminCreateTitleScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.enterText(
+      find.byKey(const ValueKey('admin-create-title')),
+      'Night Run',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('admin-create-synopsis')),
+      'A defence-demo action movie.',
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('admin-create-runtime')),
+      300,
+      scrollable: createScrollable,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('admin-create-runtime')),
+      '101',
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('admin-create-genres')),
+      300,
+      scrollable: createScrollable,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('admin-create-genres')),
+      'Action, Thriller',
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('admin-create-submit')),
+      300,
+      scrollable: createScrollable,
+    );
+    await tester.tap(find.byKey(const ValueKey('admin-create-submit')));
+    await tester.pumpAndSettle();
+
+    expect(repository.createdTitle, isNotNull);
+    expect(repository.createdTitle!['title'], 'Night Run');
+    expect(repository.createdTitle!['runtimeMinutes'], 101);
+    expect(repository.createdTitle!['genres'], ['Action', 'Thriller']);
+    expect(
+      find.text(
+        'Draft created. It is now available in Secure media ingestion.',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('administrator can navigate to title operations', (tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 932));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -78,26 +174,40 @@ void main() {
     expect(find.byType(AdminTitleEditorScreen), findsOneWidget);
     expect(find.text('Metadata'), findsOneWidget);
     expect(find.text('Rights and lifecycle'), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(0, -1100));
+    await tester.drag(find.byType(ListView), const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(find.text('Artwork'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -2200));
     await tester.pumpAndSettle();
     expect(find.text('Immutable audit timeline'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
 
-Future<void> _pumpDashboard(WidgetTester tester) async {
+Future<void> _pumpDashboard(
+  WidgetTester tester, {
+  ThemeData? theme,
+  AdminRepository? repository,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        adminRepositoryProvider.overrideWithValue(_FakeAdminRepository()),
+        adminRepositoryProvider.overrideWithValue(
+          repository ?? _FakeAdminRepository(),
+        ),
       ],
-      child: const MaterialApp(home: AdminDashboardScreen()),
+      child: MaterialApp(
+        theme: theme ?? AppTheme.dark,
+        home: const AdminDashboardScreen(),
+      ),
     ),
   );
   await tester.pumpAndSettle();
 }
 
 class _FakeAdminRepository implements AdminRepository {
+  Map<String, dynamic>? createdTitle;
+
   @override
   Future<AdminDashboard> dashboard() async => const AdminDashboard(
     role: AdminRole.superAdmin,
@@ -129,6 +239,12 @@ class _FakeAdminRepository implements AdminRepository {
   }
 
   @override
+  Future<String> createTitle(Map<String, dynamic> input) async {
+    createdTitle = input;
+    return '20000000-0000-4000-8000-000000000099';
+  }
+
+  @override
   Future<AdminTitleDetail> detail(String titleId) async => AdminTitleDetail(
     id: titleId,
     title: 'Big Buck Bunny',
@@ -136,7 +252,9 @@ class _FakeAdminRepository implements AdminRepository {
     releaseYear: 2008,
     maturityRating: 'G',
     runtimeMinutes: 10,
+    genres: const ['Animation', 'Comedy'],
     state: 'PUBLISHED',
+    artwork: const [],
     evidence: [
       AdminRightsEvidence(
         id: '30000000-0000-4000-8000-000000000001',
@@ -213,5 +331,24 @@ class _FakeAdminRepository implements AdminRepository {
 
   @override
   Future<AdminMediaUploadSession> retryMediaIngestion(String ingestionId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<AdminArtworkUploadSession> createArtworkUploadSession(
+    String titleId,
+    AdminArtworkType type,
+    String mimeType,
+    int fileSizeBytes,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<AdminCatalogueArtwork> completeArtworkUpload(
+    String titleId,
+    AdminArtworkType type,
+    String storageKey,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<void> removeArtwork(String titleId, AdminArtworkType type) =>
       throw UnimplementedError();
 }

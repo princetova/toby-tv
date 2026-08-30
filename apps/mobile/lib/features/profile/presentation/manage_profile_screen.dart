@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
-import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../auth/domain/auth_models.dart';
 import '../application/viewing_profile_controller.dart';
@@ -68,11 +68,7 @@ class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Manage Profile'),
-        backgroundColor: Colors.black,
-      ),
-      backgroundColor: Colors.black,
+      appBar: AppBar(title: const Text('Manage Profile')),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
@@ -95,9 +91,9 @@ class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
                     const SizedBox(height: AppSpacing.small),
                     Text(
                       'Avatar uploads will be available in a future milestone.',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: AppColors.muted),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: context.tobyColors.subduedText,
+                      ),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: AppSpacing.extraLarge),
@@ -128,7 +124,9 @@ class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
                       const SizedBox(height: AppSpacing.small),
                       Text(
                         _error!,
-                        style: const TextStyle(color: AppColors.error),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
                       ),
                     ],
                     const SizedBox(height: AppSpacing.medium),

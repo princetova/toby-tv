@@ -131,14 +131,18 @@ class DefaultFirebaseAuthGateway implements FirebaseAuthGateway {
         message: 'Sign in to continue.',
       );
     }
-    final token = await user.getIdToken(forceRefresh);
-    if (token == null || token.isEmpty) {
-      throw const AuthApiException(
-        code: 'TOKEN_UNAVAILABLE',
-        message: 'Your session could not be verified. Sign in again.',
-      );
+    try {
+      final token = await user.getIdToken(forceRefresh);
+      if (token == null || token.isEmpty) {
+        throw const AuthApiException(
+          code: 'TOKEN_UNAVAILABLE',
+          message: 'Your session could not be verified. Sign in again.',
+        );
+      }
+      return token;
+    } on FirebaseAuthException catch (error) {
+      throw _friendlyFirebaseError(error);
     }
-    return token;
   }
 
   @override

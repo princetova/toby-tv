@@ -39,6 +39,19 @@ function safeJob(state = 'CREATED') {
   };
 }
 
+function reconcilableJob(
+  state = 'UPLOADING',
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    ...safeJob(state),
+    createdById: contentAdmin.id,
+    muxUploadId: 'mux-upload-safe-id',
+    muxAssetId: null,
+    ...overrides,
+  };
+}
+
 function gateway() {
   return {
     createDirectUpload: vi.fn().mockResolvedValue({
@@ -47,6 +60,17 @@ function gateway() {
       expiresAt: new Date('2026-08-12T00:15:00.000Z'),
     }),
     cancelDirectUpload: vi.fn().mockResolvedValue(undefined),
+    getDirectUpload: vi.fn().mockResolvedValue({
+      state: 'waiting',
+      assetId: null,
+    }),
+    getAsset: vi.fn().mockResolvedValue({
+      state: 'preparing',
+      assetId: 'asset-safe-id',
+      playbackIds: [],
+    }),
+    createStaticRendition: vi.fn().mockResolvedValue(undefined),
+    getStaticRenditions: vi.fn().mockResolvedValue([]),
   } satisfies MuxIngestionGateway;
 }
 
@@ -171,6 +195,253 @@ describe('MediaIngestionService', () => {
     const service = new MediaIngestionService(prisma, mux, verifier);
     await expect(service.cancel(otherContentAdmin, ingestionId)).rejects.toMatchObject({ status: 403 });
     expect(mux.cancelDirectUpload).not.toHaveBeenCalled();
+  });
+
+  it('cancels locally and audits when Mux cannot confirm remote cancellation', async () => {
+    const mux = gateway();
+    mux.cancelDirectUpload.mockRejectedValueOnce(new Error('safe test failure'));
+    const update = vi.fn().mockResolvedValue({
+      ...safeJob('CANCELLED'),
+      lastErrorCode: 'REMOTE_CANCEL_UNCONFIRMED',
+      lastErrorMessage:
+        'The local ingestion was cancelled, but Mux cancellation could not be confirmed.',
+    });
+    const audit = vi.fn().mockResolvedValue({});
+    const prisma = {
+      mediaIngestionJob: {
+        findUnique: vi.fn().mockResolvedValue(reconcilableJob()),
+      },
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
+        callback({
+          mediaIngestionJob: {
+            findUnique: vi.fn().mockResolvedValue({ state: 'UPLOADING' }),
+            update,
+          },
+          adminAuditEvent: { create: audit },
+        }),
+      ),
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+
+    const result = await service.cancel(contentAdmin, ingestionId);
+
+    expect(result).toMatchObject({
+      state: 'CANCELLED',
+      lastErrorCode: 'REMOTE_CANCEL_UNCONFIRMED',
+    });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ state: 'CANCELLED' }),
+      }),
+    );
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'MEDIA_INGESTION_CANCELLED',
+          details: expect.objectContaining({
+            remoteCancellationConfirmed: false,
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('keeps an authoritative waiting upload recoverable', async () => {
+    const mux = gateway();
+    const job = reconcilableJob();
+    const prisma = {
+      mediaIngestionJob: { findUnique: vi.fn().mockResolvedValue(job) },
+      $transaction: vi.fn(),
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+
+    await expect(service.detail(contentAdmin, ingestionId)).resolves.toMatchObject({
+      state: 'UPLOADING',
+    });
+    expect(mux.getDirectUpload).toHaveBeenCalledTimes(1);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('reconciles a timed-out remote upload to a retryable failure', async () => {
+    const mux = gateway();
+    mux.getDirectUpload.mockResolvedValueOnce({
+      state: 'timed_out',
+      assetId: null,
+    });
+    const updated = {
+      ...safeJob('FAILED'),
+      lastErrorCode: 'MUX_UPLOAD_TIMED_OUT',
+      lastErrorMessage:
+        'The secure upload session expired before the video completed. Select the file and retry.',
+    };
+    const update = vi.fn().mockResolvedValue(updated);
+    const audit = vi.fn().mockResolvedValue({});
+    const prisma = {
+      mediaIngestionJob: {
+        findUnique: vi.fn().mockResolvedValue(reconcilableJob()),
+      },
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
+        callback({
+          mediaIngestionJob: {
+            findUnique: vi.fn().mockResolvedValue(reconcilableJob()),
+            update,
+          },
+          adminAuditEvent: { create: audit },
+        }),
+      ),
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+
+    await expect(service.detail(contentAdmin, ingestionId)).resolves.toMatchObject({
+      state: 'FAILED',
+      lastErrorCode: 'MUX_UPLOAD_TIMED_OUT',
+    });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'MEDIA_INGESTION_FAILED',
+          details: expect.objectContaining({
+            source: 'MUX_RECONCILIATION',
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('fails an expired stale upload safely when Mux status is unavailable', async () => {
+    const mux = gateway();
+    mux.getDirectUpload.mockRejectedValueOnce(new Error('safe test failure'));
+    const stale = reconcilableJob('UPLOADING', {
+      uploadUrlExpiresAt: new Date('2020-01-01T00:00:00.000Z'),
+    });
+    const update = vi.fn().mockResolvedValue({
+      ...safeJob('FAILED'),
+      lastErrorCode: 'STALE_UPLOAD_STATUS_UNAVAILABLE',
+      lastErrorMessage:
+        'The interrupted upload could not be recovered. Select the file and retry.',
+    });
+    const prisma = {
+      mediaIngestionJob: { findUnique: vi.fn().mockResolvedValue(stale) },
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
+        callback({
+          mediaIngestionJob: {
+            findUnique: vi.fn().mockResolvedValue(stale),
+            update,
+          },
+          adminAuditEvent: { create: vi.fn().mockResolvedValue({}) },
+        }),
+      ),
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+
+    await expect(service.detail(contentAdmin, ingestionId)).resolves.toMatchObject({
+      state: 'FAILED',
+      lastErrorCode: 'STALE_UPLOAD_STATUS_UNAVAILABLE',
+    });
+  });
+
+  it('refuses retry while an ingestion is still active', async () => {
+    const mux = gateway();
+    const prisma = {
+      mediaIngestionJob: {
+        findUnique: vi.fn().mockResolvedValue(reconcilableJob('UPLOADING')),
+      },
+      adminAuditEvent: { create: vi.fn() },
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+
+    await expect(service.retry(contentAdmin, ingestionId)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(mux.createDirectUpload).not.toHaveBeenCalled();
+  });
+
+  it('reconciles an accepted upload into processing', async () => {
+    const mux = gateway();
+    mux.getDirectUpload.mockResolvedValueOnce({
+      state: 'asset_created',
+      assetId: 'asset-safe-id',
+    });
+    mux.getAsset.mockResolvedValueOnce({
+      state: 'preparing',
+      assetId: 'asset-safe-id',
+      playbackIds: [],
+    });
+    const update = vi.fn().mockResolvedValue({
+      ...safeJob('PROCESSING'),
+    });
+    const prisma = {
+      mediaIngestionJob: {
+        findUnique: vi.fn().mockResolvedValue(reconcilableJob()),
+      },
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
+        callback({
+          mediaIngestionJob: {
+            findUnique: vi.fn().mockResolvedValue(reconcilableJob()),
+            update,
+          },
+          adminAuditEvent: { create: vi.fn().mockResolvedValue({}) },
+        }),
+      ),
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+
+    await expect(service.detail(contentAdmin, ingestionId)).resolves.toMatchObject({
+      state: 'PROCESSING',
+    });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          state: 'PROCESSING',
+          muxAssetId: 'asset-safe-id',
+        }),
+      }),
+    );
+  });
+
+  it('reconciles a ready asset using only its signed playback ID', async () => {
+    const mux = gateway();
+    mux.getDirectUpload.mockResolvedValueOnce({
+      state: 'asset_created',
+      assetId: 'asset-safe-id',
+    });
+    mux.getAsset.mockResolvedValueOnce({
+      state: 'ready',
+      assetId: 'asset-safe-id',
+      playbackIds: [
+        { id: 'public-must-not-be-used', policy: 'public' },
+        { id: 'signed-protected-id', policy: 'signed' },
+      ],
+    });
+    const update = vi.fn().mockResolvedValue({ ...safeJob('READY') });
+    const titleUpdate = vi.fn().mockResolvedValue({});
+    const prisma = {
+      mediaIngestionJob: {
+        findUnique: vi.fn().mockResolvedValue(reconcilableJob()),
+      },
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
+        callback({
+          mediaIngestionJob: {
+            findUnique: vi.fn().mockResolvedValue(reconcilableJob()),
+            update,
+          },
+          catalogueTitle: { update: titleUpdate },
+          adminAuditEvent: { create: vi.fn().mockResolvedValue({}) },
+        }),
+      ),
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+
+    await service.detail(contentAdmin, ingestionId);
+
+    expect(titleUpdate).toHaveBeenCalledWith({
+      where: { id: titleId },
+      data: {
+        playbackProvider: 'MUX',
+        playbackRef: null,
+        protectedPlaybackRef: 'signed-protected-id',
+      },
+    });
   });
 
   it('attaches only the signed playback reference after asset ready', async () => {

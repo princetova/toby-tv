@@ -63,6 +63,8 @@ function title(
     posterRef: null,
     backdropRef: null,
     artworkExpiresAt: null,
+    posterArtworkExpiresAt: null,
+    backdropArtworkExpiresAt: null,
     playbackAvailable: false,
     licenceName: null,
     attributionText: null,

@@ -106,6 +106,74 @@ void main() {
     expect(find.text('Failed safely'), findsOneWidget);
     expect(find.text('Retry secure upload'), findsOneWidget);
   });
+
+  testWidgets(
+    'restored uploading state is shown as interrupted without fake progress',
+    (tester) async {
+      final repository = _IngestionRepository(
+        hasDraft: true,
+        currentState: AdminMediaIngestionState.uploading,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [adminRepositoryProvider.overrideWithValue(repository)],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(child: AdminMediaIngestionPanel()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('media-ingestion-title')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Draft Demo • 2026').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Upload interrupted'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.textContaining('Refresh checks Mux'), findsOneWidget);
+    },
+  );
+
+  testWidgets('successful refresh clears an older status error', (
+    tester,
+  ) async {
+    final repository = _IngestionRepository(
+      hasDraft: true,
+      currentState: AdminMediaIngestionState.failed,
+      refreshFailuresRemaining: 1,
+      refreshedState: AdminMediaIngestionState.ready,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [adminRepositoryProvider.overrideWithValue(repository)],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: AdminMediaIngestionPanel()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('media-ingestion-title')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Draft Demo • 2026').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Refresh status'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Status refresh failed'), findsOneWidget);
+
+    await tester.tap(find.text('Refresh status'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Status refresh failed'), findsNothing);
+    expect(find.text('Ready'), findsOneWidget);
+    expect(
+      find.textContaining('Secure signed playback is attached'),
+      findsOneWidget,
+    );
+  });
 }
 
 const _titleId = '30000000-0000-4000-8000-000000000001';
@@ -152,8 +220,16 @@ class _FakeUploader implements AdminDirectUploadClient {
 }
 
 class _IngestionRepository implements AdminRepository {
-  _IngestionRepository({required this.hasDraft});
+  _IngestionRepository({
+    required this.hasDraft,
+    this.currentState,
+    this.refreshedState = AdminMediaIngestionState.ready,
+    this.refreshFailuresRemaining = 0,
+  });
   final bool hasDraft;
+  final AdminMediaIngestionState? currentState;
+  final AdminMediaIngestionState refreshedState;
+  int refreshFailuresRemaining;
   int createCalls = 0;
   int markUploadingCalls = 0;
   int reportFailedCalls = 0;
@@ -179,8 +255,12 @@ class _IngestionRepository implements AdminRepository {
   }
 
   @override
+  Future<String> createTitle(Map<String, dynamic> input) =>
+      throw UnimplementedError();
+
+  @override
   Future<AdminMediaIngestionJob?> currentMediaIngestion(String titleId) async =>
-      null;
+      currentState == null ? null : _job(currentState!);
 
   @override
   Future<AdminMediaUploadSession> createMediaIngestion(String titleId) async {
@@ -201,8 +281,13 @@ class _IngestionRepository implements AdminRepository {
   }
 
   @override
-  Future<AdminMediaIngestionJob> mediaIngestion(String ingestionId) async =>
-      _job(AdminMediaIngestionState.ready);
+  Future<AdminMediaIngestionJob> mediaIngestion(String ingestionId) async {
+    if (refreshFailuresRemaining > 0) {
+      refreshFailuresRemaining -= 1;
+      throw StateError('safe test failure');
+    }
+    return _job(refreshedState);
+  }
 
   @override
   Future<AdminMediaIngestionJob> reportMediaUploadFailed(
@@ -249,4 +334,23 @@ class _IngestionRepository implements AdminRepository {
     String action, [
     Map<String, dynamic> input = const {},
   ]) async {}
+
+  @override
+  Future<AdminArtworkUploadSession> createArtworkUploadSession(
+    String titleId,
+    AdminArtworkType type,
+    String mimeType,
+    int fileSizeBytes,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<AdminCatalogueArtwork> completeArtworkUpload(
+    String titleId,
+    AdminArtworkType type,
+    String storageKey,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<void> removeArtwork(String titleId, AdminArtworkType type) =>
+      throw UnimplementedError();
 }

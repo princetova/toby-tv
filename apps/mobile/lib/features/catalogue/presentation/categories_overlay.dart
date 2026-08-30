@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../app/theme/app_theme.dart';
 import 'catalogue_home_selector.dart';
 
 Future<CatalogueHomeCategory?> showCatalogueCategories(
@@ -8,7 +9,7 @@ Future<CatalogueHomeCategory?> showCatalogueCategories(
 }) => Navigator.of(context).push<CatalogueHomeCategory>(
   PageRouteBuilder(
     opaque: true,
-    barrierColor: Colors.black,
+    barrierColor: context.tobyColors.scrim,
     transitionDuration: const Duration(milliseconds: 140),
     reverseTransitionDuration: const Duration(milliseconds: 100),
     pageBuilder: (_, animation, _) => FadeTransition(
@@ -47,9 +48,9 @@ class _CatalogueCategoriesOverlayState
   @override
   Widget build(BuildContext context) => Scaffold(
     key: const ValueKey('catalogue-categories-overlay'),
-    backgroundColor: Colors.black,
+    backgroundColor: context.tobyColors.pageBackground,
     body: ColoredBox(
-      color: Colors.black,
+      color: context.tobyColors.pageBackground,
       child: SafeArea(
         child: Stack(
           alignment: Alignment.bottomCenter,
@@ -74,7 +75,12 @@ class _CatalogueCategoriesOverlayState
                         onPressed: () => Navigator.of(context).pop(category),
                         style: TextButton.styleFrom(
                           minimumSize: const Size(88, 64),
-                          foregroundColor: Colors.white,
+                          foregroundColor: isSelected
+                              ? Theme.of(context).colorScheme.primary
+                              : context.tobyColors.primaryText,
+                          backgroundColor: isSelected
+                              ? context.tobyColors.selectedSurface
+                              : Colors.transparent,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 20,
                             vertical: 14,
@@ -105,19 +111,19 @@ class _CatalogueCategoriesOverlayState
                 button: true,
                 label: 'Close categories',
                 child: Material(
-                  color: Colors.white,
+                  color: context.tobyColors.layeredSurface,
                   shape: const CircleBorder(),
-                  elevation: 12,
-                  shadowColor: Colors.black,
+                  surfaceTintColor: Colors.transparent,
+                  elevation: 0,
                   child: InkWell(
                     key: const ValueKey('catalogue-categories-close'),
                     customBorder: const CircleBorder(),
                     onTap: () => Navigator.of(context).pop(),
-                    child: const SizedBox.square(
+                    child: SizedBox.square(
                       dimension: 70,
                       child: Icon(
                         Icons.close_rounded,
-                        color: Colors.black,
+                        color: context.tobyColors.primaryText,
                         size: 43,
                       ),
                     ),

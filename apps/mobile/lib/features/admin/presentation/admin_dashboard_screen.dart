@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../application/admin_controller.dart';
 import '../domain/admin_models.dart';
+import 'admin_create_title_screen.dart';
 import 'admin_media_ingestion_panel.dart';
 import 'admin_title_editor_screen.dart';
 
@@ -20,6 +22,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   final _search = TextEditingController();
   String? _state;
   late Future<List<AdminCatalogueItem>> _catalogue;
+  int _ingestionPanelRevision = 0;
 
   @override
   void initState() {
@@ -36,6 +39,26 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     setState(() => _catalogue = _loadCatalogue());
   }
 
+  Future<void> _createTitle() async {
+    final titleId = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(builder: (_) => const AdminCreateTitleScreen()),
+    );
+    if (!mounted || titleId == null) return;
+    ref.invalidate(adminDashboardProvider);
+    setState(() {
+      _state = 'DRAFT';
+      _catalogue = _loadCatalogue();
+      _ingestionPanelRevision += 1;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Draft created. It is now available in Secure media ingestion.',
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _search.dispose();
@@ -46,10 +69,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   Widget build(BuildContext context) {
     final dashboard = ref.watch(adminDashboardProvider);
     return Scaffold(
-      backgroundColor: Colors.black,
+      key: const ValueKey('admin-theme-surface'),
+      backgroundColor: context.tobyColors.pageBackground,
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
         title: const Text(
           'TOBY TV Admin',
           style: TextStyle(fontWeight: FontWeight.w800),
@@ -63,11 +85,18 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         ],
       ),
       body: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF102A5B), Colors.black, Colors.black],
+            colors: [
+              Color.alphaBlend(
+                Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
+                context.tobyColors.pageBackground,
+              ),
+              context.tobyColors.pageBackground,
+              context.tobyColors.pageBackground,
+            ],
           ),
         ),
         child: SafeArea(
@@ -83,28 +112,48 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                   Text(
                     'Content operations',
                     style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      color: Colors.white,
+                      color: context.tobyColors.primaryText,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     _roleLabel(summary.role),
-                    style: const TextStyle(color: AppColors.muted),
+                    style: TextStyle(color: context.tobyColors.secondaryText),
                   ),
                   const SizedBox(height: AppSpacing.large),
                   _SummaryGrid(counts: summary.counts),
                   if (summary.role != AdminRole.rightsReviewer) ...[
                     const SizedBox(height: AppSpacing.extraLarge),
-                    const AdminMediaIngestionPanel(),
+                    AdminMediaIngestionPanel(
+                      key: ValueKey(
+                        'admin-media-ingestion-$_ingestionPanelRevision',
+                      ),
+                    ),
                   ],
                   const SizedBox(height: AppSpacing.extraLarge),
-                  Text(
-                    'Catalogue',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: AppSpacing.medium,
+                    runSpacing: AppSpacing.small,
+                    children: [
+                      Text(
+                        'Catalogue',
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(
+                              color: context.tobyColors.primaryText,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                      if (summary.role != AdminRole.rightsReviewer)
+                        FilledButton.icon(
+                          key: const ValueKey('admin-new-title'),
+                          onPressed: _createTitle,
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('New title'),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: AppSpacing.medium),
                   Wrap(
@@ -117,7 +166,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                         child: TextField(
                           key: const ValueKey('admin-catalogue-search'),
                           controller: _search,
-                          style: const TextStyle(color: Colors.white),
+                          style: TextStyle(
+                            color: context.tobyColors.primaryText,
+                          ),
                           textInputAction: TextInputAction.search,
                           onSubmitted: (_) => _reload(),
                           decoration: const InputDecoration(
@@ -128,7 +179,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                       ),
                       DropdownButton<String?>(
                         value: _state,
-                        dropdownColor: const Color(0xFF202124),
+                        dropdownColor: context.tobyColors.layeredSurface,
                         hint: const Text('All states'),
                         items: const [
                           DropdownMenuItem(
@@ -254,8 +305,8 @@ class _SummaryGrid extends StatelessWidget {
                     width: width,
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
-                      color: const Color(0xE6222225),
-                      border: Border.all(color: const Color(0xFF3C465B)),
+                      color: context.tobyColors.layeredSurface,
+                      border: Border.all(color: context.tobyColors.outline),
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Row(
@@ -268,15 +319,17 @@ class _SummaryGrid extends StatelessWidget {
                             children: [
                               Text(
                                 '${card.$2}',
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: TextStyle(
+                                  color: context.tobyColors.primaryText,
                                   fontSize: 26,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
                               Text(
                                 card.$1,
-                                style: const TextStyle(color: AppColors.muted),
+                                style: TextStyle(
+                                  color: context.tobyColors.secondaryText,
+                                ),
                               ),
                             ],
                           ),
@@ -305,19 +358,20 @@ class _CatalogueCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-    color: const Color(0xFF1B1B1E),
+    color: context.tobyColors.layeredSurface,
+    surfaceTintColor: Colors.transparent,
     child: ListTile(
       minVerticalPadding: 16,
       title: Text(
         item.title,
-        style: const TextStyle(
-          color: Colors.white,
+        style: TextStyle(
+          color: context.tobyColors.primaryText,
           fontWeight: FontWeight.w700,
         ),
       ),
       subtitle: Text(
         '${item.kind} • ${item.releaseYear}\n${item.state} • Rights ${item.rightsStatus}',
-        style: const TextStyle(color: AppColors.muted),
+        style: TextStyle(color: context.tobyColors.secondaryText),
       ),
       isThreeLine: true,
       trailing: const Icon(Icons.chevron_right_rounded),
@@ -390,14 +444,18 @@ class _CatalogueTable extends StatelessWidget {
 class _AdminEmpty extends StatelessWidget {
   const _AdminEmpty();
   @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.all(48),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(48),
     child: Center(
       child: Column(
         children: [
-          Icon(Icons.video_library_outlined, size: 48, color: AppColors.muted),
-          SizedBox(height: 12),
-          Text(
+          Icon(
+            Icons.video_library_outlined,
+            size: 48,
+            color: context.tobyColors.secondaryText,
+          ),
+          const SizedBox(height: 12),
+          const Text(
             'No catalogue titles match these filters.',
             textAlign: TextAlign.center,
           ),
@@ -417,7 +475,11 @@ class _AdminError extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.cloud_off_rounded, size: 48, color: AppColors.muted),
+          Icon(
+            Icons.cloud_off_rounded,
+            size: 48,
+            color: context.tobyColors.secondaryText,
+          ),
           const SizedBox(height: 12),
           const Text(
             'Admin data could not be loaded.',

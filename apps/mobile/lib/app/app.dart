@@ -13,12 +13,20 @@ class TobyTvApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
-    final textPreference = ref.watch(appSettingsProvider).value?.textPreference;
+    final settings = ref.watch(appSettingsProvider).value;
+    final textPreference = settings?.textPreference;
+    final themeMode = switch (settings?.themePreference) {
+      AppThemePreference.light => ThemeMode.light,
+      AppThemePreference.dark => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
 
     return MaterialApp.router(
       title: 'TOBY TV',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark,
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: themeMode,
       routerConfig: router,
       builder: (context, child) {
         if (child == null ||

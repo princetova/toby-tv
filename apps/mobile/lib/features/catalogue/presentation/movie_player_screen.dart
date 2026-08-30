@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../design_system/tokens/app_colors.dart';
@@ -10,9 +9,13 @@ import '../../discovery/application/playback_progress_coordinator.dart';
 import '../../discovery/domain/discovery_models.dart';
 import '../../playback/domain/playback_diagnostics.dart';
 import '../../playback/domain/playback_session.dart';
+import '../../playback/presentation/streaming_player_chrome.dart';
 
 typedef PlaybackProgressLoader = Future<ContinueWatchingItem?> Function();
 typedef PlaybackSessionLoader = Future<PlaybackSession> Function();
+
+typedef PlaybackQualitySessionLoader =
+    Future<PlaybackSession> Function(PlaybackQuality quality);
 
 @immutable
 class MoviePlaybackSnapshot {
@@ -37,11 +40,19 @@ class MoviePlaybackSnapshot {
 
 abstract class MoviePlaybackDriver extends ChangeNotifier {
   MoviePlaybackSnapshot get snapshot;
+
   Widget buildVideo();
+
   Future<void> initialize();
+
   Future<void> play();
+
   Future<void> pause();
+
   Future<void> seekTo(Duration position);
+
+  Future<void> setPlaybackSpeed(double speed);
+
   Future<void> close();
 }
 
@@ -55,20 +66,37 @@ class MoviePlayerScreen extends StatefulWidget {
     required this.title,
     required this.titleId,
     required this.loadPlaybackSession,
+    this.loadPlaybackSessionForQuality,
     this.initialProgress,
     this.loadProgress,
     this.saveProgress,
     this.driverFactory = createMoviePlaybackDriver,
+    this.subtitleTracks = const [],
+    this.onSubtitleTrackChanged,
+    this.systemUiController = const SystemPlayerSystemUiController(),
+    this.controlsHideDelay = const Duration(milliseconds: 2500),
     super.key,
-  });
+  }) : assert(
+         subtitleTracks.length == 0 || onSubtitleTrackChanged != null,
+         'Subtitle tracks require a selection callback.',
+       );
 
   final String title;
   final String titleId;
+
   final PlaybackSessionLoader loadPlaybackSession;
+
+  final PlaybackQualitySessionLoader? loadPlaybackSessionForQuality;
+
   final ContinueWatchingItem? initialProgress;
   final PlaybackProgressLoader? loadProgress;
   final PlaybackProgressSave? saveProgress;
   final MoviePlaybackDriverFactory driverFactory;
+  final List<PlayerSubtitleTrack> subtitleTracks;
+  final Future<void> Function(PlayerSubtitleTrack? track)?
+  onSubtitleTrackChanged;
+  final PlayerSystemUiController systemUiController;
+  final Duration controlsHideDelay;
 
   @override
   State<MoviePlayerScreen> createState() => _MoviePlayerScreenState();
@@ -78,47 +106,95 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
     with WidgetsBindingObserver {
   MoviePlaybackDriver? _driver;
   _PlaybackFailure? _failure;
+
   var _starting = true;
-  var _fullscreen = false;
   var _automaticSessionRefreshUsed = false;
+  var _quality = PlaybackQuality.auto;
+  var _playbackSpeed = 1.0;
   var _initialProgressResolved = false;
+  var _exitRequested = false;
+  var _systemUiRestored = false;
+  var _systemUiRestoreScheduled = false;
+
+  ModalRoute<dynamic>? _playerRoute;
+
+  String? _selectedSubtitleId;
+
   Duration? _initialResumePosition;
+
   PlaybackProgressCoordinator? _progressCoordinator;
 
   MoviePlaybackSnapshot get _snapshot =>
       _driver?.snapshot ?? const MoviePlaybackSnapshot();
 
+  Future<PlaybackSession> _loadPlaybackSession() {
+    final qualityLoader = widget.loadPlaybackSessionForQuality;
+
+    if (qualityLoader != null) {
+      return qualityLoader(_quality);
+    }
+
+    return widget.loadPlaybackSession();
+  }
+
   @override
   void initState() {
     super.initState();
+
     WidgetsBinding.instance.addObserver(this);
+
     final saveProgress = widget.saveProgress;
+
     if (saveProgress != null) {
       _progressCoordinator = PlaybackProgressCoordinator(save: saveProgress);
     }
-    unawaited(_startPlayback());
+
+    unawaited(_enterPlayerAndStart());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _playerRoute ??= ModalRoute.of(context);
+  }
+
+  Future<void> _enterPlayerAndStart() async {
+    try {
+      await widget.systemUiController.enterLandscapeImmersive();
+    } catch (_) {
+      // System UI preferences are best-effort on platforms such as Web.
+    }
+    await _startPlayback();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
       unawaited(_forceSave());
-      if (_snapshot.playing) unawaited(_driver?.pause());
+
+      if (_snapshot.playing) {
+        unawaited(_driver?.pause());
+      }
     }
   }
 
   Future<void> _startPlayback({
     bool allowAutomaticRefresh = true,
     Duration? resumePosition,
+    bool shouldPlay = true,
   }) async {
     if (!mounted) return;
+
     setState(() {
       _failure = null;
       _starting = true;
     });
+
     MoviePlaybackDriver? attemptedDriver;
+
     try {
-      final session = await widget.loadPlaybackSession();
+      final session = await _loadPlaybackSession();
+
       if (!session.expiresAt.isAfter(
         DateTime.now().add(const Duration(seconds: 5)),
       )) {
@@ -126,21 +202,33 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
           PlaybackDiagnosticStage.sessionExpired,
         );
       }
+
       final previous = _driver;
+
       if (previous != null) {
         previous.removeListener(_onDriverChanged);
         await previous.close();
       }
+
       final driver = widget.driverFactory(session.playbackUri);
+
       attemptedDriver = driver;
+
       driver.addListener(_onDriverChanged);
+
       if (!mounted) {
         await driver.close();
         return;
       }
+
       setState(() => _driver = driver);
+
       await driver.initialize();
+
+      await driver.setPlaybackSpeed(_playbackSpeed);
+
       final target = resumePosition ?? await _resolveInitialResumePosition();
+
       if (target != null && target > Duration.zero) {
         try {
           await driver.seekTo(target);
@@ -151,20 +239,31 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
           );
         }
       }
-      await _playWhenAllowed(driver);
+
+      if (shouldPlay) {
+        await _playWhenAllowed(driver);
+      }
     } catch (error) {
       if (attemptedDriver != null &&
           allowAutomaticRefresh &&
           !_automaticSessionRefreshUsed) {
         _automaticSessionRefreshUsed = true;
+
         final position = attemptedDriver.snapshot.position;
-        if (mounted) setState(() => _starting = false);
+
+        if (mounted) {
+          setState(() => _starting = false);
+        }
+
         await _startPlayback(
           allowAutomaticRefresh: false,
           resumePosition: position > Duration.zero ? position : resumePosition,
+          shouldPlay: shouldPlay,
         );
+
         return;
       }
+
       if (mounted) {
         final diagnostic = error is PlaybackDiagnosticException
             ? error
@@ -174,10 +273,15 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
                     : PlaybackDiagnosticStage.hlsControllerInitialize,
                 category: PlaybackDiagnosticCategory.unknown,
               );
-        setState(() => _failure = _classifyFailure(diagnostic));
+
+        setState(() {
+          _failure = _classifyFailure(diagnostic);
+        });
       }
     } finally {
-      if (mounted) setState(() => _starting = false);
+      if (mounted) {
+        setState(() => _starting = false);
+      }
     }
   }
 
@@ -185,11 +289,12 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
     try {
       await driver.play();
     } catch (_) {
-      if (driver.snapshot.error != null) rethrow;
-      // Web browsers may reject autoplay after the asynchronous authenticated
-      // session request. The stream is already initialized, so keep the player
-      // ready for an explicit Play action instead of misclassifying this as an
-      // expired playback session and consuming the one safe session refresh.
+      if (driver.snapshot.error != null) {
+        rethrow;
+      }
+
+      // Web browsers can reject autoplay after the authenticated
+      // playback-session request. The stream itself is still ready.
     }
   }
 
@@ -210,38 +315,52 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
 
   void _onDriverChanged() {
     final snapshot = _snapshot;
+
     if (snapshot.initialized && snapshot.duration > Duration.zero) {
       _progressCoordinator?.observe(snapshot.position, snapshot.duration);
     }
+
     if (snapshot.error != null && !_starting) {
       if (!_automaticSessionRefreshUsed) {
         _automaticSessionRefreshUsed = true;
+
         unawaited(
           _startPlayback(
             allowAutomaticRefresh: false,
             resumePosition: snapshot.position,
           ),
         );
+
         return;
       }
+
       _failure ??= const _PlaybackFailure(
         'Video stream could not start',
         'TOBY TV could not initialize the protected video stream.',
       );
     }
-    if (mounted) setState(() {});
+
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   Future<Duration?> _resolveInitialResumePosition() async {
-    if (_initialProgressResolved) return _initialResumePosition;
+    if (_initialProgressResolved) {
+      return _initialResumePosition;
+    }
+
     _initialProgressResolved = true;
+
     final progress = widget.initialProgress ?? await _loadProgressSafely();
+
     if (progress != null &&
         !progress.completed &&
         progress.positionSeconds > 30 &&
         progress.fraction < 0.9) {
       _initialResumePosition = progress.position;
     }
+
     return _initialResumePosition;
   }
 
@@ -255,9 +374,11 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
 
   Future<void> _forceSave() async {
     final snapshot = _snapshot;
+
     if (snapshot.initialized && snapshot.duration > Duration.zero) {
       _progressCoordinator?.observe(snapshot.position, snapshot.duration);
     }
+
     await _progressCoordinator?.forceSave();
   }
 
@@ -269,78 +390,169 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
   Future<void> _replay() async {
     await _driver?.seekTo(Duration.zero);
     await _driver?.play();
+
     _progressCoordinator?.observe(Duration.zero, _snapshot.duration);
+
     await _progressCoordinator?.forceSave();
   }
 
   Future<void> _retryPlayback() async {
     _automaticSessionRefreshUsed = false;
+
     await _startPlayback(resumePosition: _snapshot.position);
   }
 
-  Future<void> _toggleFullscreen() async {
-    final next = !_fullscreen;
-    setState(() => _fullscreen = next);
-    if (next) {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      await SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-    } else {
-      await _restoreSystemUi();
+  Future<void> _switchQuality(PlaybackQuality quality) async {
+    if (_starting || quality == _quality) {
+      return;
+    }
+
+    final snapshot = _snapshot;
+
+    final position = snapshot.position;
+    final wasPlaying = snapshot.playing;
+
+    setState(() {
+      _quality = quality;
+    });
+
+    _automaticSessionRefreshUsed = false;
+
+    await _startPlayback(resumePosition: position, shouldPlay: wasPlaying);
+  }
+
+  Future<void> _setPlaybackSpeed(double speed) async {
+    if (_playbackSpeed == speed) return;
+    setState(() => _playbackSpeed = speed);
+    try {
+      await _driver?.setPlaybackSpeed(speed);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _failure = const _PlaybackFailure(
+            'Playback speed could not be changed',
+            'Try selecting a different playback speed.',
+          ),
+        );
+      }
     }
   }
 
+  Future<void> _selectSubtitle(String? id) async {
+    final track = id == null
+        ? null
+        : widget.subtitleTracks.where((item) => item.id == id).firstOrNull;
+    if (id != null && track == null) return;
+    final callback = widget.onSubtitleTrackChanged;
+    if (track != null && callback == null) return;
+    await callback?.call(track);
+    if (mounted) setState(() => _selectedSubtitleId = id);
+  }
+
   Future<void> _restoreSystemUi() async {
-    await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (_systemUiRestored) return;
+    _systemUiRestored = true;
+    try {
+      await widget.systemUiController.restoreApplicationUi();
+    } catch (_) {
+      // Route exit must continue even if a platform ignores UI preferences.
+    }
+  }
+
+  void _restoreSystemUiAfterRouteDismissal({bool waitForRoute = true}) {
+    if (_systemUiRestoreScheduled) return;
+    _systemUiRestoreScheduled = true;
+    final route = _playerRoute;
+    unawaited(() async {
+      if (waitForRoute && route != null) {
+        await route.completed;
+      } else {
+        await WidgetsBinding.instance.endOfFrame;
+      }
+      await _restoreSystemUi();
+    }());
+  }
+
+  Future<void> _exitPlayer() async {
+    if (_exitRequested) return;
+    _exitRequested = true;
+    await _forceSave();
+    if (!mounted) return;
+    final navigator = Navigator.of(context);
+    _restoreSystemUiAfterRouteDismissal();
+    final route = _playerRoute;
+    if (route != null) {
+      navigator.removeRoute(route);
+    } else {
+      navigator.pop();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !_fullscreen,
+      canPop: true,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _fullscreen) {
-          unawaited(_toggleFullscreen());
-        } else if (didPop) {
+        if (didPop) {
+          _exitRequested = true;
           unawaited(_forceSave());
+          _restoreSystemUiAfterRouteDismissal();
         }
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        appBar: _fullscreen
-            ? null
-            : AppBar(
-                backgroundColor: Colors.black,
-                foregroundColor: Colors.white,
-                title: Text(widget.title, overflow: TextOverflow.ellipsis),
+        body: _failure != null
+            ? Center(
+                child: _PlaybackError(
+                  failure: _failure!,
+                  onRetry: () => unawaited(_retryPlayback()),
+                  onBack: () => unawaited(_exitPlayer()),
+                ),
+              )
+            : StreamingPlayerChrome(
+                keyPrefix: 'movie-player',
+                title: widget.title,
+                video: _snapshot.initialized && _driver != null
+                    ? _driver!.buildVideo()
+                    : null,
+                initialized: _snapshot.initialized,
+                playing: _snapshot.playing,
+                buffering: _snapshot.buffering,
+                starting: _starting,
+                position: _snapshot.position,
+                duration: _snapshot.duration,
+                aspectRatio: _snapshot.aspectRatio,
+                playbackSpeed: _playbackSpeed,
+                controlsHideDelay: widget.controlsHideDelay,
+                qualityOptions: widget.loadPlaybackSessionForQuality == null
+                    ? const []
+                    : PlaybackQuality.values
+                          .map(
+                            (quality) => PlayerQualityOption(
+                              id: quality.apiValue,
+                              label: quality.label,
+                            ),
+                          )
+                          .toList(),
+                selectedQualityId: _quality.apiValue,
+                onQualitySelected: (id) {
+                  final quality = PlaybackQuality.values.firstWhere(
+                    (item) => item.apiValue == id,
+                  );
+                  unawaited(_switchQuality(quality));
+                },
+                subtitleTracks: widget.subtitleTracks,
+                selectedSubtitleId: _selectedSubtitleId,
+                onSubtitleSelected: (id) => unawaited(_selectSubtitle(id)),
+                onBack: () => unawaited(_exitPlayer()),
+                onPlayPause: () => unawaited(
+                  _snapshot.playing ? _pauseAndSave() : _playByUser(),
+                ),
+                onSeek: (position) => unawaited(_driver?.seekTo(position)),
+                onPlaybackSpeedChanged: (speed) =>
+                    unawaited(_setPlaybackSpeed(speed)),
+                onReplay: () => unawaited(_replay()),
               ),
-        body: SafeArea(
-          top: !_fullscreen,
-          bottom: !_fullscreen,
-          child: Center(
-            child: _failure != null
-                ? _PlaybackError(
-                    failure: _failure!,
-                    onRetry: () => unawaited(_retryPlayback()),
-                    onBack: () => Navigator.of(context).maybePop(),
-                  )
-                : _PlayerSurface(
-                    driver: _driver,
-                    snapshot: _snapshot,
-                    starting: _starting,
-                    fullscreen: _fullscreen,
-                    onPlayPause: () => unawaited(
-                      _snapshot.playing ? _pauseAndSave() : _playByUser(),
-                    ),
-                    onSeek: (position) => unawaited(_driver?.seekTo(position)),
-                    onFullscreen: () => unawaited(_toggleFullscreen()),
-                    onReplay: () => unawaited(_replay()),
-                  ),
-          ),
-        ),
       ),
     );
   }
@@ -348,154 +560,21 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+
     final driver = _driver;
+
     unawaited(_forceSave());
+
     _progressCoordinator?.dispose();
+
     if (driver != null) {
       driver.removeListener(_onDriverChanged);
       unawaited(driver.close());
     }
-    if (_fullscreen) unawaited(_restoreSystemUi());
+
+    _restoreSystemUiAfterRouteDismissal(waitForRoute: _exitRequested);
+
     super.dispose();
-  }
-}
-
-class _PlayerSurface extends StatelessWidget {
-  const _PlayerSurface({
-    required this.driver,
-    required this.snapshot,
-    required this.starting,
-    required this.fullscreen,
-    required this.onPlayPause,
-    required this.onSeek,
-    required this.onFullscreen,
-    required this.onReplay,
-  });
-
-  final MoviePlaybackDriver? driver;
-  final MoviePlaybackSnapshot snapshot;
-  final bool starting;
-  final bool fullscreen;
-  final VoidCallback onPlayPause;
-  final ValueChanged<Duration> onSeek;
-  final VoidCallback onFullscreen;
-  final VoidCallback onReplay;
-
-  @override
-  Widget build(BuildContext context) {
-    final durationMilliseconds = snapshot.duration.inMilliseconds;
-    final maximum = durationMilliseconds <= 0
-        ? 1.0
-        : durationMilliseconds.toDouble();
-    final value = snapshot.position.inMilliseconds
-        .clamp(0, maximum.toInt())
-        .toDouble();
-    final completed = durationMilliseconds > 0 && value / maximum >= 0.9;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1280),
-      child: AspectRatio(
-        aspectRatio: snapshot.aspectRatio > 0 ? snapshot.aspectRatio : 16 / 9,
-        child: ColoredBox(
-          color: Colors.black,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (snapshot.initialized && driver != null) driver!.buildVideo(),
-              if (starting || !snapshot.initialized)
-                const Center(
-                  child: CircularProgressIndicator(
-                    key: ValueKey('movie-player-loading'),
-                    color: AppColors.brandBlue,
-                  ),
-                ),
-              if (snapshot.buffering && snapshot.initialized)
-                const Center(
-                  child: CircularProgressIndicator(color: Colors.white),
-                ),
-              if (snapshot.initialized)
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: DecoratedBox(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Colors.transparent, Color(0xE6000000)],
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.small,
-                        AppSpacing.large,
-                        AppSpacing.small,
-                        AppSpacing.small,
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Slider(
-                            key: const ValueKey('movie-player-seek'),
-                            min: 0,
-                            max: maximum,
-                            value: value,
-                            onChanged: (next) =>
-                                onSeek(Duration(milliseconds: next.round())),
-                          ),
-                          Row(
-                            children: [
-                              IconButton(
-                                key: const ValueKey('movie-player-play-pause'),
-                                tooltip: completed
-                                    ? 'Replay'
-                                    : snapshot.playing
-                                    ? 'Pause'
-                                    : 'Play',
-                                onPressed: completed ? onReplay : onPlayPause,
-                                icon: Icon(
-                                  completed
-                                      ? Icons.replay_rounded
-                                      : snapshot.playing
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
-                                ),
-                              ),
-                              Expanded(
-                                child: Text(
-                                  '${_formatDuration(snapshot.position)} / '
-                                  '${_formatDuration(snapshot.duration)}',
-                                  key: const ValueKey('movie-player-time'),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                key: const ValueKey('movie-player-fullscreen'),
-                                tooltip: fullscreen
-                                    ? 'Exit fullscreen'
-                                    : 'Fullscreen',
-                                onPressed: onFullscreen,
-                                icon: Icon(
-                                  fullscreen
-                                      ? Icons.fullscreen_exit_rounded
-                                      : Icons.fullscreen_rounded,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -559,48 +638,49 @@ class _PlaybackFailure {
 _PlaybackFailure _classifyFailure(Object error) {
   if (error is PlaybackDiagnosticException) {
     return switch (error.stage) {
-      PlaybackDiagnosticStage.firebaseTokenRefresh => _PlaybackFailure(
+      PlaybackDiagnosticStage.firebaseTokenRefresh => const _PlaybackFailure(
         'Sign-in refresh failed',
         'Refresh your sign-in, then try playback again.',
       ),
-      PlaybackDiagnosticStage.sessionHttpRequest => _PlaybackFailure(
+
+      PlaybackDiagnosticStage.sessionHttpRequest => const _PlaybackFailure(
         'Playback service could not be reached',
         'Check your connection, then try again.',
       ),
-      PlaybackDiagnosticStage.sessionHttpResponse => _PlaybackFailure(
+
+      PlaybackDiagnosticStage.sessionHttpResponse => const _PlaybackFailure(
         'Playback authorization failed',
         'TOBY TV could not authorize this playback request.',
       ),
-      PlaybackDiagnosticStage.sessionJsonParse => _PlaybackFailure(
+
+      PlaybackDiagnosticStage.sessionJsonParse => const _PlaybackFailure(
         'Playback response was invalid',
         'TOBY TV received an unexpected playback response.',
       ),
-      PlaybackDiagnosticStage.sessionExpired => _PlaybackFailure(
+
+      PlaybackDiagnosticStage.sessionExpired => const _PlaybackFailure(
         'Playback session expired',
         'Request a fresh session to continue watching.',
       ),
-      PlaybackDiagnosticStage.hlsControllerInitialize => _PlaybackFailure(
+
+      PlaybackDiagnosticStage.hlsControllerInitialize => const _PlaybackFailure(
         'Video stream could not start',
         'TOBY TV could not initialize the protected video stream.',
       ),
-      PlaybackDiagnosticStage.hlsPlay => _PlaybackFailure(
+
+      PlaybackDiagnosticStage.hlsPlay => const _PlaybackFailure(
         'Playback could not start',
         'Try again to request a fresh playback session.',
       ),
-      PlaybackDiagnosticStage.progressRestore => _PlaybackFailure(
+
+      PlaybackDiagnosticStage.progressRestore => const _PlaybackFailure(
         'Resume position could not be restored',
         'Try playback again from the beginning.',
       ),
     };
   }
-  return const _PlaybackFailure.generic();
-}
 
-String _formatDuration(Duration value) {
-  final hours = value.inHours;
-  final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
-  final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
-  return hours > 0 ? '$hours:$minutes:$seconds' : '${value.inMinutes}:$seconds';
+  return const _PlaybackFailure.generic();
 }
 
 class _VideoPlayerPlaybackDriver extends MoviePlaybackDriver {
@@ -613,11 +693,13 @@ class _VideoPlayerPlaybackDriver extends MoviePlaybackDriver {
   }
 
   final VideoPlayerController _controller;
+
   var _closed = false;
 
   @override
   MoviePlaybackSnapshot get snapshot {
     final value = _controller.value;
+
     return MoviePlaybackSnapshot(
       initialized: value.isInitialized,
       playing: value.isPlaying,
@@ -644,16 +726,26 @@ class _VideoPlayerPlaybackDriver extends MoviePlaybackDriver {
   @override
   Future<void> seekTo(Duration position) => _controller.seekTo(position);
 
+  @override
+  Future<void> setPlaybackSpeed(double speed) =>
+      _controller.setPlaybackSpeed(speed);
+
   void _relayChange() {
-    if (!_closed) notifyListeners();
+    if (!_closed) {
+      notifyListeners();
+    }
   }
 
   @override
   Future<void> close() async {
     if (_closed) return;
+
     _closed = true;
+
     _controller.removeListener(_relayChange);
+
     await _controller.dispose();
+
     super.dispose();
   }
 }

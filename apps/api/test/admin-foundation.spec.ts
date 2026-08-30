@@ -34,6 +34,9 @@ describe('administrator authorization foundation', () => {
     expect(hasAdminCapability('SUPER_ADMIN', 'INGEST_MEDIA')).toBe(true);
     expect(hasAdminCapability('CONTENT_ADMIN', 'INGEST_MEDIA')).toBe(true);
     expect(hasAdminCapability('RIGHTS_REVIEWER', 'INGEST_MEDIA')).toBe(false);
+    expect(hasAdminCapability('SUPER_ADMIN', 'MANAGE_ARTWORK')).toBe(true);
+    expect(hasAdminCapability('CONTENT_ADMIN', 'MANAGE_ARTWORK')).toBe(true);
+    expect(hasAdminCapability('RIGHTS_REVIEWER', 'MANAGE_ARTWORK')).toBe(false);
   });
 
   it('permits only the intended lifecycle transitions', () => {
@@ -68,6 +71,103 @@ describe('administrator authorization foundation', () => {
     const context = { switchToHttp: () => ({ getRequest: () => request }) } as never;
     await expect(guard.canActivate(context)).rejects.toMatchObject({ status: 403 });
     expect(findFirst).not.toHaveBeenCalled();
+  });
+
+  it('creates a private draft catalogue title with normalized genres and protected artwork markers', async () => {
+    const createAudit = vi.fn().mockResolvedValue({ id: 'audit' });
+    const createTitle = vi.fn().mockResolvedValue({
+      id: '30000000-0000-4000-8000-000000000009',
+      kind: 'MOVIE',
+      title: 'Night Run',
+      slug: 'night-run',
+      releaseYear: 2026,
+      publicationState: 'DRAFT',
+      availableFrom: new Date(),
+      createdAt: new Date(),
+    });
+    const createMany = vi.fn().mockResolvedValue({ count: 2 });
+    const transaction = {
+      catalogueTitle: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: createTitle,
+      },
+      catalogueTitleGenre: {
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        createMany,
+      },
+      catalogueGenre: {
+        upsert: vi
+          .fn()
+          .mockResolvedValueOnce({ id: 'genre-action' })
+          .mockResolvedValueOnce({ id: 'genre-thriller' }),
+      },
+      adminAuditEvent: { create: createAudit },
+    };
+    const prisma = {
+      $transaction: <T>(callback: (tx: typeof transaction) => Promise<T>) =>
+        callback(transaction),
+    };
+    const service = new AdminService(prisma as unknown as PrismaService);
+
+    const created = await service.createTitle(actor, {
+      kind: 'MOVIE',
+      title: 'Night Run',
+      synopsis: 'A defence-demo movie.',
+      releaseYear: 2026,
+      maturityRating: 'PG-13',
+      runtimeMinutes: 101,
+      genres: ['Action', ' action ', 'Thriller'],
+    });
+
+    expect(created).toMatchObject({
+      id: '30000000-0000-4000-8000-000000000009',
+      publicationState: 'DRAFT',
+      genres: ['Action', 'Thriller'],
+    });
+    expect(createTitle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          slug: 'night-run',
+          publicationState: 'DRAFT',
+          posterRef: 'mux-thumbnail://protected',
+          backdropRef: 'mux-thumbnail://protected',
+        }),
+      }),
+    );
+    expect(createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: [
+          expect.objectContaining({ genreId: 'genre-action' }),
+          expect.objectContaining({ genreId: 'genre-thriller' }),
+        ],
+      }),
+    );
+    expect(createAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: 'CATALOGUE_TITLE_CREATED' }),
+      }),
+    );
+  });
+
+  it('does not allow rights reviewers to create catalogue titles', async () => {
+    const transaction = vi.fn();
+    const service = new AdminService(
+      { $transaction: transaction } as unknown as PrismaService,
+    );
+    await expect(
+      service.createTitle(
+        { ...actor, role: 'RIGHTS_REVIEWER' },
+        {
+          kind: 'MOVIE',
+          title: 'Blocked',
+          synopsis: 'Should not be created.',
+          releaseYear: 2026,
+          maturityRating: 'PG',
+          runtimeMinutes: 90,
+        },
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(transaction).not.toHaveBeenCalled();
   });
 
   it('does not allow expired or missing evidence to publish', async () => {

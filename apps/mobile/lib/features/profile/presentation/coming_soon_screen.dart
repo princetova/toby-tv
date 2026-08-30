@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../design_system/tokens/app_colors.dart';
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../product/application/coming_soon_controller.dart';
@@ -13,11 +13,7 @@ class ComingSoonScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final upcoming = ref.watch(comingSoonProvider);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Coming Soon'),
-        backgroundColor: Colors.black,
-      ),
-      backgroundColor: Colors.black,
+      appBar: AppBar(title: const Text('Coming Soon')),
       body: SafeArea(
         child: upcoming.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -46,9 +42,9 @@ class ComingSoonScreen extends ConsumerWidget {
                         style: Theme.of(context).textTheme.headlineMedium,
                       ),
                       const SizedBox(height: AppSpacing.small),
-                      const Text(
+                      Text(
                         'Dates and availability remain subject to rights and publication approval.',
-                        style: TextStyle(color: AppColors.muted),
+                        style: TextStyle(color: context.tobyColors.subduedText),
                       ),
                       const SizedBox(height: AppSpacing.large),
                       for (final title in state.titles)
@@ -83,11 +79,14 @@ class _UpcomingCard extends StatelessWidget {
     margin: const EdgeInsets.only(bottom: AppSpacing.medium),
     padding: const EdgeInsets.all(AppSpacing.medium),
     decoration: BoxDecoration(
-      gradient: const LinearGradient(
-        colors: [AppColors.surface, Color(0xFF10182B)],
+      gradient: LinearGradient(
+        colors: [
+          context.tobyColors.layeredSurface,
+          context.tobyColors.elevatedSurface,
+        ],
       ),
       borderRadius: BorderRadius.circular(AppRadius.large),
-      border: Border.all(color: AppColors.outline),
+      border: Border.all(color: context.tobyColors.subtleBorder),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -96,17 +95,23 @@ class _UpcomingCard extends StatelessWidget {
         const SizedBox(height: AppSpacing.small),
         Text(
           '${title.status} • ${title.releaseLabel}',
-          style: const TextStyle(color: AppColors.secondary),
+          style: TextStyle(color: Theme.of(context).colorScheme.secondary),
         ),
         const SizedBox(height: AppSpacing.small),
-        Text(title.summary, style: const TextStyle(color: AppColors.muted)),
-        const Divider(color: AppColors.outline, height: AppSpacing.large),
+        Text(
+          title.summary,
+          style: TextStyle(color: context.tobyColors.subduedText),
+        ),
+        Divider(
+          color: context.tobyColors.subtleBorder,
+          height: AppSpacing.large,
+        ),
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
           title: const Text('Remind me'),
-          subtitle: const Text(
+          subtitle: Text(
             'Saved on this device',
-            style: TextStyle(color: AppColors.muted),
+            style: TextStyle(color: context.tobyColors.subduedText),
           ),
           value: reminded,
           onChanged: onReminderChanged,
@@ -137,7 +142,7 @@ class _MessageState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 64, color: AppColors.brandBlue),
+          Icon(icon, size: 64, color: Theme.of(context).colorScheme.primary),
           const SizedBox(height: AppSpacing.medium),
           Text(
             title,
@@ -147,7 +152,7 @@ class _MessageState extends StatelessWidget {
           const SizedBox(height: AppSpacing.small),
           Text(
             message,
-            style: const TextStyle(color: AppColors.muted),
+            style: TextStyle(color: context.tobyColors.subduedText),
             textAlign: TextAlign.center,
           ),
           if (onAction != null) ...[

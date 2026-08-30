@@ -2,10 +2,13 @@ import { Module } from '@nestjs/common';
 
 import { AuthModule } from '../auth/auth.module.js';
 import { AdminService } from './application/admin.service.js';
+import { ArtworkService } from './application/artwork.service.js';
 import { MediaIngestionService } from './application/media-ingestion.service.js';
 import { MUX_INGESTION_GATEWAY } from './domain/media-ingestion.ports.js';
+import { ARTWORK_STORAGE } from './domain/artwork-storage.port.js';
 import { HttpMuxIngestionGateway } from './infrastructure/mux-ingestion.gateway.js';
 import { MuxWebhookVerifier } from './infrastructure/mux-webhook.verifier.js';
+import { S3ArtworkStorage } from './infrastructure/s3-artwork.storage.js';
 import { AdminMediaIngestionController } from './presentation/admin-media-ingestion.controller.js';
 import { AdminController } from './presentation/admin.controller.js';
 import { AdminGuard } from './presentation/admin.guard.js';
@@ -20,11 +23,15 @@ import { MuxWebhookController } from './presentation/mux-webhook.controller.js';
   ],
   providers: [
     AdminService,
+    ArtworkService,
     MediaIngestionService,
     AdminGuard,
     MuxWebhookVerifier,
     HttpMuxIngestionGateway,
+    S3ArtworkStorage,
     { provide: MUX_INGESTION_GATEWAY, useExisting: HttpMuxIngestionGateway },
+    { provide: ARTWORK_STORAGE, useExisting: S3ArtworkStorage },
   ],
+  exports: [MUX_INGESTION_GATEWAY],
 })
 export class AdminModule {}

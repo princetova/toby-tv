@@ -54,4 +54,58 @@ describe('HttpMuxIngestionGateway', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toContain('/uploads/upload-safe-id/cancel');
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'PUT' });
   });
+
+  it('retrieves authoritative Direct Upload status without returning its URL', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: {
+            id: 'upload-safe-id',
+            status: 'asset_created',
+            asset_id: 'asset-safe-id',
+            url: 'https://must-not-be-returned.example.test/private',
+          },
+        }),
+      }),
+    );
+    const gateway = new HttpMuxIngestionGateway(config);
+
+    await expect(gateway.getDirectUpload('upload-safe-id')).resolves.toEqual({
+      state: 'asset_created',
+      assetId: 'asset-safe-id',
+    });
+  });
+
+  it('returns signed asset playback coordinates for reconciliation', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: {
+            id: 'asset-safe-id',
+            status: 'ready',
+            playback_ids: [
+              { id: 'public-not-selected', policy: 'public' },
+              { id: 'signed-safe-id', policy: 'signed' },
+            ],
+          },
+        }),
+      }),
+    );
+    const gateway = new HttpMuxIngestionGateway(config);
+
+    await expect(gateway.getAsset('asset-safe-id')).resolves.toEqual({
+      state: 'ready',
+      assetId: 'asset-safe-id',
+      playbackIds: [
+        { id: 'public-not-selected', policy: 'public' },
+        { id: 'signed-safe-id', policy: 'signed' },
+      ],
+    });
+  });
 });

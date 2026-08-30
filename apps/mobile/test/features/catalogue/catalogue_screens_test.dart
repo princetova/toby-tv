@@ -101,7 +101,13 @@ void main() {
         380,
         scrollable: homeScrollable,
       );
-      expect(find.text(title), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('catalogue-rail-$title')),
+          matching: find.text(title),
+        ),
+        findsOneWidget,
+      );
     }
   });
 
@@ -408,12 +414,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('catalogue-home-title-the-quiet-circuit')),
+      find.byKey(const ValueKey('catalogue-feature-the-quiet-circuit')),
       findsNothing,
     );
     expect(
-      find.byKey(const ValueKey('catalogue-home-title-lumen-drift')),
-      findsWidgets,
+      find.byKey(const ValueKey('catalogue-feature-lumen-drift')),
+      findsOneWidget,
     );
 
     await tester.drag(
@@ -424,14 +430,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('catalogue-filter-back')));
     await tester.pumpAndSettle();
     expect(find.text('Categories'), findsOneWidget);
-    await tester.drag(
-      find.byKey(const ValueKey('catalogue-home-scroll')),
-      const Offset(0, -560),
-    );
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('catalogue-filter-back')), findsNothing);
     expect(
-      find.byKey(const ValueKey('catalogue-home-title-the-quiet-circuit')),
-      findsWidgets,
+      find.byKey(const ValueKey('catalogue-feature-lumen-drift')),
+      findsOneWidget,
     );
   });
 

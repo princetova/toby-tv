@@ -24,7 +24,20 @@ export interface AppConfig {
     readonly signingKeyId: string;
     readonly signingPrivateKeyBase64: string;
     readonly playbackTokenTtlSeconds: number;
+    readonly downloadTokenTtlSeconds: number;
     readonly artworkTokenTtlSeconds: number;
+  };
+  readonly artworkStorage: {
+    readonly enabled: boolean;
+    readonly endpoint: string;
+    readonly region: string;
+    readonly bucket: string;
+    readonly accessKeyId: string;
+    readonly secretAccessKey: string;
+    readonly publicBaseUrl: string;
+    readonly forcePathStyle: boolean;
+    readonly uploadTokenTtlSeconds: number;
+    readonly maxFileSizeBytes: number;
   };
 }
 
@@ -62,6 +75,14 @@ export function createAppConfig(config: ConfigService): AppConfig {
   if (playbackTokenTtlSeconds > 600) {
     throw new Error('MUX_PLAYBACK_TOKEN_TTL_SECONDS must not exceed 600');
   }
+  const downloadTokenTtlSeconds = positiveInteger(
+    config,
+    'MUX_DOWNLOAD_TOKEN_TTL_SECONDS',
+    7_200,
+  );
+  if (downloadTokenTtlSeconds > 86_400) {
+    throw new Error('MUX_DOWNLOAD_TOKEN_TTL_SECONDS must not exceed 86400');
+  }
   const artworkTokenTtlSeconds = positiveInteger(
     config,
     'MUX_ARTWORK_TOKEN_TTL_SECONDS',
@@ -74,10 +95,10 @@ export function createAppConfig(config: ConfigService): AppConfig {
   const directUploadTimeoutSeconds = positiveInteger(
     config,
     'MUX_DIRECT_UPLOAD_TIMEOUT_SECONDS',
-    900,
+    21_600,
   );
-  if (directUploadTimeoutSeconds > 3600) {
-    throw new Error('MUX_DIRECT_UPLOAD_TIMEOUT_SECONDS must not exceed 3600');
+  if (directUploadTimeoutSeconds > 604_800) {
+    throw new Error('MUX_DIRECT_UPLOAD_TIMEOUT_SECONDS must not exceed 604800');
   }
   const webhookToleranceSeconds = positiveInteger(
     config,
@@ -86,6 +107,30 @@ export function createAppConfig(config: ConfigService): AppConfig {
   );
   if (webhookToleranceSeconds > 600) {
     throw new Error('MUX_WEBHOOK_TOLERANCE_SECONDS must not exceed 600');
+  }
+
+  const storageValues = {
+    endpoint: config.get<string>('ARTWORK_STORAGE_ENDPOINT')?.trim() ?? '',
+    region: config.get<string>('ARTWORK_STORAGE_REGION')?.trim() ?? '',
+    bucket: config.get<string>('ARTWORK_STORAGE_BUCKET')?.trim() ?? '',
+    accessKeyId:
+      config.get<string>('ARTWORK_STORAGE_ACCESS_KEY_ID')?.trim() ?? '',
+    secretAccessKey:
+      config.get<string>('ARTWORK_STORAGE_SECRET_ACCESS_KEY')?.trim() ?? '',
+    publicBaseUrl:
+      config.get<string>('ARTWORK_STORAGE_PUBLIC_BASE_URL')?.trim() ?? '',
+  };
+  const storageConfigured = Object.values(storageValues).some(Boolean);
+  if (storageConfigured && Object.values(storageValues).some((value) => !value)) {
+    throw new Error('Artwork storage configuration is incomplete');
+  }
+  if (
+    storageConfigured &&
+    (!URL.canParse(storageValues.endpoint) ||
+      !URL.canParse(storageValues.publicBaseUrl) ||
+      new URL(storageValues.publicBaseUrl).protocol !== 'https:')
+  ) {
+    throw new Error('Artwork storage URLs must be valid and publicly served over HTTPS');
   }
 
   return {
@@ -115,7 +160,25 @@ export function createAppConfig(config: ConfigService): AppConfig {
         'MUX_SIGNING_PRIVATE_KEY_BASE64',
       ),
       playbackTokenTtlSeconds,
+      downloadTokenTtlSeconds,
       artworkTokenTtlSeconds,
+    },
+    artworkStorage: {
+      enabled: storageConfigured,
+      ...storageValues,
+      forcePathStyle:
+        (config.get<string>('ARTWORK_STORAGE_FORCE_PATH_STYLE') ?? 'true') ===
+        'true',
+      uploadTokenTtlSeconds: positiveInteger(
+        config,
+        'ARTWORK_UPLOAD_TOKEN_TTL_SECONDS',
+        300,
+      ),
+      maxFileSizeBytes: positiveInteger(
+        config,
+        'ARTWORK_MAX_FILE_SIZE_BYTES',
+        10 * 1024 * 1024,
+      ),
     },
   };
 }

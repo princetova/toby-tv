@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../design_system/tokens/app_colors.dart';
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 
@@ -40,7 +40,9 @@ class MoreSheet extends StatelessWidget {
         maxHeight: MediaQuery.sizeOf(context).height * .72,
       ),
       child: Material(
-        color: Color(0xFF262425),
+        key: const ValueKey('more-sheet-theme-surface'),
+        color: context.tobyColors.layeredSurface,
+        surfaceTintColor: Colors.transparent,
         borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
         clipBehavior: Clip.antiAlias,
         child: Padding(
@@ -59,7 +61,7 @@ class MoreSheet extends StatelessWidget {
                   height: 4,
                   margin: const EdgeInsets.only(bottom: AppSpacing.medium),
                   decoration: BoxDecoration(
-                    color: AppColors.muted,
+                    color: context.tobyColors.outline,
                     borderRadius: BorderRadius.circular(AppRadius.small),
                   ),
                 ),
@@ -122,12 +124,19 @@ class _MoreRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      hoverColor: context.tobyColors.selectedSurface,
+      focusColor: context.tobyColors.selectedSurface,
       minVerticalPadding: AppSpacing.medium,
-      leading: Icon(icon, color: Colors.white, size: 30),
+      leading: Icon(
+        icon,
+        color: Theme.of(context).colorScheme.onSurface,
+        size: 30,
+      ),
       title: Text(
         label,
         style: Theme.of(context).textTheme.titleLarge?.copyWith(
-          color: Colors.white,
+          color: Theme.of(context).colorScheme.onSurface,
           fontWeight: FontWeight.w600,
         ),
       ),

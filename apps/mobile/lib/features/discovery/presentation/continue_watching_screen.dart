@@ -15,10 +15,7 @@ class ContinueWatchingScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(continueWatchingControllerProvider);
     return Scaffold(
-      backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
         title: const Text(
           'Continue Watching',
           style: TextStyle(fontWeight: FontWeight.w900),

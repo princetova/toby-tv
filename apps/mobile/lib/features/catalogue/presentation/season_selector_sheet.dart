@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../domain/catalogue_models.dart';
@@ -11,7 +12,7 @@ Future<CatalogueSeason?> showSeasonSelector(
 }) => showModalBottomSheet<CatalogueSeason>(
   context: context,
   useSafeArea: true,
-  backgroundColor: const Color(0xFF11141D),
+  backgroundColor: context.tobyColors.layeredSurface,
   showDragHandle: true,
   isScrollControlled: true,
   builder: (context) => ConstrainedBox(
@@ -47,7 +48,10 @@ Future<CatalogueSeason?> showSeasonSelector(
                     Icons.check_circle_rounded,
                     color: AppColors.brandBlue,
                   )
-                : const Icon(Icons.circle_outlined, color: AppColors.muted),
+                : Icon(
+                    Icons.circle_outlined,
+                    color: context.tobyColors.secondaryText,
+                  ),
             selected: season.id == selected.id,
             onTap: () => Navigator.of(context).pop(season),
           ),
