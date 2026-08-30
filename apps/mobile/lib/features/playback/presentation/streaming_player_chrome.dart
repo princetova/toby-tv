@@ -140,7 +140,7 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
   Duration? _dragPreview;
   var _dragDistance = 0.0;
   String? _seekOverlay;
-  var _displayMode = PlayerDisplayMode.fit;
+  var _displayMode = PlayerDisplayMode.fill;
 
   bool get _completed =>
       widget.duration > Duration.zero &&

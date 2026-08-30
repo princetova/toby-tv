@@ -8,6 +8,7 @@ import 'package:toby_tv/features/auth/data/auth_api_client.dart';
 import 'package:toby_tv/features/auth/data/firebase_auth_gateway.dart';
 import 'package:toby_tv/features/downloads/application/download_session_controller.dart';
 import 'package:toby_tv/features/downloads/data/download_session_repository.dart';
+import 'package:toby_tv/features/downloads/domain/download_diagnostics.dart';
 import 'package:toby_tv/features/downloads/domain/download_session.dart';
 
 const titleId = '10000000-0000-4000-8000-000000000001';
@@ -60,6 +61,98 @@ void main() {
     expect(firebase.forceRefreshValues, [true]);
     expect(result.status, DownloadSessionStatus.preparing);
     expect(result.retryAfterSeconds, 5);
+  });
+
+  for (final entry in const {
+    401: DownloadFailureCode.sessionUnauthorized,
+    403: DownloadFailureCode.sessionForbidden,
+    404: DownloadFailureCode.sessionNotFound,
+    503: DownloadFailureCode.sessionServerError,
+  }.entries) {
+    test('repository safely classifies session HTTP ${entry.key}', () async {
+      final repository = HttpDownloadSessionRepository(
+        AuthApiClient(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'error': {
+                  'code': 'SAFE_TEST_ERROR',
+                  'message': 'Request failed.',
+                  'details': <dynamic>[],
+                },
+              }),
+              entry.key,
+              headers: {'content-type': 'application/json'},
+            ),
+          ),
+          baseUri: Uri.parse('https://example.test/api/v1/'),
+        ),
+        _FakeFirebaseGateway(),
+      );
+
+      await expectLater(
+        repository.create(titleId: titleId, quality: DownloadQuality.p720),
+        throwsA(
+          isA<DownloadDiagnosticException>().having(
+            (error) => error.code,
+            'code',
+            entry.value,
+          ),
+        ),
+      );
+    });
+  }
+
+  test(
+    'invalid READY response is classified without retaining its URL',
+    () async {
+      final repository = HttpDownloadSessionRepository(
+        AuthApiClient(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'status': 'READY',
+                'quality': '720P',
+                'message': 'Ready',
+                'downloadUrl': 'https://example.test/video.mp4?private=value',
+                'expiresAt': futureExpiry.toIso8601String(),
+              }),
+              200,
+            ),
+          ),
+          baseUri: Uri.parse('https://example.test/api/v1/'),
+        ),
+        _FakeFirebaseGateway(),
+      );
+
+      await expectLater(
+        repository.create(titleId: titleId, quality: DownloadQuality.p720),
+        throwsA(
+          isA<DownloadDiagnosticException>()
+              .having(
+                (error) => error.code,
+                'code',
+                DownloadFailureCode.signedUrlInvalid,
+              )
+              .having(
+                (error) => error.message,
+                'message',
+                isNot(contains('private=value')),
+              ),
+        ),
+      );
+    },
+  );
+
+  test('diagnostic URL redaction strips query and fragment', () {
+    final redacted = redactDownloadUri(
+      Uri.parse(
+        'https://stream.mux.com/protected/video.mp4?token=temporary#fragment',
+      ),
+    );
+
+    expect(redacted, 'https://stream.mux.com/protected/video.mp4');
+    expect(redacted, isNot(contains('temporary')));
   });
 
   for (final value in [
@@ -171,6 +264,10 @@ void main() {
       expect(repository.calls, 2);
       expect(delays, const [Duration(seconds: 7), Duration(seconds: 7)]);
       expect(controller.state.phase, DownloadPreparationPhase.checkAgain);
+      expect(
+        controller.state.failureCode,
+        DownloadFailureCode.renditionPreparingTimeout,
+      );
       expect(controller.state.phase, isNot(DownloadPreparationPhase.failed));
       expect(controller.state.canRetry, isTrue);
       expect(
@@ -199,6 +296,10 @@ void main() {
     );
     expect(repository.calls, 1);
     expect(controller.state.phase, DownloadPreparationPhase.failed);
+    expect(
+      controller.state.failureCode,
+      DownloadFailureCode.renditionPreparationFailed,
+    );
     expect(controller.state.canRetry, isTrue);
 
     await controller.retry();
@@ -222,6 +323,10 @@ void main() {
     expect(repository.calls, 1);
     expect(delayCalls, 0);
     expect(controller.state.phase, DownloadPreparationPhase.unavailable);
+    expect(
+      controller.state.failureCode,
+      DownloadFailureCode.renditionUnavailable,
+    );
     expect(controller.state.canRetry, isFalse);
   });
 

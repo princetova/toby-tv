@@ -6,6 +6,8 @@ import '../data/auth_api_client.dart';
 import '../data/auth_repository.dart';
 import '../data/firebase_auth_gateway.dart';
 import '../domain/auth_models.dart';
+import '../../product/application/connectivity_status.dart';
+import '../../product/application/offline_session_cache.dart';
 
 final authApiClientProvider = Provider<AuthApiClient>((ref) {
   final client = http.Client();
@@ -30,24 +32,42 @@ enum LoginOutcome { authenticated, verificationRequired, failed }
 class AuthController extends AsyncNotifier<AuthState> {
   late final AuthRepository _repository;
   late final FirebaseAuthGateway _firebase;
+  late final OfflineSessionCache _offlineCache;
+  late final ConnectivityStatusGateway _connectivity;
+  var _usingOfflineSession = false;
+  var _revalidating = false;
 
   @override
   Future<AuthState> build() async {
     _repository = ref.read(authRepositoryProvider);
     _firebase = ref.read(firebaseAuthGatewayProvider);
-
+    _offlineCache = ref.read(offlineSessionCacheProvider);
+    _connectivity = ref.read(connectivityStatusGatewayProvider);
     try {
       final identity = await _firebase.waitForInitialUser();
       if (identity == null) {
+        await _offlineCache.clear();
         return const AuthState.unauthenticated();
       }
       if (!identity.emailVerified) {
         return AuthState.awaitingVerification(email: identity.email);
       }
-      final user = await _loadCurrentUserWithFreshToken();
-      return AuthState.authenticated(user);
+      if (!await _isOnline()) {
+        return await _restoreOfflineSession(identity);
+      }
+      try {
+        return await _loadAndCacheCurrentUser(identity);
+      } catch (error) {
+        if (_isNetworkFailure(error)) {
+          return _restoreOfflineSession(identity);
+        }
+        if (_isAuthenticationRejection(error)) {
+          await _offlineCache.clear();
+          await _safeFirebaseSignOut();
+        }
+        return const AuthState.unauthenticated();
+      }
     } catch (_) {
-      await _safeFirebaseSignOut();
       return const AuthState.unauthenticated();
     }
   }
@@ -131,7 +151,10 @@ class AuthController extends AsyncNotifier<AuthState> {
         return false;
       }
       final user = await _loadCurrentUserWithFreshToken();
-      state = AsyncData(AuthState.authenticated(user));
+      await _offlineCache.saveIdentity(firebaseUid: identity.uid, user: user);
+      state = AsyncData(
+        AuthState.authenticated(user, firebaseUid: identity.uid),
+      );
       return true;
     } catch (error, stackTrace) {
       state = AsyncError(error, stackTrace);
@@ -145,6 +168,12 @@ class AuthController extends AsyncNotifier<AuthState> {
   }) async {
     state = const AsyncLoading();
     try {
+      if (!await _isOnline()) {
+        throw const AuthApiException(
+          code: 'OFFLINE',
+          message: "You're offline. Connect to the internet to sign in.",
+        );
+      }
       final identity = await _firebase.signIn(email: email, password: password);
       if (!identity.emailVerified) {
         state = AsyncData(
@@ -153,13 +182,22 @@ class AuthController extends AsyncNotifier<AuthState> {
         return LoginOutcome.verificationRequired;
       }
       final user = await _loadCurrentUserWithFreshToken();
-      state = AsyncData(AuthState.authenticated(user));
+      await _offlineCache.saveIdentity(firebaseUid: identity.uid, user: user);
+      state = AsyncData(
+        AuthState.authenticated(user, firebaseUid: identity.uid),
+      );
       return LoginOutcome.authenticated;
     } catch (error, stackTrace) {
       if (_isAuthenticationRejection(error)) {
         await _safeFirebaseSignOut();
       }
-      state = AsyncError(error, stackTrace);
+      final visibleError = _isNetworkFailure(error)
+          ? const AuthApiException(
+              code: 'OFFLINE',
+              message: "You're offline. Connect to the internet to sign in.",
+            )
+          : error;
+      state = AsyncError(visibleError, stackTrace);
       return LoginOutcome.failed;
     }
   }
@@ -176,6 +214,8 @@ class AuthController extends AsyncNotifier<AuthState> {
 
   Future<void> signOut() async {
     state = const AsyncLoading();
+    _usingOfflineSession = false;
+    await _offlineCache.clear();
     await _safeFirebaseSignOut();
     state = const AsyncData(AuthState.unauthenticated());
   }
@@ -200,6 +240,91 @@ class AuthController extends AsyncNotifier<AuthState> {
       return _repository.getCurrentUser(refreshedToken);
     }
   }
+
+  Future<AuthState> _loadAndCacheCurrentUser(
+    FirebaseAuthIdentity identity,
+  ) async {
+    final user = await _loadCurrentUserWithFreshToken();
+    await _offlineCache.saveIdentity(firebaseUid: identity.uid, user: user);
+    _usingOfflineSession = false;
+    return AuthState.authenticated(user, firebaseUid: identity.uid);
+  }
+
+  Future<AuthState> _restoreOfflineSession(
+    FirebaseAuthIdentity identity,
+  ) async {
+    final cached = await _offlineCache.read();
+    final sameFirebaseUser = cached?.firebaseUid == identity.uid;
+    final sameEmail =
+        cached?.user.email.trim().toLowerCase() ==
+        identity.email.trim().toLowerCase();
+    if (!sameFirebaseUser || !sameEmail) {
+      await _offlineCache.clear();
+      return const AuthState.unauthenticated();
+    }
+    _usingOfflineSession = true;
+    return AuthState.authenticated(
+      cached!.user,
+      firebaseUid: identity.uid,
+      isOffline: true,
+    );
+  }
+
+  Future<void> revalidateOnlineSession() async {
+    if (_revalidating || !_usingOfflineSession) return;
+    _revalidating = true;
+    try {
+      final identity = await _firebase.waitForInitialUser();
+      if (identity == null || !identity.emailVerified) {
+        _usingOfflineSession = false;
+        await _offlineCache.clear();
+        state = AsyncData(
+          identity == null
+              ? const AuthState.unauthenticated()
+              : AuthState.awaitingVerification(email: identity.email),
+        );
+        return;
+      }
+      final cached = await _offlineCache.read();
+      if (cached?.firebaseUid != identity.uid) {
+        _usingOfflineSession = false;
+        await _offlineCache.clear();
+        await _safeFirebaseSignOut();
+        state = const AsyncData(AuthState.unauthenticated());
+        return;
+      }
+      state = AsyncData(await _loadAndCacheCurrentUser(identity));
+    } catch (error) {
+      if (_isAuthenticationRejection(error)) {
+        _usingOfflineSession = false;
+        await _offlineCache.clear();
+        await _safeFirebaseSignOut();
+        state = const AsyncData(AuthState.unauthenticated());
+      }
+      // Network failures keep the locally restored shell available. A later
+      // connectivity transition or app restart will attempt validation again.
+    } finally {
+      _revalidating = false;
+    }
+  }
+
+  Future<bool> _isOnline() async {
+    try {
+      return await _connectivity.isOnline();
+    } catch (_) {
+      // If the platform connectivity plugin cannot report a state, preserve
+      // normal online authentication and let Firebase/API errors decide.
+      return true;
+    }
+  }
+
+  bool _isNetworkFailure(Object error) =>
+      error is AuthApiException &&
+      const {
+        'NETWORK_ERROR',
+        'NETWORK_TIMEOUT',
+        'OFFLINE',
+      }.contains(error.code);
 
   bool _isAuthenticationRejection(Object error) {
     return error is AuthApiException &&

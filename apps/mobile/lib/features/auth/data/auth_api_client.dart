@@ -256,11 +256,13 @@ class AuthApiClient {
             error['message'] as String? ??
             'The request could not be completed.',
         details: error['details'] as List<dynamic>? ?? const [],
+        statusCode: statusCode,
       );
     }
     return AuthApiException(
       code: 'HTTP_$statusCode',
       message: 'The request could not be completed.',
+      statusCode: statusCode,
     );
   }
 

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -204,6 +205,26 @@ class _DownloadCard extends StatelessWidget {
                 item.failureMessage ?? 'Download interrupted',
               LocalDownloadStatus.complete => 'Checking offline file…',
             }, style: TextStyle(color: context.tobyColors.subduedText)),
+          if (kDebugMode && item.failureCode != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Debug: ${item.failureCode!.wireValue}',
+              key: ValueKey('download-debug-${item.id}'),
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: context.tobyColors.subduedText,
+              ),
+            ),
+            if (item.failureDetail != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                'Detail: ${item.failureDetail}',
+                key: ValueKey('download-debug-detail-${item.id}'),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: context.tobyColors.subduedText,
+                ),
+              ),
+            ],
+          ],
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [

@@ -21,7 +21,13 @@ class AuthUser {
 }
 
 class AuthState {
-  const AuthState._({required this.status, this.user, this.pendingEmail});
+  const AuthState._({
+    required this.status,
+    this.user,
+    this.pendingEmail,
+    this.firebaseUid,
+    this.isOffline = false,
+  });
 
   const AuthState.unauthenticated()
     : this._(status: AuthStatus.unauthenticated);
@@ -29,12 +35,22 @@ class AuthState {
   const AuthState.awaitingVerification({required String email})
     : this._(status: AuthStatus.awaitingVerification, pendingEmail: email);
 
-  const AuthState.authenticated(AuthUser user)
-    : this._(status: AuthStatus.authenticated, user: user);
+  const AuthState.authenticated(
+    AuthUser user, {
+    String? firebaseUid,
+    bool isOffline = false,
+  }) : this._(
+         status: AuthStatus.authenticated,
+         user: user,
+         firebaseUid: firebaseUid,
+         isOffline: isOffline,
+       );
 
   final AuthStatus status;
   final AuthUser? user;
   final String? pendingEmail;
+  final String? firebaseUid;
+  final bool isOffline;
 
   bool get isAuthenticated => status == AuthStatus.authenticated;
 }
@@ -44,11 +60,13 @@ class AuthApiException implements Exception {
     required this.code,
     required this.message,
     this.details = const [],
+    this.statusCode,
   });
 
   final String code;
   final String message;
   final List<dynamic> details;
+  final int? statusCode;
 
   @override
   String toString() => message;

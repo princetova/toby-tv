@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/domain/auth_models.dart';
 import '../data/download_session_repository.dart';
+import '../domain/download_diagnostics.dart';
 import '../domain/download_session.dart';
 
 typedef DownloadPollDelay = Future<void> Function(Duration duration);
@@ -28,6 +29,7 @@ class DownloadPreparationState {
     this.quality,
     this.message,
     this.session,
+    this.failureCode,
   });
 
   final DownloadPreparationPhase phase;
@@ -35,6 +37,7 @@ class DownloadPreparationState {
   final DownloadQuality? quality;
   final String? message;
   final DownloadSession? session;
+  final DownloadFailureCode? failureCode;
 
   bool get canRetry =>
       phase == DownloadPreparationPhase.checkAgain ||
@@ -130,9 +133,24 @@ class DownloadSessionController extends ChangeNotifier {
       final DownloadSession session;
       try {
         session = await repository.create(titleId: titleId, quality: quality);
+      } on DownloadDiagnosticException catch (failure) {
+        if (_isCurrent(generation)) {
+          _setFailure(
+            titleId,
+            quality,
+            failure.message,
+            failureCode: failure.code,
+          );
+        }
+        return;
       } on AuthApiException catch (failure) {
         if (_isCurrent(generation)) {
-          _setFailure(titleId, quality, failure.message);
+          _setFailure(
+            titleId,
+            quality,
+            failure.message,
+            failureCode: DownloadFailureCode.sessionRequestFailed,
+          );
         }
         return;
       } catch (_) {
@@ -141,6 +159,7 @@ class DownloadSessionController extends ChangeNotifier {
             titleId,
             quality,
             'The download request could not be completed. Try again.',
+            failureCode: DownloadFailureCode.unknownDownloadFailure,
           );
         }
         return;
@@ -160,7 +179,13 @@ class DownloadSessionController extends ChangeNotifier {
           );
           return;
         case DownloadSessionStatus.failed:
-          _setFailure(titleId, quality, session.message, session: session);
+          _setFailure(
+            titleId,
+            quality,
+            session.message,
+            session: session,
+            failureCode: DownloadFailureCode.renditionPreparationFailed,
+          );
           return;
         case DownloadSessionStatus.unavailable:
           _setState(
@@ -170,6 +195,7 @@ class DownloadSessionController extends ChangeNotifier {
               quality: quality,
               message: session.message,
               session: session,
+              failureCode: DownloadFailureCode.renditionUnavailable,
             ),
           );
           return;
@@ -207,6 +233,7 @@ class DownloadSessionController extends ChangeNotifier {
       quality: quality,
       message: 'Your download is still being prepared. Check again.',
       session: session,
+      failureCode: DownloadFailureCode.renditionPreparingTimeout,
     ),
   );
 
@@ -215,6 +242,7 @@ class DownloadSessionController extends ChangeNotifier {
     DownloadQuality quality,
     String message, {
     DownloadSession? session,
+    DownloadFailureCode? failureCode,
   }) => _setState(
     DownloadPreparationState(
       phase: DownloadPreparationPhase.failed,
@@ -222,6 +250,7 @@ class DownloadSessionController extends ChangeNotifier {
       quality: quality,
       message: message,
       session: session,
+      failureCode: failureCode,
     ),
   );
 

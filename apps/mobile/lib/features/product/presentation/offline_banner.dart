@@ -1,24 +1,24 @@
-import 'package:connectivity_plus/connectivity_plus.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design_system/tokens/app_spacing.dart';
-
-final onlineStatusProvider = StreamProvider<bool>((ref) async* {
-  final connectivity = Connectivity();
-  bool online(List<ConnectivityResult> results) =>
-      results.isNotEmpty && !results.contains(ConnectivityResult.none);
-  yield online(await connectivity.checkConnectivity());
-  await for (final results in connectivity.onConnectivityChanged) {
-    yield online(results);
-  }
-});
+import '../../auth/application/auth_controller.dart';
+import '../application/connectivity_status.dart';
 
 class GlobalOfflineBanner extends ConsumerWidget {
   const GlobalOfflineBanner({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen<AsyncValue<bool>>(onlineStatusProvider, (previous, next) {
+      if (previous?.value == false && next.value == true) {
+        unawaited(
+          ref.read(authControllerProvider.notifier).revalidateOnlineSession(),
+        );
+      }
+    });
     final online = ref.watch(onlineStatusProvider).value;
     if (online != false) return const SizedBox.shrink();
     return Semantics(

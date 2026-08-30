@@ -10,7 +10,11 @@ abstract interface class LocalDownloadStore {
 
   Future<List<LocalDownloadRecord>> load();
   Future<void> save(List<LocalDownloadRecord> records);
-  Future<LocalDownloadByteSink> openPart(String recordId);
+  Future<int> partLength(String recordId);
+  Future<LocalDownloadByteSink> openPart(
+    String recordId, {
+    bool append = false,
+  });
   Future<String> promotePart(String recordId);
   Future<void> removePart(String recordId);
   Future<void> removeFile(String path);

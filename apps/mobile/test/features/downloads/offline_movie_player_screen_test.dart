@@ -113,7 +113,7 @@ void main() {
     await _pumpUi(tester);
 
     expect(
-      find.byKey(const ValueKey('offline-player-video-fit')),
+      find.byKey(const ValueKey('offline-player-video-fill')),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const ValueKey('offline-player-settings')));

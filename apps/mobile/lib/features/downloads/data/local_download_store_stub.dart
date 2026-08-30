@@ -17,8 +17,13 @@ class UnsupportedLocalDownloadStore implements LocalDownloadStore {
   Future<List<LocalDownloadRecord>> load() async => const [];
 
   @override
-  Future<LocalDownloadByteSink> openPart(String recordId) =>
-      throw UnsupportedError('Offline saving requires the mobile app.');
+  Future<int> partLength(String recordId) async => 0;
+
+  @override
+  Future<LocalDownloadByteSink> openPart(
+    String recordId, {
+    bool append = false,
+  }) => throw UnsupportedError('Offline saving requires the mobile app.');
 
   @override
   Future<String> promotePart(String recordId) =>

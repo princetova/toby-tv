@@ -8,6 +8,7 @@ import 'package:toby_tv/features/downloads/application/local_download_manager.da
 import 'package:toby_tv/features/downloads/data/download_session_repository.dart';
 import 'package:toby_tv/features/downloads/data/download_transport.dart';
 import 'package:toby_tv/features/downloads/data/local_download_store.dart';
+import 'package:toby_tv/features/downloads/domain/download_diagnostics.dart';
 import 'package:toby_tv/features/downloads/domain/download_session.dart';
 import 'package:toby_tv/features/downloads/domain/local_download.dart';
 import 'package:toby_tv/features/downloads/presentation/offline_movie_player_screen.dart';
@@ -36,8 +37,13 @@ void main() {
         existingPaths: {path},
       );
       final driver = _OfflineDriver();
+      final sessions = _Sessions(readySession());
       await tester.pumpWidget(
-        _app(store, DownloadsScreen(offlineDriverFactory: (_) => driver)),
+        _app(
+          store,
+          DownloadsScreen(offlineDriverFactory: (_) => driver),
+          sessions: sessions,
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -56,6 +62,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       expect(driver.playCalls, 1);
       expect(driver.pauseCalls, 1);
+      expect(
+        sessions.requests,
+        0,
+        reason: 'completed offline playback must not request authorization',
+      );
     },
   );
 
@@ -79,9 +90,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('interrupted'), findsOneWidget);
+    expect(find.text('Debug: TRANSFER_HTTP_403'), findsOneWidget);
+    expect(
+      find.text('Detail: ClientException: Connection closed'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.text('Available offline'), findsOneWidget);
+    expect(find.textContaining('Debug:'), findsNothing);
 
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
@@ -93,17 +110,18 @@ void main() {
   });
 }
 
-Widget _app(LocalDownloadStore store, Widget child) => ProviderScope(
-  overrides: [
-    localDownloadStoreProvider.overrideWithValue(store),
-    downloadSessionRepositoryProvider.overrideWithValue(
-      _Sessions(readySession()),
-    ),
-    downloadTransportProvider.overrideWithValue(_Transport()),
-    downloadProgressThrottleProvider.overrideWithValue(Duration.zero),
-  ],
-  child: MaterialApp(theme: AppTheme.dark, home: child),
-);
+Widget _app(LocalDownloadStore store, Widget child, {_Sessions? sessions}) =>
+    ProviderScope(
+      overrides: [
+        localDownloadStoreProvider.overrideWithValue(store),
+        downloadSessionRepositoryProvider.overrideWithValue(
+          sessions ?? _Sessions(readySession()),
+        ),
+        downloadTransportProvider.overrideWithValue(_Transport()),
+        downloadProgressThrottleProvider.overrideWithValue(Duration.zero),
+      ],
+      child: MaterialApp(theme: AppTheme.dark, home: child),
+    );
 
 LocalDownloadRecord completeRecord(String path) => LocalDownloadRecord(
   id: LocalDownloadRecord.stableId(titleId, DownloadQuality.p720),
@@ -129,6 +147,8 @@ LocalDownloadRecord failedRecord() => LocalDownloadRecord(
   bytesReceived: 0,
   createdAt: DateTime.utc(2026),
   failureMessage: 'Download interrupted. Retry to start again.',
+  failureCode: DownloadFailureCode.transferHttp403,
+  failureDetail: 'ClientException: Connection closed',
 );
 
 DownloadSession readySession() => DownloadSession(
@@ -160,8 +180,15 @@ class _MemoryStore implements LocalDownloadStore {
   Future<List<LocalDownloadRecord>> load() async => [...records];
 
   @override
-  Future<LocalDownloadByteSink> openPart(String recordId) async {
-    parts[recordId] = [];
+  Future<int> partLength(String recordId) async => parts[recordId]?.length ?? 0;
+
+  @override
+  Future<LocalDownloadByteSink> openPart(
+    String recordId, {
+    bool append = false,
+  }) async {
+    if (!append) parts[recordId] = [];
+    parts.putIfAbsent(recordId, () => []);
     return _Sink(parts[recordId]!);
   }
 
@@ -199,12 +226,16 @@ class _Sink implements LocalDownloadByteSink {
 class _Sessions implements DownloadSessionRepository {
   _Sessions(this.session);
   final DownloadSession session;
+  var requests = 0;
 
   @override
   Future<DownloadSession> create({
     required String titleId,
     required DownloadQuality quality,
-  }) async => session;
+  }) async {
+    requests += 1;
+    return session;
+  }
 }
 
 class _Transport implements DownloadTransport {
@@ -214,6 +245,7 @@ class _Transport implements DownloadTransport {
     required LocalDownloadByteSink sink,
     required DownloadCancellation cancellation,
     required DownloadProgress onProgress,
+    int startOffset = 0,
   }) async {
     await sink.add([1, 2, 3]);
     onProgress(3, 3);

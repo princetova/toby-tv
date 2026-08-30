@@ -6,6 +6,7 @@ import '../data/download_transport.dart';
 import '../data/local_download_store.dart';
 import '../data/local_download_store_factory.dart';
 import '../data/download_session_repository.dart';
+import '../domain/download_diagnostics.dart';
 import '../domain/download_session.dart';
 import '../domain/local_download.dart';
 import 'download_session_controller.dart';
@@ -49,6 +50,7 @@ final downloadProgressThrottleProvider = Provider<Duration>(
 
 typedef LocalDownloadPollDelay = Future<void> Function(Duration duration);
 typedef LocalDownloadPollClock = Duration Function();
+typedef LocalDownloadRetryDelay = Future<void> Function(Duration duration);
 
 final localDownloadPreparationBudgetProvider = Provider<Duration>(
   (_) => const Duration(minutes: 15),
@@ -63,6 +65,11 @@ final localDownloadPollClockProvider = Provider<LocalDownloadPollClock>((_) {
   return () => stopwatch.elapsed;
 });
 
+final localDownloadTransferMaxAttemptsProvider = Provider<int>((_) => 4);
+
+final localDownloadTransferRetryDelayProvider =
+    Provider<LocalDownloadRetryDelay>((_) => Future<void>.delayed);
+
 final localDownloadManagerProvider =
     NotifierProvider<LocalDownloadManager, LocalDownloadsState>(
       LocalDownloadManager.new,
@@ -76,6 +83,8 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
   late Duration _preparationBudget;
   late LocalDownloadPollDelay _pollDelay;
   late LocalDownloadPollClock _pollClock;
+  late int _transferMaxAttempts;
+  late LocalDownloadRetryDelay _transferRetryDelay;
 
   final Map<String, Future<void>> _active = {};
   final Map<String, DownloadCancellation> _cancellations = {};
@@ -89,6 +98,8 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     _preparationBudget = ref.watch(localDownloadPreparationBudgetProvider);
     _pollDelay = ref.watch(localDownloadPollDelayProvider);
     _pollClock = ref.watch(localDownloadPollClockProvider);
+    _transferMaxAttempts = ref.watch(localDownloadTransferMaxAttemptsProvider);
+    _transferRetryDelay = ref.watch(localDownloadTransferRetryDelayProvider);
     _ready = Completer<void>();
     unawaited(_restore());
     return LocalDownloadsState(
@@ -118,13 +129,18 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
         if (record.status == LocalDownloadStatus.queued ||
             record.status == LocalDownloadStatus.downloading) {
           changed = true;
-          await _store.removePart(record.id);
+          final partialBytes = await _store.partLength(record.id);
+          final totalBytes = record.totalBytes;
           recovered.add(
             record.copyWith(
               status: LocalDownloadStatus.failed,
               localFilePath: null,
-              failureMessage:
-                  'Download interrupted. Retry to start again from the beginning.',
+              bytesReceived: partialBytes,
+              progress: _progressFor(partialBytes, totalBytes),
+              failureMessage: partialBytes > 0
+                  ? 'Download interrupted. Retry to continue.'
+                  : 'Download interrupted. Retry to start again.',
+              failureCode: DownloadFailureCode.unknownDownloadFailure,
             ),
           );
           continue;
@@ -143,6 +159,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
               completedAt: null,
               failureMessage:
                   'The offline file is missing. Retry the download.',
+              failureCode: DownloadFailureCode.localFilePromotionFailed,
             ),
           );
           continue;
@@ -192,8 +209,9 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
       title: title,
       quality: quality,
       status: LocalDownloadStatus.queued,
-      progress: 0,
-      bytesReceived: 0,
+      progress: current?.progress ?? 0,
+      bytesReceived: current?.bytesReceived ?? 0,
+      totalBytes: current?.totalBytes,
       createdAt: current?.createdAt ?? DateTime.now().toUtc(),
     );
     final cancellation = DownloadCancellation();
@@ -232,11 +250,9 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
         await _store.fileExists(current!.localFilePath!)) {
       return;
     }
-    await _replace(record, persist: _store.supported);
-
-    LocalDownloadByteSink? sink;
     try {
-      final session = await _authorizedSession(
+      await _persistOrThrow(record, persist: _store.supported);
+      final initialSession = await _authorizedSession(
         titleId: record.titleId,
         quality: record.quality,
         initial: authorizedSession,
@@ -255,47 +271,34 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
         );
         return;
       }
-      await _replace(
-        record.copyWith(status: LocalDownloadStatus.downloading),
-        persist: true,
-      );
-      sink = await _store.openPart(record.id);
-      final progressClock = Stopwatch()..start();
-      var lastProgress = Duration.zero;
-      final result = await _transport.transfer(
-        uri: session.downloadUri!,
-        sink: sink,
+      final result = await _transferWithRetries(
+        record: record,
+        initialSession: initialSession,
+        repository: repository,
         cancellation: cancellation,
-        onProgress: (received, total) {
-          final now = progressClock.elapsed;
-          if (now - lastProgress < _progressThrottle &&
-              (total == null || received < total)) {
-            return;
-          }
-          lastProgress = now;
-          final progress = total == null || total <= 0
-              ? 0.0
-              : (received / total).clamp(0, 1).toDouble();
-          _replaceInMemory(
-            record.copyWith(
-              status: LocalDownloadStatus.downloading,
-              progress: progress,
-              bytesReceived: received,
-              totalBytes: total,
-            ),
-          );
-        },
       );
-      await sink.close();
-      sink = null;
       cancellation.throwIfCancelled();
-      final path = await _store.promotePart(record.id);
-      if (!await _store.fileExists(path)) {
+      final partBytes = await _store.partLength(record.id);
+      if (partBytes != result.bytesReceived ||
+          (result.totalBytes != null && partBytes != result.totalBytes)) {
         throw const DownloadTransferException(
-          'The offline file could not be saved. Try again.',
+          'The offline file was incomplete. Try again.',
+          code: DownloadFailureCode.transferLengthMismatch,
         );
       }
-      await _replace(
+      final String path;
+      try {
+        path = await _store.promotePart(record.id);
+        if (!await _store.fileExists(path)) {
+          throw StateError('Promoted file is missing.');
+        }
+      } catch (_) {
+        throw const DownloadDiagnosticException(
+          code: DownloadFailureCode.localFilePromotionFailed,
+          message: 'The offline file could not be finalized. Try again.',
+        );
+      }
+      await _persistOrThrow(
         record.copyWith(
           status: LocalDownloadStatus.complete,
           progress: 1,
@@ -304,39 +307,175 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
           localFilePath: path,
           completedAt: DateTime.now().toUtc(),
           failureMessage: null,
+          failureCode: null,
+          failureDetail: null,
         ),
         persist: true,
       );
     } on DownloadCancelledException {
-      await sink?.close();
-      if (_store.supported) await _store.removePart(record.id);
+      await _removePartial(record.id);
       await _markFailed(
         record,
         'Download cancelled. Retry to start again from the beginning.',
       );
     } on _PreparationStillPendingException catch (error) {
-      await sink?.close();
-      if (_store.supported) await _store.removePart(record.id);
-      await _markCheckAgain(record, error.message);
+      await _markCheckAgain(record, error.message, error.code);
     } on _UnavailableException catch (error) {
-      await sink?.close();
-      if (_store.supported) await _store.removePart(record.id);
-      await _markUnavailable(record, error.message);
+      await _removePartial(record.id);
+      await _markUnavailable(record, error.message, error.code);
     } on _PreparationException catch (error) {
-      await sink?.close();
-      if (_store.supported) await _store.removePart(record.id);
-      await _markFailed(record, error.message);
+      await _removePartial(record.id);
+      await _markFailed(record, error.message, code: error.code);
     } on DownloadTransferException catch (error) {
-      await sink?.close();
-      if (_store.supported) await _store.removePart(record.id);
-      await _markFailed(record, error.message);
+      final preservePartial =
+          _isTransient(error.code) ||
+          error.code == DownloadFailureCode.transferHttp401 ||
+          error.code == DownloadFailureCode.transferHttp403;
+      if (!preservePartial) await _removePartial(record.id);
+      await _markFailed(
+        record,
+        error.message,
+        code: error.code,
+        detail: error.detail,
+        preservePartial: preservePartial,
+      );
+    } on DownloadDiagnosticException catch (error) {
+      await _markFailed(
+        record,
+        error.message,
+        code: error.code,
+        preservePartial: true,
+      );
     } catch (_) {
-      await sink?.close();
-      if (_store.supported) await _store.removePart(record.id);
       await _markFailed(
         record,
         'The download could not be completed. Try again.',
+        code: DownloadFailureCode.unknownDownloadFailure,
+        preservePartial: true,
       );
+    }
+  }
+
+  Future<DownloadTransferResult> _transferWithRetries({
+    required LocalDownloadRecord record,
+    required DownloadSession initialSession,
+    required DownloadSessionRepository? repository,
+    required DownloadCancellation cancellation,
+  }) async {
+    var session = initialSession;
+    var attempt = 1;
+    var authorizationRefreshUsed = false;
+
+    while (true) {
+      cancellation.throwIfCancelled();
+      final offset = await _store.partLength(record.id);
+      final current = _record(record.id) ?? record;
+      await _persistOrThrow(
+        current.copyWith(
+          status: LocalDownloadStatus.downloading,
+          bytesReceived: offset,
+          progress: _progressFor(offset, current.totalBytes),
+          failureMessage: null,
+          failureCode: null,
+          failureDetail: null,
+        ),
+        persist: true,
+      );
+
+      LocalDownloadByteSink? sink;
+      try {
+        try {
+          sink = await _store.openPart(record.id, append: offset > 0);
+        } catch (_) {
+          throw const DownloadDiagnosticException(
+            code: DownloadFailureCode.localFileOpenFailed,
+            message: 'The offline file could not be created. Try again.',
+          );
+        }
+        final progressClock = Stopwatch()..start();
+        var lastProgress = Duration.zero;
+        final result = await _transport.transfer(
+          uri: session.downloadUri!,
+          sink: sink,
+          cancellation: cancellation,
+          startOffset: offset,
+          onProgress: (received, total) {
+            final now = progressClock.elapsed;
+            if (now - lastProgress < _progressThrottle &&
+                (total == null || received < total)) {
+              return;
+            }
+            lastProgress = now;
+            final latest = _record(record.id) ?? record;
+            _replaceInMemory(
+              latest.copyWith(
+                status: LocalDownloadStatus.downloading,
+                progress: _progressFor(received, total),
+                bytesReceived: received,
+                totalBytes: total,
+              ),
+            );
+          },
+        );
+        await _closeSink(sink);
+        return result;
+      } on DownloadRangeRestartException {
+        await _closeSink(sink);
+        if (offset == 0 || attempt >= _transferMaxAttempts) {
+          throw const DownloadTransferException(
+            'The offline file was incomplete. Try again.',
+            code: DownloadFailureCode.transferLengthMismatch,
+          );
+        }
+        attempt += 1;
+        await _store.removePart(record.id);
+        session = await _authorizedSession(
+          titleId: record.titleId,
+          quality: record.quality,
+          initial: null,
+          repository: repository,
+          cancellation: cancellation,
+        );
+      } on DownloadCancelledException {
+        await _closeSink(sink);
+        rethrow;
+      } on DownloadTransferException catch (error) {
+        await _closeSink(sink);
+        final refreshAuthorization =
+            !authorizationRefreshUsed &&
+            (error.code == DownloadFailureCode.transferHttp401 ||
+                error.code == DownloadFailureCode.transferHttp403);
+        final retryable = refreshAuthorization || _isTransient(error.code);
+        if (!retryable || attempt >= _transferMaxAttempts) rethrow;
+        if (refreshAuthorization) authorizationRefreshUsed = true;
+        final partialBytes = await _store.partLength(record.id);
+        final latest = _record(record.id) ?? record;
+        await _persistOrThrow(
+          latest.copyWith(
+            status: LocalDownloadStatus.downloading,
+            bytesReceived: partialBytes,
+            progress: _progressFor(partialBytes, latest.totalBytes),
+          ),
+          persist: true,
+        );
+        final retryDelay = Duration(seconds: 1 << (attempt - 1));
+        attempt += 1;
+        final completedDelay = await Future.any<bool>([
+          _transferRetryDelay(retryDelay).then((_) => true),
+          cancellation.whenCancelled.then((_) => false),
+        ]);
+        if (!completedDelay) throw const DownloadCancelledException();
+        session = await _authorizedSession(
+          titleId: record.titleId,
+          quality: record.quality,
+          initial: null,
+          repository: repository,
+          cancellation: cancellation,
+        );
+      } catch (_) {
+        await _closeSink(sink);
+        rethrow;
+      }
     }
   }
 
@@ -358,15 +497,25 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
       switch (session.status) {
         case DownloadSessionStatus.ready:
           if (_isFreshReady(session)) return session;
-          continue;
+          throw const DownloadDiagnosticException(
+            code: DownloadFailureCode.signedUrlInvalid,
+            message: 'The download authorization was invalid. Try again.',
+          );
         case DownloadSessionStatus.failed:
-          throw _PreparationException(session.message);
+          throw _PreparationException(
+            session.message,
+            DownloadFailureCode.renditionPreparationFailed,
+          );
         case DownloadSessionStatus.unavailable:
-          throw _UnavailableException(session.message);
+          throw _UnavailableException(
+            session.message,
+            DownloadFailureCode.renditionUnavailable,
+          );
         case DownloadSessionStatus.preparing:
           if (_pollClock() - startedAt >= _preparationBudget) {
             throw const _PreparationStillPendingException(
               'Your download is still being prepared. Check again.',
+              DownloadFailureCode.renditionPreparingTimeout,
             );
           }
           final seconds = (session.retryAfterSeconds ?? 5).clamp(1, 30);
@@ -379,6 +528,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     }
     throw const _PreparationStillPendingException(
       'Your download is still being prepared. Check again.',
+      DownloadFailureCode.renditionPreparingTimeout,
     );
   }
 
@@ -389,6 +539,24 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
       session.expiresAt!.isAfter(
         DateTime.now().add(const Duration(seconds: 5)),
       );
+
+  bool _isTransient(DownloadFailureCode code) => switch (code) {
+    DownloadFailureCode.transferDnsFailed ||
+    DownloadFailureCode.transferConnectTimeout ||
+    DownloadFailureCode.transferConnectionReset ||
+    DownloadFailureCode.transferConnectionClosed ||
+    DownloadFailureCode.transferStreamAborted ||
+    DownloadFailureCode.transferHttpClientFailed ||
+    DownloadFailureCode.transferSocketFailed ||
+    DownloadFailureCode.transferConnectionFailed ||
+    DownloadFailureCode.transferHttp5xx ||
+    DownloadFailureCode.transferLengthMismatch => true,
+    _ => false,
+  };
+
+  double _progressFor(int received, int? total) => total == null || total <= 0
+      ? 0
+      : (received / total).clamp(0, 1).toDouble();
 
   Future<void> cancel(String id) async {
     _cancellations[id]?.cancel();
@@ -437,47 +605,119 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     return null;
   }
 
-  Future<void> _markFailed(LocalDownloadRecord record, String message) =>
-      _replace(
-        record.copyWith(
-          status: LocalDownloadStatus.failed,
-          progress: 0,
-          bytesReceived: 0,
-          totalBytes: null,
-          localFilePath: null,
-          completedAt: null,
-          failureMessage: message,
-        ),
-        persist: _store.supported,
-      );
+  Future<void> _markFailed(
+    LocalDownloadRecord record,
+    String message, {
+    DownloadFailureCode? code,
+    String? detail,
+    bool preservePartial = false,
+  }) async {
+    final current = _record(record.id) ?? record;
+    final bytes = preservePartial && _store.supported
+        ? await _store.partLength(record.id)
+        : 0;
+    if (preservePartial && bytes == 0) await _removePartial(record.id);
+    await _replaceFailure(
+      current.copyWith(
+        status: LocalDownloadStatus.failed,
+        progress: _progressFor(bytes, current.totalBytes),
+        bytesReceived: bytes,
+        totalBytes: preservePartial ? current.totalBytes : null,
+        localFilePath: null,
+        completedAt: null,
+        failureMessage: message,
+        failureCode: code,
+        failureDetail: detail,
+      ),
+    );
+  }
 
-  Future<void> _markCheckAgain(LocalDownloadRecord record, String message) =>
-      _replace(
-        record.copyWith(
-          status: LocalDownloadStatus.checkAgain,
-          progress: 0,
-          bytesReceived: 0,
-          totalBytes: null,
-          localFilePath: null,
-          completedAt: null,
-          failureMessage: message,
-        ),
-        persist: _store.supported,
-      );
+  Future<void> _markCheckAgain(
+    LocalDownloadRecord record,
+    String message,
+    DownloadFailureCode code,
+  ) async {
+    final current = _record(record.id) ?? record;
+    final bytes = _store.supported ? await _store.partLength(record.id) : 0;
+    await _replaceFailure(
+      current.copyWith(
+        status: LocalDownloadStatus.checkAgain,
+        progress: _progressFor(bytes, current.totalBytes),
+        bytesReceived: bytes,
+        localFilePath: null,
+        completedAt: null,
+        failureMessage: message,
+        failureCode: code,
+        failureDetail: null,
+      ),
+    );
+  }
 
-  Future<void> _markUnavailable(LocalDownloadRecord record, String message) =>
-      _replace(
+  Future<void> _markUnavailable(
+    LocalDownloadRecord record,
+    String message,
+    DownloadFailureCode code,
+  ) => _replaceFailure(
+    record.copyWith(
+      status: LocalDownloadStatus.unavailable,
+      progress: 0,
+      bytesReceived: 0,
+      totalBytes: null,
+      localFilePath: null,
+      completedAt: null,
+      failureMessage: message,
+      failureCode: code,
+      failureDetail: null,
+    ),
+  );
+
+  Future<void> _replaceFailure(LocalDownloadRecord record) async {
+    _replaceInMemory(record);
+    if (!_store.supported) return;
+    try {
+      await _store.save(state.records);
+    } catch (_) {
+      _replaceInMemory(
         record.copyWith(
-          status: LocalDownloadStatus.unavailable,
-          progress: 0,
-          bytesReceived: 0,
-          totalBytes: null,
-          localFilePath: null,
-          completedAt: null,
-          failureMessage: message,
+          failureMessage:
+              'Download state could not be saved. Close TOBY TV and try again.',
+          failureCode: DownloadFailureCode.manifestWriteFailed,
+          failureDetail: null,
         ),
-        persist: _store.supported,
       );
+    }
+  }
+
+  Future<void> _persistOrThrow(
+    LocalDownloadRecord record, {
+    required bool persist,
+  }) async {
+    try {
+      await _replace(record, persist: persist);
+    } catch (_) {
+      throw const DownloadDiagnosticException(
+        code: DownloadFailureCode.manifestWriteFailed,
+        message: 'Download state could not be saved. Try again.',
+      );
+    }
+  }
+
+  Future<void> _closeSink(LocalDownloadByteSink? sink) async {
+    try {
+      await sink?.close();
+    } catch (_) {
+      // Preserve the original safe diagnostic.
+    }
+  }
+
+  Future<void> _removePartial(String recordId) async {
+    if (!_store.supported) return;
+    try {
+      await _store.removePart(recordId);
+    } catch (_) {
+      // Preserve the original safe diagnostic.
+    }
+  }
 
   Future<void> _replace(
     LocalDownloadRecord record, {
@@ -500,16 +740,17 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
 }
 
 class _PreparationException implements Exception {
-  const _PreparationException(this.message);
+  const _PreparationException(this.message, this.code);
   final String message;
+  final DownloadFailureCode code;
 }
 
 class _PreparationStillPendingException extends _PreparationException {
-  const _PreparationStillPendingException(super.message);
+  const _PreparationStillPendingException(super.message, super.code);
 }
 
 class _UnavailableException extends _PreparationException {
-  const _UnavailableException(super.message);
+  const _UnavailableException(super.message, super.code);
 }
 
 const _unset = Object();

@@ -1,3 +1,4 @@
+import 'download_diagnostics.dart';
 import 'download_session.dart';
 
 enum LocalDownloadStatus {
@@ -23,6 +24,8 @@ class LocalDownloadRecord {
     this.localFilePath,
     this.completedAt,
     this.failureMessage,
+    this.failureCode,
+    this.failureDetail,
   });
 
   factory LocalDownloadRecord.fromJson(Map<String, dynamic> json) {
@@ -49,6 +52,8 @@ class LocalDownloadRecord {
           ? null
           : DateTime.parse(completedAtValue),
       failureMessage: json['failureMessage'] as String?,
+      failureCode: DownloadFailureCode.tryParse(json['failureCode'] as String?),
+      failureDetail: json['failureDetail'] as String?,
     );
   }
 
@@ -67,6 +72,8 @@ class LocalDownloadRecord {
   final DateTime createdAt;
   final DateTime? completedAt;
   final String? failureMessage;
+  final DownloadFailureCode? failureCode;
+  final String? failureDetail;
 
   LocalDownloadRecord copyWith({
     LocalDownloadStatus? status,
@@ -76,6 +83,8 @@ class LocalDownloadRecord {
     Object? localFilePath = _unset,
     Object? completedAt = _unset,
     Object? failureMessage = _unset,
+    Object? failureCode = _unset,
+    Object? failureDetail = _unset,
   }) => LocalDownloadRecord(
     id: id,
     titleId: titleId,
@@ -97,6 +106,12 @@ class LocalDownloadRecord {
     failureMessage: identical(failureMessage, _unset)
         ? this.failureMessage
         : failureMessage as String?,
+    failureCode: identical(failureCode, _unset)
+        ? this.failureCode
+        : failureCode as DownloadFailureCode?,
+    failureDetail: identical(failureDetail, _unset)
+        ? this.failureDetail
+        : failureDetail as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -113,6 +128,8 @@ class LocalDownloadRecord {
     if (completedAt != null)
       'completedAt': completedAt!.toUtc().toIso8601String(),
     if (failureMessage != null) 'failureMessage': failureMessage,
+    if (failureCode != null) 'failureCode': failureCode!.wireValue,
+    if (failureDetail != null) 'failureDetail': failureDetail,
   };
 }
 

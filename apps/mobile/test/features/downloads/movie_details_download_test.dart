@@ -241,8 +241,15 @@ class _MemoryStore implements LocalDownloadStore {
   Future<List<LocalDownloadRecord>> load() async => [...records];
 
   @override
-  Future<LocalDownloadByteSink> openPart(String recordId) async {
-    parts[recordId] = [];
+  Future<int> partLength(String recordId) async => parts[recordId]?.length ?? 0;
+
+  @override
+  Future<LocalDownloadByteSink> openPart(
+    String recordId, {
+    bool append = false,
+  }) async {
+    if (!append) parts[recordId] = [];
+    parts.putIfAbsent(recordId, () => []);
     return _Sink(parts[recordId]!);
   }
 
@@ -288,6 +295,7 @@ class _ControlledTransport implements DownloadTransport {
     required LocalDownloadByteSink sink,
     required DownloadCancellation cancellation,
     required DownloadProgress onProgress,
+    int startOffset = 0,
   }) async {
     await sink.add([1]);
     onProgress(1, 2);

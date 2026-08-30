@@ -74,10 +74,20 @@ class IoLocalDownloadStore implements LocalDownloadStore {
   }
 
   @override
-  Future<LocalDownloadByteSink> openPart(String recordId) async {
+  Future<int> partLength(String recordId) async {
     final file = File(await _partPath(recordId));
-    if (await file.exists()) await file.delete();
-    return _IoDownloadByteSink(file.openWrite());
+    return await file.exists() ? file.length() : 0;
+  }
+
+  @override
+  Future<LocalDownloadByteSink> openPart(
+    String recordId, {
+    bool append = false,
+  }) async {
+    final file = File(await _partPath(recordId));
+    return _IoDownloadByteSink(
+      file.openWrite(mode: append ? FileMode.append : FileMode.write),
+    );
   }
 
   @override

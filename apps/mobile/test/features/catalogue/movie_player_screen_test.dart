@@ -374,7 +374,7 @@ void main() {
   });
 
   testWidgets(
-    'Fit is default and display changes preserve the signed playback state',
+    'Fill is default and display changes preserve the signed playback state',
     (tester) async {
       final driver = FakeMoviePlaybackDriver(
         initialPosition: const Duration(seconds: 82),
@@ -396,7 +396,7 @@ void main() {
       await _pumpUi(tester);
 
       expect(
-        find.byKey(const ValueKey('movie-player-video-fit')),
+        find.byKey(const ValueKey('movie-player-video-fill')),
         findsOneWidget,
       );
       await tester.tap(find.byKey(const ValueKey('movie-player-settings')));
@@ -407,17 +407,17 @@ void main() {
       expect(
         tester
             .widget<ChoiceChip>(
-              find.byKey(const ValueKey('movie-player-display-fit')),
+              find.byKey(const ValueKey('movie-player-display-fill')),
             )
             .selected,
         isTrue,
       );
 
-      await tester.tap(find.byKey(const ValueKey('movie-player-display-fill')));
+      await tester.tap(find.byKey(const ValueKey('movie-player-display-fit')));
       await _pumpUi(tester);
 
       expect(
-        find.byKey(const ValueKey('movie-player-video-fill')),
+        find.byKey(const ValueKey('movie-player-video-fit')),
         findsOneWidget,
       );
       expect(sessionCalls, 1);
