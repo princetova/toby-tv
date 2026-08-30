@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -486,33 +488,83 @@ void main() {
     },
   );
 
-  testWidgets('enters landscape before playback and restores UI on exit', (
+  testWidgets(
+    'toolbar Back pops once without waiting for progress save and restores UI after dismissal',
+    (tester) async {
+      final events = <String>[];
+      final systemUi = _FakeSystemUi(events);
+      final driver = FakeMoviePlaybackDriver();
+      final observer = _CountingNavigatorObserver();
+      final saveCompleter = Completer<void>();
+      var saveCalls = 0;
+      driver.events = events;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          navigatorObservers: [observer],
+          home: _PlayerLauncher(
+            driver: driver,
+            systemUi: systemUi,
+            saveProgress: (_, _) {
+              saveCalls++;
+              return saveCompleter.future;
+            },
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open player'));
+      await _pumpUi(tester);
+
+      expect(events.take(2), ['enter-landscape', 'initialize']);
+      expect(systemUi.enterCalls, 1);
+
+      final back = tester
+          .widget<IconButton>(find.byKey(const ValueKey('movie-player-back')))
+          .onPressed!;
+      await tester.tap(find.byKey(const ValueKey('movie-player-back')));
+      back();
+      await tester.pump();
+
+      expect(observer.popCalls, 1);
+      expect(saveCalls, 1);
+      expect(systemUi.restoreCalls, 0);
+      await tester.pumpAndSettle();
+      expect(find.byType(MoviePlayerScreen), findsNothing);
+      expect(systemUi.restoreCalls, 1);
+      expect(find.text('Open player'), findsOneWidget);
+
+      saveCompleter.complete();
+      await tester.pump();
+    },
+  );
+
+  testWidgets('Android system Back pops the online player exactly once', (
     tester,
   ) async {
-    final events = <String>[];
-    final systemUi = _FakeSystemUi(events);
-    final driver = FakeMoviePlaybackDriver();
-    driver.events = events;
+    final observer = _CountingNavigatorObserver();
+    final systemUi = _FakeSystemUi();
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
-        home: _PlayerLauncher(driver: driver, systemUi: systemUi),
+        navigatorObservers: [observer],
+        home: _PlayerLauncher(
+          driver: FakeMoviePlaybackDriver(),
+          systemUi: systemUi,
+        ),
       ),
     );
     await tester.tap(find.text('Open player'));
     await _pumpUi(tester);
 
-    expect(events.take(2), ['enter-landscape', 'initialize']);
-    expect(systemUi.enterCalls, 1);
-
-    tester
-        .widget<IconButton>(find.byKey(const ValueKey('movie-player-back')))
-        .onPressed!();
+    await tester.binding.handlePopRoute();
+    expect(observer.popCalls, 1);
     expect(systemUi.restoreCalls, 0);
     await tester.pumpAndSettle();
+
     expect(find.byType(MoviePlayerScreen), findsNothing);
-    expect(systemUi.restoreCalls, 1);
     expect(find.text('Open player'), findsOneWidget);
+    expect(observer.popCalls, 1);
+    expect(systemUi.restoreCalls, 1);
   });
 }
 
@@ -671,10 +723,15 @@ class _FakeSystemUi implements PlayerSystemUiController {
 }
 
 class _PlayerLauncher extends StatelessWidget {
-  const _PlayerLauncher({required this.driver, required this.systemUi});
+  const _PlayerLauncher({
+    required this.driver,
+    required this.systemUi,
+    this.saveProgress,
+  });
 
   final FakeMoviePlaybackDriver driver;
   final PlayerSystemUiController systemUi;
+  final PlaybackProgressSave? saveProgress;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -687,6 +744,7 @@ class _PlayerLauncher extends StatelessWidget {
               titleId: bigBuckBunny.id,
               loadPlaybackSession: () async => _session(),
               driverFactory: (_) => driver,
+              saveProgress: saveProgress,
               systemUiController: systemUi,
               controlsHideDelay: const Duration(minutes: 1),
             ),
@@ -696,4 +754,14 @@ class _PlayerLauncher extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _CountingNavigatorObserver extends NavigatorObserver {
+  var popCalls = 0;
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    popCalls++;
+    super.didPop(route, previousRoute);
+  }
 }

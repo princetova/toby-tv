@@ -473,19 +473,12 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
     }());
   }
 
-  Future<void> _exitPlayer() async {
-    if (_exitRequested) return;
+  void _exitPlayer() {
+    if (_exitRequested || !mounted) return;
     _exitRequested = true;
-    await _forceSave();
-    if (!mounted) return;
-    final navigator = Navigator.of(context);
+    unawaited(_forceSave());
     _restoreSystemUiAfterRouteDismissal();
-    final route = _playerRoute;
-    if (route != null) {
-      navigator.removeRoute(route);
-    } else {
-      navigator.pop();
-    }
+    Navigator.of(context).pop();
   }
 
   @override
@@ -494,8 +487,10 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
       canPop: true,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
-          _exitRequested = true;
-          unawaited(_forceSave());
+          if (!_exitRequested) {
+            _exitRequested = true;
+            unawaited(_forceSave());
+          }
           _restoreSystemUiAfterRouteDismissal();
         }
       },
@@ -506,7 +501,7 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
                 child: _PlaybackError(
                   failure: _failure!,
                   onRetry: () => unawaited(_retryPlayback()),
-                  onBack: () => unawaited(_exitPlayer()),
+                  onBack: _exitPlayer,
                 ),
               )
             : StreamingPlayerChrome(
@@ -544,7 +539,7 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
                 subtitleTracks: widget.subtitleTracks,
                 selectedSubtitleId: _selectedSubtitleId,
                 onSubtitleSelected: (id) => unawaited(_selectSubtitle(id)),
-                onBack: () => unawaited(_exitPlayer()),
+                onBack: _exitPlayer,
                 onPlayPause: () => unawaited(
                   _snapshot.playing ? _pauseAndSave() : _playByUser(),
                 ),

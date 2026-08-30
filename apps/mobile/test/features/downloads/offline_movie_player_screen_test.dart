@@ -134,30 +134,67 @@ void main() {
   });
 
   testWidgets(
-    'offline player restores orientation only after route dismissal',
+    'offline toolbar Back pops once and restores orientation after dismissal',
     (tester) async {
       final driver = _FakeOfflineDriver();
       final systemUi = _FakeSystemUi();
+      final observer = _CountingNavigatorObserver();
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.dark,
+          navigatorObservers: [observer],
           home: _OfflineLauncher(driver: driver, systemUi: systemUi),
         ),
       );
       await tester.tap(find.text('Open offline player'));
       await _pumpUi(tester);
 
-      tester
+      final back = tester
           .widget<IconButton>(find.byKey(const ValueKey('offline-player-back')))
-          .onPressed!();
+          .onPressed!;
+      await tester.tap(find.byKey(const ValueKey('offline-player-back')));
+      back();
+      await tester.pump();
+
+      expect(observer.popCalls, 1);
       expect(systemUi.restoreCalls, 0);
       await tester.pumpAndSettle();
 
       expect(find.byType(OfflineMoviePlayerScreen), findsNothing);
       expect(systemUi.restoreCalls, 1);
       expect(find.text('Open offline player'), findsOneWidget);
+      expect(observer.popCalls, 1);
     },
   );
+
+  testWidgets('Android system Back pops the offline player exactly once', (
+    tester,
+  ) async {
+    final observer = _CountingNavigatorObserver();
+    final systemUi = _FakeSystemUi();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        navigatorObservers: [observer],
+        home: _OfflineLauncher(
+          driver: _FakeOfflineDriver(),
+          systemUi: systemUi,
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open offline player'));
+    await _pumpUi(tester);
+
+    await tester.binding.handlePopRoute();
+    expect(observer.popCalls, 1);
+    expect(systemUi.restoreCalls, 0);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(OfflineMoviePlayerScreen), findsNothing);
+    expect(find.text('Open offline player'), findsOneWidget);
+    expect(observer.popCalls, 1);
+    expect(systemUi.restoreCalls, 1);
+  });
 }
 
 Future<void> _pumpUi(
@@ -303,4 +340,14 @@ class _OfflineLauncher extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _CountingNavigatorObserver extends NavigatorObserver {
+  var popCalls = 0;
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    popCalls++;
+    super.didPop(route, previousRoute);
+  }
 }

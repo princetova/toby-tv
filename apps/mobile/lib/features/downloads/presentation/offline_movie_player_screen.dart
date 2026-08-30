@@ -187,18 +187,11 @@ class _OfflineMoviePlayerScreenState extends State<OfflineMoviePlayerScreen> {
     }());
   }
 
-  Future<void> _exitPlayer() async {
-    if (_exitRequested) return;
+  void _exitPlayer() {
+    if (_exitRequested || !mounted) return;
     _exitRequested = true;
-    if (!mounted) return;
-    final navigator = Navigator.of(context);
     _restoreSystemUiAfterRouteDismissal();
-    final route = _playerRoute;
-    if (route != null) {
-      navigator.removeRoute(route);
-    } else {
-      navigator.pop();
-    }
+    Navigator.of(context).pop();
   }
 
   @override
@@ -219,7 +212,7 @@ class _OfflineMoviePlayerScreenState extends State<OfflineMoviePlayerScreen> {
                 child: _OfflinePlaybackError(
                   message: _error!,
                   onRetry: _start,
-                  onBack: () => unawaited(_exitPlayer()),
+                  onBack: _exitPlayer,
                 ),
               )
             : StreamingPlayerChrome(
@@ -240,7 +233,7 @@ class _OfflineMoviePlayerScreenState extends State<OfflineMoviePlayerScreen> {
                 subtitleTracks: widget.subtitleTracks,
                 selectedSubtitleId: _selectedSubtitleId,
                 onSubtitleSelected: (id) => unawaited(_selectSubtitle(id)),
-                onBack: () => unawaited(_exitPlayer()),
+                onBack: _exitPlayer,
                 onPlayPause: () => unawaited(_togglePlay()),
                 onSeek: (position) => unawaited(_driver?.seekTo(position)),
                 onPlaybackSpeedChanged: (speed) =>
