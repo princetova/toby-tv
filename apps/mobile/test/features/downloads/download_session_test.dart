@@ -28,39 +28,143 @@ void main() {
     ]);
   });
 
-  test('repository posts title and quality with fresh Firebase auth', () async {
-    final firebase = _FakeFirebaseGateway();
-    final client = MockClient((request) async {
-      expect(request.method, 'POST');
-      expect(request.url.path, '/api/v1/downloads/sessions');
-      expect(request.headers['authorization'], 'Bearer firebase-id-token');
-      expect(jsonDecode(request.body), {'titleId': titleId, 'quality': '720P'});
-      return http.Response(
-        jsonEncode({
-          'status': 'PREPARING',
+  test(
+    'repository posts title and quality with current Firebase auth',
+    () async {
+      final firebase = _FakeFirebaseGateway();
+      final client = MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/v1/downloads/sessions');
+        expect(request.headers['authorization'], 'Bearer firebase-id-token');
+        expect(jsonDecode(request.body), {
+          'titleId': titleId,
           'quality': '720P',
-          'message': 'Your offline copy is being prepared.',
-          'retryAfterSeconds': 5,
-        }),
-        200,
+        });
+        return http.Response(
+          jsonEncode({
+            'status': 'PREPARING',
+            'quality': '720P',
+            'message': 'Your offline copy is being prepared.',
+            'retryAfterSeconds': 5,
+          }),
+          200,
+        );
+      });
+      final repository = HttpDownloadSessionRepository(
+        AuthApiClient(
+          client: client,
+          baseUri: Uri.parse('https://example.test/api/v1/'),
+        ),
+        firebase,
       );
-    });
+
+      final result = await repository.create(
+        titleId: titleId,
+        quality: DownloadQuality.p720,
+      );
+
+      expect(firebase.forceRefreshValues, [false]);
+      expect(result.status, DownloadSessionStatus.preparing);
+      expect(result.retryAfterSeconds, 5);
+    },
+  );
+
+  test('one download API 401 force-refreshes and retries once', () async {
+    final firebase = _FakeFirebaseGateway(
+      tokenForCurrentRequest: 'cached-token',
+      tokenForForcedRefresh: 'fresh-token',
+    );
+    var requests = 0;
     final repository = HttpDownloadSessionRepository(
       AuthApiClient(
-        client: client,
+        client: MockClient((request) async {
+          requests++;
+          if (requests == 1) {
+            expect(request.headers['authorization'], 'Bearer cached-token');
+            return _sessionErrorResponse(401);
+          }
+          expect(request.headers['authorization'], 'Bearer fresh-token');
+          return _preparingResponse(DownloadQuality.p720);
+        }),
         baseUri: Uri.parse('https://example.test/api/v1/'),
       ),
       firebase,
     );
 
-    final result = await repository.create(
+    final session = await repository.create(
       titleId: titleId,
       quality: DownloadQuality.p720,
     );
 
-    expect(firebase.forceRefreshValues, [true]);
-    expect(result.status, DownloadSessionStatus.preparing);
-    expect(result.retryAfterSeconds, 5);
+    expect(session.status, DownloadSessionStatus.preparing);
+    expect(requests, 2);
+    expect(firebase.forceRefreshValues, [false, true]);
+  });
+
+  test('a second download API 401 surfaces without looping', () async {
+    final firebase = _FakeFirebaseGateway();
+    var requests = 0;
+    final repository = HttpDownloadSessionRepository(
+      AuthApiClient(
+        client: MockClient((_) async {
+          requests++;
+          return _sessionErrorResponse(401);
+        }),
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      firebase,
+    );
+
+    await expectLater(
+      repository.create(titleId: titleId, quality: DownloadQuality.p720),
+      throwsA(
+        isA<DownloadDiagnosticException>().having(
+          (error) => error.code,
+          'code',
+          DownloadFailureCode.sessionUnauthorized,
+        ),
+      ),
+    );
+
+    expect(requests, 2);
+    expect(firebase.forceRefreshValues, [false, true]);
+  });
+
+  test('PREPARING polls use current Firebase tokens until READY', () async {
+    final firebase = _FakeFirebaseGateway();
+    var requests = 0;
+    final repository = HttpDownloadSessionRepository(
+      AuthApiClient(
+        client: MockClient((_) async {
+          requests++;
+          if (requests < 3) return _preparingResponse(DownloadQuality.p720);
+          return http.Response(
+            jsonEncode({
+              'status': 'READY',
+              'quality': '720P',
+              'message': 'Ready',
+              'downloadUrl':
+                  'https://stream.mux.com/protected/720p.mp4?token=temporary',
+              'expiresAt': futureExpiry.toIso8601String(),
+            }),
+            200,
+          );
+        }),
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      firebase,
+    );
+    final controller = DownloadSessionController(
+      repository: repository,
+      delay: (_) async {},
+    );
+    addTearDown(controller.dispose);
+
+    await controller.prepare(titleId: titleId, quality: DownloadQuality.p720);
+
+    expect(requests, 3);
+    expect(firebase.forceRefreshValues, [false, false, false]);
+    expect(controller.state.phase, DownloadPreparationPhase.ready);
   });
 
   test('repository rejects a response for a different quality', () async {
@@ -97,12 +201,12 @@ void main() {
   });
 
   for (final entry in const {
-    401: DownloadFailureCode.sessionUnauthorized,
     403: DownloadFailureCode.sessionForbidden,
     404: DownloadFailureCode.sessionNotFound,
     503: DownloadFailureCode.sessionServerError,
   }.entries) {
     test('repository safely classifies session HTTP ${entry.key}', () async {
+      final firebase = _FakeFirebaseGateway();
       final repository = HttpDownloadSessionRepository(
         AuthApiClient(
           client: MockClient(
@@ -120,7 +224,7 @@ void main() {
           ),
           baseUri: Uri.parse('https://example.test/api/v1/'),
         ),
-        _FakeFirebaseGateway(),
+        firebase,
       );
 
       await expectLater(
@@ -133,6 +237,42 @@ void main() {
           ),
         ),
       );
+      expect(firebase.forceRefreshValues, [false]);
+    });
+  }
+
+  for (final status in const ['UNAVAILABLE', 'FAILED']) {
+    test('$status download state does not force-refresh Firebase', () async {
+      final firebase = _FakeFirebaseGateway();
+      final repository = HttpDownloadSessionRepository(
+        AuthApiClient(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'status': status,
+                'quality': '720P',
+                'message': 'Not ready',
+              }),
+              200,
+            ),
+          ),
+          baseUri: Uri.parse('https://example.test/api/v1/'),
+        ),
+        firebase,
+      );
+
+      final session = await repository.create(
+        titleId: titleId,
+        quality: DownloadQuality.p720,
+      );
+
+      expect(
+        session.status,
+        status == 'FAILED'
+            ? DownloadSessionStatus.failed
+            : DownloadSessionStatus.unavailable,
+      );
+      expect(firebase.forceRefreshValues, [false]);
     });
   }
 
@@ -429,14 +569,36 @@ class _QueueRepository implements DownloadSessionRepository {
 }
 
 class _FakeFirebaseGateway implements FirebaseAuthGateway {
+  _FakeFirebaseGateway({
+    this.tokenForCurrentRequest = 'firebase-id-token',
+    this.tokenForForcedRefresh = 'firebase-id-token',
+  });
+
+  final String tokenForCurrentRequest;
+  final String tokenForForcedRefresh;
   final List<bool> forceRefreshValues = [];
 
   @override
   Future<String> getIdToken({bool forceRefresh = false}) async {
     forceRefreshValues.add(forceRefresh);
-    return 'firebase-id-token';
+    return forceRefresh ? tokenForForcedRefresh : tokenForCurrentRequest;
   }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+http.Response _sessionErrorResponse(int statusCode) => http.Response(
+  '{"error":{"code":"REQUEST_REJECTED","message":"Request failed."}}',
+  statusCode,
+);
+
+http.Response _preparingResponse(DownloadQuality quality) => http.Response(
+  jsonEncode({
+    'status': 'PREPARING',
+    'quality': quality.apiValue,
+    'message': 'Your offline copy is being prepared.',
+    'retryAfterSeconds': 5,
+  }),
+  200,
+);

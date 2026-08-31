@@ -24,45 +24,42 @@ class HttpPlaybackSessionRepository implements PlaybackSessionRepository {
     String? episodeId,
     PlaybackQuality quality = PlaybackQuality.auto,
   }) async {
-    final String token;
-    try {
-      token = await _firebase.getIdToken(forceRefresh: true);
-    } on AuthApiException catch (failure) {
-      throw PlaybackDiagnosticException.fromApiFailure(
-        PlaybackDiagnosticStage.firebaseTokenRefresh,
-        failure,
-      );
-    } catch (_) {
-      throw const PlaybackDiagnosticException(
-        PlaybackDiagnosticStage.firebaseTokenRefresh,
-        category: PlaybackDiagnosticCategory.unknown,
-      );
-    }
-
+    final body = {
+      'titleId': titleId,
+      'episodeId': ?episodeId,
+      'quality': quality.apiValue,
+    };
     int? responseStatus;
-    final Map<String, dynamic> response;
+    late final Map<String, dynamic> response;
+    final token = await _idToken();
     try {
       response = await _client.post(
         'playback/sessions',
-        {
-          'titleId': titleId,
-          'episodeId': ?episodeId,
-          'quality': quality.apiValue,
-        },
+        body,
         bearerToken: token,
         onResponseStatus: (status) => responseStatus = status,
       );
     } on AuthApiException catch (failure) {
-      final stage = responseStatus == null
-          ? PlaybackDiagnosticStage.sessionHttpRequest
-          : failure.code == 'INVALID_RESPONSE'
-          ? PlaybackDiagnosticStage.sessionJsonParse
-          : PlaybackDiagnosticStage.sessionHttpResponse;
-      throw PlaybackDiagnosticException.fromApiFailure(
-        stage,
-        failure,
-        httpStatus: responseStatus,
-      );
+      if (failure.statusCode != 401) {
+        _throwRequestFailure(failure, responseStatus);
+      }
+      final refreshedToken = await _idToken(forceRefresh: true);
+      responseStatus = null;
+      try {
+        response = await _client.post(
+          'playback/sessions',
+          body,
+          bearerToken: refreshedToken,
+          onResponseStatus: (status) => responseStatus = status,
+        );
+      } on AuthApiException catch (retryFailure) {
+        _throwRequestFailure(retryFailure, responseStatus);
+      } catch (_) {
+        throw const PlaybackDiagnosticException(
+          PlaybackDiagnosticStage.sessionHttpRequest,
+          category: PlaybackDiagnosticCategory.unknown,
+        );
+      }
     } catch (_) {
       throw const PlaybackDiagnosticException(
         PlaybackDiagnosticStage.sessionHttpRequest,
@@ -78,5 +75,34 @@ class HttpPlaybackSessionRepository implements PlaybackSessionRepository {
         httpStatus: responseStatus,
       );
     }
+  }
+
+  Future<String> _idToken({bool forceRefresh = false}) async {
+    try {
+      return await _firebase.getIdToken(forceRefresh: forceRefresh);
+    } on AuthApiException catch (failure) {
+      throw PlaybackDiagnosticException.fromApiFailure(
+        PlaybackDiagnosticStage.firebaseTokenRefresh,
+        failure,
+      );
+    } catch (_) {
+      throw const PlaybackDiagnosticException(
+        PlaybackDiagnosticStage.firebaseTokenRefresh,
+        category: PlaybackDiagnosticCategory.unknown,
+      );
+    }
+  }
+
+  Never _throwRequestFailure(AuthApiException failure, int? responseStatus) {
+    final stage = responseStatus == null
+        ? PlaybackDiagnosticStage.sessionHttpRequest
+        : failure.code == 'INVALID_RESPONSE'
+        ? PlaybackDiagnosticStage.sessionJsonParse
+        : PlaybackDiagnosticStage.sessionHttpResponse;
+    throw PlaybackDiagnosticException.fromApiFailure(
+      stage,
+      failure,
+      httpStatus: responseStatus,
+    );
   }
 }

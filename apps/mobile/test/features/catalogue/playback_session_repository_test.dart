@@ -18,6 +18,7 @@ void main() {
       expect(request.headers['authorization'], 'Bearer firebase-id-token');
       expect(jsonDecode(request.body), {
         'titleId': '10000000-0000-4000-8000-000000000001',
+        'quality': 'AUTO',
       });
       return http.Response(
         jsonEncode({
@@ -41,7 +42,7 @@ void main() {
       titleId: '10000000-0000-4000-8000-000000000001',
     );
 
-    expect(firebase.forceRefreshValues, [true]);
+    expect(firebase.forceRefreshValues, [false]);
     expect(session.playbackUri.queryParameters['token'], 'temporary');
     expect(session.expiresAt, DateTime.parse('2099-01-01T00:05:00.000Z'));
   });
@@ -53,6 +54,7 @@ void main() {
         expect(jsonDecode(request.body), {
           'titleId': '10000000-0000-4000-8000-000000000001',
           'episodeId': '20000000-0000-4000-8000-000000000001',
+          'quality': 'AUTO',
         });
         expect(request.body, isNot(contains('playbackId')));
         expect(request.body, isNot(contains('streamUrl')));
@@ -76,19 +78,51 @@ void main() {
     },
   );
 
+  test('one playback API 401 force-refreshes and retries once', () async {
+    final firebase = _FakeFirebaseGateway(
+      tokenForCurrentRequest: 'cached-token',
+      tokenForForcedRefresh: 'fresh-token',
+    );
+    var requests = 0;
+    final repository = HttpPlaybackSessionRepository(
+      AuthApiClient(
+        client: MockClient((request) async {
+          requests++;
+          if (requests == 1) {
+            expect(request.headers['authorization'], 'Bearer cached-token');
+            return _errorResponse(401);
+          }
+          expect(request.headers['authorization'], 'Bearer fresh-token');
+          return _sessionResponse();
+        }),
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      firebase,
+    );
+
+    final session = await repository.create(titleId: 'movie-1');
+
+    expect(session.playbackUri.host, 'stream.mux.com');
+    expect(requests, 2);
+    expect(firebase.forceRefreshValues, [false, true]);
+  });
+
   test('classifies a rejected session without exposing the response', () async {
-    final client = MockClient(
-      (_) async => http.Response(
+    final firebase = _FakeFirebaseGateway();
+    var requests = 0;
+    final client = MockClient((_) async {
+      requests++;
+      return http.Response(
         '{"error":{"code":"UNAUTHORIZED","message":"private-token-value"}}',
         401,
-      ),
-    );
+      );
+    });
     final repository = HttpPlaybackSessionRepository(
       AuthApiClient(
         client: client,
         baseUri: Uri.parse('https://example.test/api/v1/'),
       ),
-      _FakeFirebaseGateway(),
+      firebase,
     );
 
     await expectLater(
@@ -112,6 +146,58 @@ void main() {
             ),
       ),
     );
+    expect(requests, 2);
+    expect(firebase.forceRefreshValues, [false, true]);
+  });
+
+  test('playback 403 does not force-refresh Firebase', () async {
+    final firebase = _FakeFirebaseGateway();
+    final repository = HttpPlaybackSessionRepository(
+      AuthApiClient(
+        client: MockClient((_) async => _errorResponse(403)),
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      firebase,
+    );
+
+    await expectLater(
+      repository.create(titleId: 'movie-1'),
+      throwsA(
+        isA<PlaybackDiagnosticException>().having(
+          (failure) => failure.safeCode,
+          'safe code',
+          'SESSION_HTTP_RESPONSE (403)',
+        ),
+      ),
+    );
+
+    expect(firebase.forceRefreshValues, [false]);
+  });
+
+  test('playback network failure does not force-refresh Firebase', () async {
+    final firebase = _FakeFirebaseGateway();
+    final repository = HttpPlaybackSessionRepository(
+      AuthApiClient(
+        client: MockClient(
+          (_) async => throw http.ClientException('network unavailable'),
+        ),
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      firebase,
+    );
+
+    await expectLater(
+      repository.create(titleId: 'movie-1'),
+      throwsA(
+        isA<PlaybackDiagnosticException>().having(
+          (failure) => failure.safeCode,
+          'safe code',
+          'SESSION_HTTP_REQUEST (NETWORK)',
+        ),
+      ),
+    );
+
+    expect(firebase.forceRefreshValues, [false]);
   });
 
   test('classifies malformed successful JSON separately', () async {
@@ -157,13 +243,30 @@ void main() {
   });
 }
 
+http.Response _sessionResponse() => http.Response(
+  '{"playbackUrl":"https://stream.mux.com/signed.m3u8?token=temporary","expiresAt":"2099-01-01T00:05:00.000Z"}',
+  200,
+);
+
+http.Response _errorResponse(int statusCode) => http.Response(
+  '{"error":{"code":"REQUEST_REJECTED","message":"Request failed."}}',
+  statusCode,
+);
+
 class _FakeFirebaseGateway implements FirebaseAuthGateway {
+  _FakeFirebaseGateway({
+    this.tokenForCurrentRequest = 'firebase-id-token',
+    this.tokenForForcedRefresh = 'firebase-id-token',
+  });
+
+  final String tokenForCurrentRequest;
+  final String tokenForForcedRefresh;
   final List<bool> forceRefreshValues = [];
 
   @override
   Future<String> getIdToken({bool forceRefresh = false}) async {
     forceRefreshValues.add(forceRefresh);
-    return 'firebase-id-token';
+    return forceRefresh ? tokenForForcedRefresh : tokenForCurrentRequest;
   }
 
   @override

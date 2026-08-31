@@ -22,27 +22,25 @@ class HttpDownloadSessionRepository implements DownloadSessionRepository {
     required String titleId,
     required DownloadQuality quality,
   }) async {
-    final String token;
+    final body = {'titleId': titleId, 'quality': quality.apiValue};
+    late final Map<String, dynamic> response;
     try {
-      token = await _firebase.getIdToken(forceRefresh: true);
-    } catch (_) {
-      throw const DownloadDiagnosticException(
-        code: DownloadFailureCode.authUnavailable,
-        message: 'Your session could not be verified. Sign in and try again.',
+      response = await _client.post(
+        'downloads/sessions',
+        body,
+        bearerToken: await _idToken(),
       );
-    }
-
-    final Map<String, dynamic> response;
-    try {
-      response = await _client.post('downloads/sessions', {
-        'titleId': titleId,
-        'quality': quality.apiValue,
-      }, bearerToken: token);
     } on AuthApiException catch (error) {
-      throw DownloadDiagnosticException(
-        code: _sessionFailureCode(error),
-        message: _sessionFailureMessage(error),
-      );
+      if (error.statusCode != 401) throw _sessionFailure(error);
+      try {
+        response = await _client.post(
+          'downloads/sessions',
+          body,
+          bearerToken: await _idToken(forceRefresh: true),
+        );
+      } on AuthApiException catch (retryError) {
+        throw _sessionFailure(retryError);
+      }
     }
     final DownloadSession session;
     try {
@@ -63,6 +61,23 @@ class HttpDownloadSessionRepository implements DownloadSessionRepository {
     }
     return session;
   }
+
+  Future<String> _idToken({bool forceRefresh = false}) async {
+    try {
+      return await _firebase.getIdToken(forceRefresh: forceRefresh);
+    } catch (_) {
+      throw const DownloadDiagnosticException(
+        code: DownloadFailureCode.authUnavailable,
+        message: 'Your session could not be verified. Sign in and try again.',
+      );
+    }
+  }
+
+  DownloadDiagnosticException _sessionFailure(AuthApiException error) =>
+      DownloadDiagnosticException(
+        code: _sessionFailureCode(error),
+        message: _sessionFailureMessage(error),
+      );
 
   DownloadFailureCode _sessionFailureCode(AuthApiException error) {
     if (error.code == 'INVALID_RESPONSE') {
