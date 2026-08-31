@@ -119,6 +119,7 @@ class FakeCatalogueRepository implements CatalogueRepository {
   final List<CatalogueTitle> items;
   bool failBrowseOnce;
   int browseCalls = 0;
+  int movieCalls = 0;
 
   @override
   Future<CataloguePage> browse({
@@ -149,9 +150,12 @@ class FakeCatalogueRepository implements CatalogueRepository {
   }
 
   @override
-  Future<CatalogueTitle> movie(String slug) async => items.firstWhere(
-    (item) => item.slug == slug && item.kind == CatalogueKind.movie,
-  );
+  Future<CatalogueTitle> movie(String slug) async {
+    movieCalls++;
+    return items.firstWhere(
+      (item) => item.slug == slug && item.kind == CatalogueKind.movie,
+    );
+  }
 
   @override
   Future<CatalogueTitle> series(String slug) async => items.firstWhere(

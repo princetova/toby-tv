@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
 import 'package:toby_tv/features/discovery/data/discovery_repository.dart';
 import 'package:toby_tv/features/discovery/domain/discovery_models.dart';
@@ -30,6 +32,7 @@ const testDiscoverySeries = CatalogueTitle(
 class FakeDiscoveryRepository implements DiscoveryRepository {
   FakeDiscoveryRepository({
     this.failHome = false,
+    this.homeGate,
     List<CatalogueTitle> titles = const [
       testDiscoveryMovie,
       testDiscoverySeries,
@@ -37,15 +40,19 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
   }) : titles = [...titles];
 
   final List<CatalogueTitle> titles;
-  final bool failHome;
+  bool failHome;
+  Completer<void>? homeGate;
   final Set<String> savedIds = {};
   final List<ContinueWatchingItem> progressItems = [];
+  int homeCalls = 0;
   int searchCalls = 0;
   int saveCalls = 0;
   Duration? lastSavedPosition;
 
   @override
   Future<HomeDiscovery> home() async {
+    homeCalls++;
+    await homeGate?.future;
     if (failHome) throw StateError('offline');
     return HomeDiscovery(
       featured: titles.isEmpty ? null : titles.first,

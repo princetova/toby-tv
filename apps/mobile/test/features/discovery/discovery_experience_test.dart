@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
+import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
+import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dart';
 import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 import 'package:toby_tv/features/discovery/application/playback_progress_coordinator.dart';
 import 'package:toby_tv/features/discovery/domain/discovery_models.dart';
@@ -11,11 +15,137 @@ import 'package:toby_tv/features/discovery/presentation/my_list_screen.dart';
 import 'package:toby_tv/features/discovery/presentation/search_screen.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 
+import '../catalogue/catalogue_test_repository.dart';
 import 'discovery_test_repository.dart';
 
 const profile = ViewingProfile(id: 'profile-1', name: 'Toby Viewer');
 
 void main() {
+  testWidgets('Home shows initial loading only while no data exists', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final repository = FakeDiscoveryRepository(homeGate: gate);
+    await tester.pumpWidget(
+      _app(
+        repository,
+        const HomeScreen(
+          profile: profile,
+          onShowMyList: _noop,
+          onShowContinueWatching: _noop,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Loading TOBY TV'), findsOneWidget);
+    expect(find.byKey(const ValueKey('discovery-home-scroll')), findsNothing);
+    expect(repository.homeCalls, 1);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('discovery-home-scroll')), findsOneWidget);
+  });
+
+  testWidgets(
+    'loaded Home survives Movie Details navigation without another Home request',
+    (tester) async {
+      final discoveryRepository = FakeDiscoveryRepository();
+      final catalogueRepository = FakeCatalogueRepository(
+        items: const [testDiscoveryMovie],
+      );
+      await tester.pumpWidget(
+        _app(
+          discoveryRepository,
+          const HomeScreen(
+            profile: profile,
+            onShowMyList: _noop,
+            onShowContinueWatching: _noop,
+          ),
+          catalogueRepository: catalogueRepository,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(discoveryRepository.homeCalls, 1);
+      await tester.tap(
+        find.byKey(const ValueKey('catalogue-feature-big-buck-bunny')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MovieDetailsScreen), findsOneWidget);
+      expect(catalogueRepository.movieCalls, 1);
+      expect(discoveryRepository.homeCalls, 1);
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MovieDetailsScreen), findsNothing);
+      expect(
+        find.byKey(const ValueKey('discovery-home-scroll')),
+        findsOneWidget,
+      );
+      expect(find.text('Big Buck Bunny'), findsWidgets);
+      expect(discoveryRepository.homeCalls, 1);
+      expect(catalogueRepository.movieCalls, 1);
+    },
+  );
+
+  testWidgets(
+    'concurrent background refreshes share one request and preserve prior data on failure',
+    (tester) async {
+      final repository = FakeDiscoveryRepository();
+      await tester.pumpWidget(
+        _app(
+          repository,
+          const HomeScreen(
+            profile: profile,
+            onShowMyList: _noop,
+            onShowContinueWatching: _noop,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(repository.homeCalls, 1);
+
+      final gate = Completer<void>();
+      repository.homeGate = gate;
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(HomeScreen)),
+      );
+      final controller = container.read(homeDiscoveryProvider.notifier);
+      final firstRefresh = controller.retry();
+      final secondRefresh = controller.retry();
+      await tester.pump();
+
+      expect(repository.homeCalls, 2);
+      expect(find.text('Loading TOBY TV'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('discovery-home-scroll')),
+        findsOneWidget,
+      );
+
+      gate.complete();
+      await Future.wait([firstRefresh, secondRefresh]);
+      await tester.pump();
+      expect(repository.homeCalls, 2);
+
+      repository
+        ..homeGate = null
+        ..failHome = true;
+      await controller.retry();
+      await tester.pump();
+
+      expect(repository.homeCalls, 3);
+      expect(find.text('Home is offline'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('discovery-home-scroll')),
+        findsOneWidget,
+      );
+      expect(find.text('Big Buck Bunny'), findsWidgets);
+    },
+  );
+
   testWidgets('Home renders honest rails and toggles My List', (tester) async {
     final repository = FakeDiscoveryRepository();
     await tester.pumpWidget(
@@ -206,8 +336,13 @@ Widget _app(
   FakeDiscoveryRepository repository,
   Widget home, {
   double textScale = 1,
+  FakeCatalogueRepository? catalogueRepository,
 }) => ProviderScope(
-  overrides: [discoveryRepositoryProvider.overrideWithValue(repository)],
+  overrides: [
+    discoveryRepositoryProvider.overrideWithValue(repository),
+    if (catalogueRepository != null)
+      catalogueRepositoryProvider.overrideWithValue(catalogueRepository),
+  ],
   child: MaterialApp(
     theme: AppTheme.dark,
     builder: (context, child) => MediaQuery(

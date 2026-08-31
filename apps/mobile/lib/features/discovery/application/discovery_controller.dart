@@ -19,16 +19,38 @@ final homeDiscoveryProvider =
 
 class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
   late DiscoveryRepository _repository;
+  Future<HomeDiscovery>? _activeHomeRequest;
 
   @override
   Future<HomeDiscovery> build() async {
     _repository = ref.read(discoveryRepositoryProvider);
-    return _repository.home();
+    return _loadHome();
   }
 
   Future<void> retry() async {
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(_repository.home);
+    final previous = state.value;
+    if (previous == null) state = const AsyncLoading();
+    try {
+      state = AsyncData(await _loadHome());
+    } catch (error, stackTrace) {
+      state = previous == null
+          ? AsyncError(error, stackTrace)
+          : AsyncData(previous);
+    }
+  }
+
+  Future<HomeDiscovery> _loadHome() {
+    final active = _activeHomeRequest;
+    if (active != null) return active;
+
+    late final Future<HomeDiscovery> request;
+    request = _repository.home().whenComplete(() {
+      if (identical(_activeHomeRequest, request)) {
+        _activeHomeRequest = null;
+      }
+    });
+    _activeHomeRequest = request;
+    return request;
   }
 
   Future<void> toggleMyList(CatalogueTitle title) async {
