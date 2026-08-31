@@ -1,5 +1,6 @@
 import '../../auth/data/auth_api_client.dart';
 import '../../auth/data/firebase_auth_gateway.dart';
+import '../../auth/domain/auth_models.dart';
 import '../../catalogue/domain/catalogue_models.dart';
 import '../domain/discovery_models.dart';
 
@@ -39,9 +40,22 @@ class HttpDiscoveryRepository implements DiscoveryRepository {
   Future<String> get _token => _firebase.getIdToken(forceRefresh: true);
 
   @override
-  Future<HomeDiscovery> home() async => HomeDiscovery.fromJson(
-    await _client.get('discovery/home', bearerToken: await _token),
-  );
+  Future<HomeDiscovery> home() async {
+    const path = 'discovery/home';
+    try {
+      return HomeDiscovery.fromJson(
+        await _client.get(path, bearerToken: await _firebase.getIdToken()),
+      );
+    } on AuthApiException catch (error) {
+      if (error.statusCode != 401) rethrow;
+      return HomeDiscovery.fromJson(
+        await _client.get(
+          path,
+          bearerToken: await _firebase.getIdToken(forceRefresh: true),
+        ),
+      );
+    }
+  }
 
   @override
   Future<DiscoveryPage<CatalogueTitle>> search({
