@@ -1,5 +1,6 @@
 import '../../auth/data/auth_api_client.dart';
 import '../../auth/data/firebase_auth_gateway.dart';
+import '../../auth/domain/auth_models.dart';
 import '../domain/viewing_profile.dart';
 
 abstract interface class ViewingProfileRepository {
@@ -16,29 +17,41 @@ class HttpViewingProfileRepository implements ViewingProfileRepository {
 
   @override
   Future<ViewingProfile> get() async {
-    final token = await _firebase.getIdToken(forceRefresh: true);
-    final body = await _client.get('profile', bearerToken: token);
+    final body = await _withTokenRefresh(
+      (token) => _client.get('profile', bearerToken: token),
+    );
     return ViewingProfile.fromJson(body);
   }
 
   @override
   Future<ViewingProfile> create({required String name}) async {
-    final token = await _firebase.getIdToken(forceRefresh: true);
-    final body = await _client.post(
-      'profile',
-      {'name': name},
-      bearerToken: token,
-      acceptedStatuses: const {201},
+    final body = await _withTokenRefresh(
+      (token) => _client.post(
+        'profile',
+        {'name': name},
+        bearerToken: token,
+        acceptedStatuses: const {201},
+      ),
     );
     return ViewingProfile.fromJson(body);
   }
 
   @override
   Future<ViewingProfile> update({required String name}) async {
-    final token = await _firebase.getIdToken(forceRefresh: true);
-    final body = await _client.patch('profile', {
-      'name': name,
-    }, bearerToken: token);
+    final body = await _withTokenRefresh(
+      (token) => _client.patch('profile', {'name': name}, bearerToken: token),
+    );
     return ViewingProfile.fromJson(body);
+  }
+
+  Future<T> _withTokenRefresh<T>(
+    Future<T> Function(String token) request,
+  ) async {
+    try {
+      return await request(await _firebase.getIdToken());
+    } on AuthApiException catch (error) {
+      if (error.statusCode != 401) rethrow;
+      return request(await _firebase.getIdToken(forceRefresh: true));
+    }
   }
 }
