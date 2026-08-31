@@ -108,4 +108,129 @@ describe('HttpMuxIngestionGateway', () => {
       ],
     });
   });
+
+  it.each(['480p', '720p'] as const)(
+    'creates the exact %s static rendition',
+    async (resolution) => {
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 201 });
+      vi.stubGlobal('fetch', fetchMock);
+      const gateway = new HttpMuxIngestionGateway(config);
+
+      await gateway.createStaticRendition('asset-safe-id', resolution);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [, request] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(request.body))).toEqual({ resolution });
+    },
+  );
+
+  it('parses current array static-rendition statuses', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: {
+            static_renditions: [
+              {
+                id: 'rendition-480',
+                resolution: '480p',
+                status: 'ready',
+                name: '480p.mp4',
+              },
+              {
+                id: 'rendition-720',
+                resolution: '720p',
+                status: 'skipped',
+                name: '720p.mp4',
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    const gateway = new HttpMuxIngestionGateway(config);
+
+    await expect(gateway.getStaticRenditions('asset-safe-id')).resolves.toEqual(
+      [
+        {
+          id: 'rendition-480',
+          resolution: '480p',
+          state: 'ready',
+          name: '480p.mp4',
+        },
+        {
+          id: 'rendition-720',
+          resolution: '720p',
+          state: 'skipped',
+          name: '720p.mp4',
+        },
+      ],
+    );
+  });
+
+  it(
+    'parses files static renditions by resolution, not resolution tier',
+    async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: {
+              static_renditions: {
+                files: [
+                  {
+                    id: 'rendition-360',
+                    resolution: '360p',
+                    resolution_tier: '720p',
+                    status: 'ready',
+                    name: '360p.mp4',
+                  },
+                  {
+                    id: 'rendition-480',
+                    resolution: '480p',
+                    status: 'preparing',
+                    name: '480p.mp4',
+                  },
+                  {
+                    id: 'rendition-720',
+                    resolution: '720p',
+                    status: 'errored',
+                    name: '720p.mp4',
+                  },
+                ],
+              },
+            },
+          }),
+        }),
+      );
+      const gateway = new HttpMuxIngestionGateway(config);
+
+      await expect(
+        gateway.getStaticRenditions('asset-safe-id'),
+      ).resolves.toEqual([
+        {
+          id: 'rendition-360',
+          resolution: '360p',
+          state: 'ready',
+          name: '360p.mp4',
+        },
+        {
+          id: 'rendition-480',
+          resolution: '480p',
+          state: 'preparing',
+          name: '480p.mp4',
+        },
+        {
+          id: 'rendition-720',
+          resolution: '720p',
+          state: 'errored',
+          name: '720p.mp4',
+        },
+      ]);
+    },
+  );
 });

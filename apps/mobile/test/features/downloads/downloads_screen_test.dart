@@ -28,12 +28,13 @@ void main() {
         .setMockMethodCallHandler(SystemChannels.platform, null);
   });
 
-  testWidgets(
-    'Downloads uses persisted manager state and local-file playback',
-    (tester) async {
+  for (final quality in [DownloadQuality.p480, DownloadQuality.p720]) {
+    testWidgets('${quality.label} completed playback stays local-only', (
+      tester,
+    ) async {
       final path = '/private/offline/movie.mp4';
       final store = _MemoryStore(
-        records: [completeRecord(path)],
+        records: [completeRecord(path, quality: quality)],
         existingPaths: {path},
       );
       final driver = _OfflineDriver();
@@ -48,7 +49,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Offline Test Movie'), findsOneWidget);
-      expect(find.text('720p'), findsOneWidget);
+      expect(find.text(quality.label), findsOneWidget);
       expect(find.text('Available offline'), findsOneWidget);
 
       await tester.tap(find.text('Play'));
@@ -67,8 +68,8 @@ void main() {
         0,
         reason: 'completed offline playback must not request authorization',
       );
-    },
-  );
+    });
+  }
 
   testWidgets('missing completed file is never labelled available offline', (
     tester,
@@ -123,11 +124,14 @@ Widget _app(LocalDownloadStore store, Widget child, {_Sessions? sessions}) =>
       child: MaterialApp(theme: AppTheme.dark, home: child),
     );
 
-LocalDownloadRecord completeRecord(String path) => LocalDownloadRecord(
-  id: LocalDownloadRecord.stableId(titleId, DownloadQuality.p720),
+LocalDownloadRecord completeRecord(
+  String path, {
+  DownloadQuality quality = DownloadQuality.p720,
+}) => LocalDownloadRecord(
+  id: LocalDownloadRecord.stableId(titleId, quality),
   titleId: titleId,
   title: 'Offline Test Movie',
-  quality: DownloadQuality.p720,
+  quality: quality,
   status: LocalDownloadStatus.complete,
   progress: 1,
   bytesReceived: 3,

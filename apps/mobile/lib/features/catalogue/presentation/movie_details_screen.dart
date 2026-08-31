@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -329,6 +330,22 @@ class _MovieDownloadActionState extends ConsumerState<_MovieDownloadAction> {
                 fontWeight: FontWeight.w600,
               ),
             ),
+            if (kDebugMode && localRecord.failureCode != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Debug: ${localRecord.failureCode!.wireValue}',
+                key: const ValueKey('movie-download-debug'),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+              if (localRecord.failureDetail != null)
+                Text(
+                  localRecord.failureDetail!,
+                  key: const ValueKey('movie-download-debug-detail'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+            ],
             if (transferActive && recordId != null)
               Align(
                 alignment: Alignment.center,

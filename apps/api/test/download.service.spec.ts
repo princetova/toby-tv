@@ -106,6 +106,43 @@ describe('DownloadService', () => {
     expect(gateway.createStaticRendition).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['480P', '480p'],
+    ['720P', '720p'],
+  ] as const)(
+    'creates missing %s once and a subsequent lookup reaches READY',
+    async (quality, resolution) => {
+      const { service, gateway, signer } = setup();
+      gateway.getStaticRenditions
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          rendition(resolution, 'ready', `${resolution}.mp4`),
+        ]);
+      signer.createDownload.mockResolvedValueOnce({
+        downloadUrl:
+          'https://stream.mux.com/protected/rendition.mp4?token=temporary-video-token',
+        expiresAt: '2026-08-25T12:05:00.000Z',
+      });
+
+      const first = await service.createSession(identity, { titleId, quality });
+      const second = await service.createSession(identity, {
+        titleId,
+        quality,
+      });
+
+      expect(first.status).toBe('PREPARING');
+      expect(second.status).toBe('READY');
+      expect(gateway.createStaticRendition).toHaveBeenCalledTimes(1);
+      expect(gateway.createStaticRendition).toHaveBeenCalledWith(
+        movie.muxAssetId,
+        resolution,
+      );
+      expect(signer.createDownload).toHaveBeenCalledWith(
+        expect.objectContaining({ renditionName: `${resolution}.mp4` }),
+      );
+    },
+  );
+
   it('maps a skipped rendition to UNAVAILABLE', async () => {
     const { service, gateway } = setup();
     gateway.getStaticRenditions.mockResolvedValueOnce([

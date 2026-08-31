@@ -486,17 +486,24 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     required DownloadSessionRepository? repository,
     required DownloadCancellation cancellation,
   }) async {
-    if (_isFreshReady(initial)) return initial!;
+    if (_isFreshReady(initial, quality)) return initial!;
     final DownloadSessionRepository sessions =
         repository ?? ref.read(downloadSessionRepositoryProvider);
     final startedAt = _pollClock();
+    var pollAttempts = 0;
     while (_pollClock() - startedAt < _preparationBudget) {
       cancellation.throwIfCancelled();
       final session = await sessions.create(titleId: titleId, quality: quality);
       cancellation.throwIfCancelled();
+      if (session.quality != quality) {
+        throw const DownloadDiagnosticException(
+          code: DownloadFailureCode.sessionResponseInvalid,
+          message: 'TOBY TV received an invalid download response. Try again.',
+        );
+      }
       switch (session.status) {
         case DownloadSessionStatus.ready:
-          if (_isFreshReady(session)) return session;
+          if (_isFreshReady(session, quality)) return session;
           throw const DownloadDiagnosticException(
             code: DownloadFailureCode.signedUrlInvalid,
             message: 'The download authorization was invalid. Try again.',
@@ -512,6 +519,8 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
             DownloadFailureCode.renditionUnavailable,
           );
         case DownloadSessionStatus.preparing:
+          pollAttempts += 1;
+          _showPreparingDiagnostic(titleId, quality, pollAttempts);
           if (_pollClock() - startedAt >= _preparationBudget) {
             throw const _PreparationStillPendingException(
               'Your download is still being prepared. Check again.',
@@ -532,8 +541,28 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     );
   }
 
-  bool _isFreshReady(DownloadSession? session) =>
+  void _showPreparingDiagnostic(
+    String titleId,
+    DownloadQuality quality,
+    int pollAttempts,
+  ) {
+    final current = _record(LocalDownloadRecord.stableId(titleId, quality));
+    if (current == null) return;
+    _replaceInMemory(
+      current.copyWith(
+        failureCode: DownloadFailureCode.renditionPreparing,
+        failureDetail:
+            'Requested: ${quality.label} · Poll attempts: $pollAttempts',
+      ),
+    );
+  }
+
+  bool _isFreshReady(
+    DownloadSession? session,
+    DownloadQuality expectedQuality,
+  ) =>
       session?.status == DownloadSessionStatus.ready &&
+      session?.quality == expectedQuality &&
       session?.downloadUri != null &&
       session!.expiresAt != null &&
       session.expiresAt!.isAfter(

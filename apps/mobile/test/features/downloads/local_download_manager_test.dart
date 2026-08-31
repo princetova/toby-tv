@@ -239,7 +239,7 @@ void main() {
         titleId: titleId,
         title: title,
         quality: DownloadQuality.dataSaver,
-        authorizedSession: readySession(),
+        authorizedSession: readySession(quality: DownloadQuality.dataSaver),
       );
 
       final record = fixture.state.records.single;
@@ -263,50 +263,60 @@ void main() {
     },
   );
 
-  test(
-    'connection closure resumes from persisted bytes and completes',
-    () async {
-      final transport = _PartialThenResumeTransport();
-      final sessions = _SessionRepository([readySession(), readySession()]);
-      final fixture = await _Fixture.create(
-        transport: transport,
-        sessions: sessions,
-        transferRetryDelay: (_) async {},
-      );
-      addTearDown(fixture.close);
-      final observedBytes = <int>[];
-      fixture.container.listen(localDownloadManagerProvider, (_, next) {
-        if (next.records.isNotEmpty) {
-          observedBytes.add(next.records.first.bytesReceived);
-        }
-      });
+  for (final quality in [DownloadQuality.p480, DownloadQuality.p720]) {
+    test(
+      '${quality.label} connection closure resumes with Range and completes',
+      () async {
+        final transport = _PartialThenResumeTransport();
+        final sessions = _SessionRepository([
+          readySession(quality: quality),
+          readySession(quality: quality),
+        ]);
+        final fixture = await _Fixture.create(
+          transport: transport,
+          sessions: sessions,
+          transferRetryDelay: (_) async {},
+        );
+        addTearDown(fixture.close);
+        final observedBytes = <int>[];
+        fixture.container.listen(localDownloadManagerProvider, (_, next) {
+          if (next.records.isNotEmpty) {
+            observedBytes.add(next.records.first.bytesReceived);
+          }
+        });
 
-      await fixture.manager.start(
-        titleId: titleId,
-        title: title,
-        quality: DownloadQuality.p720,
-      );
+        await fixture.manager.start(
+          titleId: titleId,
+          title: title,
+          quality: quality,
+        );
 
-      final record = fixture.state.records.single;
-      expect(record.status, LocalDownloadStatus.complete);
-      expect(transport.offsets, [0, 3]);
-      expect(sessions.calls, 2, reason: 'resume must use fresh authorization');
-      final firstPartial = observedBytes.indexOf(3);
-      expect(firstPartial, greaterThanOrEqualTo(0));
-      expect(
-        observedBytes.skip(firstPartial),
-        everyElement(greaterThanOrEqualTo(3)),
-      );
-      expect(await File(record.localFilePath!).readAsBytes(), [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-      ]);
-    },
-  );
+        final record = fixture.state.records.single;
+        expect(record.status, LocalDownloadStatus.complete);
+        expect(record.quality, quality);
+        expect(transport.offsets, [0, 3]);
+        expect(
+          sessions.calls,
+          2,
+          reason: 'resume must use fresh authorization',
+        );
+        final firstPartial = observedBytes.indexOf(3);
+        expect(firstPartial, greaterThanOrEqualTo(0));
+        expect(
+          observedBytes.skip(firstPartial),
+          everyElement(greaterThanOrEqualTo(3)),
+        );
+        expect(await File(record.localFilePath!).readAsBytes(), [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+        ]);
+      },
+    );
+  }
 
   test('range ignored during resume truncates before full restart', () async {
     final root = await Directory.systemTemp.createTemp('toby-download-test-');
@@ -461,7 +471,7 @@ void main() {
       titleId: titleId,
       title: title,
       quality: DownloadQuality.p480,
-      authorizedSession: readySession(),
+      authorizedSession: readySession(quality: DownloadQuality.p480),
     );
     await transport.started.future;
     await fixture.manager.cancel(
@@ -693,13 +703,13 @@ void main() {
       titleId: titleId,
       title: title,
       quality: DownloadQuality.p480,
-      authorizedSession: readySession(),
+      authorizedSession: readySession(quality: DownloadQuality.p480),
     );
     final second = fixture.manager.start(
       titleId: titleId,
       title: title,
       quality: DownloadQuality.p480,
-      authorizedSession: readySession(),
+      authorizedSession: readySession(quality: DownloadQuality.p480),
     );
 
     expect(identical(first, second), isTrue);
@@ -709,6 +719,62 @@ void main() {
     );
     await first;
     expect(transport.calls, 1);
+  });
+
+  test(
+    'different qualities retain distinct truthful download records',
+    () async {
+      final fixture = await _Fixture.create();
+      addTearDown(fixture.close);
+
+      for (final quality in [DownloadQuality.p480, DownloadQuality.p720]) {
+        await fixture.manager.start(
+          titleId: titleId,
+          title: title,
+          quality: quality,
+          authorizedSession: readySession(quality: quality),
+        );
+      }
+
+      final records = fixture.state.records;
+      expect(records, hasLength(2));
+      expect(records.map((record) => record.quality).toSet(), {
+        DownloadQuality.p480,
+        DownloadQuality.p720,
+      });
+      expect(records.map((record) => record.id).toSet(), hasLength(2));
+      expect(
+        records.every(
+          (record) => record.status == LocalDownloadStatus.complete,
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test('mismatched READY quality fails closed before transfer', () async {
+    final transport = _ChunkTransport(const [
+      [1, 2, 3],
+    ]);
+    final fixture = await _Fixture.create(
+      transport: transport,
+      sessions: _SessionRepository([
+        readySession(quality: DownloadQuality.p480),
+      ]),
+    );
+    addTearDown(fixture.close);
+
+    await fixture.manager.start(
+      titleId: titleId,
+      title: title,
+      quality: DownloadQuality.p720,
+    );
+
+    final record = fixture.state.records.single;
+    expect(record.quality, DownloadQuality.p720);
+    expect(record.status, LocalDownloadStatus.failed);
+    expect(record.failureCode, DownloadFailureCode.sessionResponseInvalid);
+    expect(transport.calls, 0);
   });
 
   test(
@@ -810,6 +876,55 @@ void main() {
     },
   );
 
+  test(
+    'repeated PREPARING responses poll and expose safe attempt counts',
+    () async {
+      final observedDetails = <String>[];
+      final sessions = _SessionRepository([
+        const DownloadSession(
+          status: DownloadSessionStatus.preparing,
+          quality: DownloadQuality.p480,
+          message: 'Preparing',
+          retryAfterSeconds: 1,
+        ),
+        const DownloadSession(
+          status: DownloadSessionStatus.preparing,
+          quality: DownloadQuality.p480,
+          message: 'Preparing',
+          retryAfterSeconds: 1,
+        ),
+        readySession(quality: DownloadQuality.p480),
+      ]);
+      final fixture = await _Fixture.create(
+        sessions: sessions,
+        pollDelay: (_) async {},
+      );
+      addTearDown(fixture.close);
+      fixture.container.listen(localDownloadManagerProvider, (_, next) {
+        if (next.records.isEmpty) return;
+        final record = next.records.single;
+        if (record.failureCode == DownloadFailureCode.renditionPreparing &&
+            record.failureDetail != null) {
+          observedDetails.add(record.failureDetail!);
+        }
+      });
+
+      await fixture.manager.start(
+        titleId: titleId,
+        title: title,
+        quality: DownloadQuality.p480,
+      );
+
+      expect(sessions.calls, 3);
+      expect(observedDetails, [
+        'Requested: 480p · Poll attempts: 1',
+        'Requested: 480p · Poll attempts: 2',
+      ]);
+      expect(fixture.state.records.single.status, LocalDownloadStatus.complete);
+      expect(fixture.state.records.single.failureCode, isNull);
+    },
+  );
+
   test('startup converts stale downloading state to interrupted', () async {
     final root = await Directory.systemTemp.createTemp('toby-download-test-');
     addTearDown(() => root.delete(recursive: true));
@@ -866,7 +981,7 @@ void main() {
       titleId: titleId,
       title: title,
       quality: DownloadQuality.dataSaver,
-      authorizedSession: readySession(),
+      authorizedSession: readySession(quality: DownloadQuality.dataSaver),
     );
     final completed = fixture.state.records.single;
 
@@ -914,12 +1029,15 @@ void main() {
   );
 }
 
-DownloadSession readySession({DateTime? expiresAt}) => DownloadSession(
+DownloadSession readySession({
+  DateTime? expiresAt,
+  DownloadQuality quality = DownloadQuality.p720,
+}) => DownloadSession(
   status: DownloadSessionStatus.ready,
-  quality: DownloadQuality.p720,
+  quality: quality,
   message: 'Ready',
   downloadUri: Uri.parse(
-    'https://stream.mux.com/protected/720p.mp4?token=unit-test-token',
+    'https://stream.mux.com/protected/${quality.label}.mp4?token=unit-test-token',
   ),
   expiresAt: expiresAt ?? DateTime.now().add(const Duration(hours: 1)),
 );

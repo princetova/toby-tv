@@ -44,8 +44,9 @@ class HttpDownloadSessionRepository implements DownloadSessionRepository {
         message: _sessionFailureMessage(error),
       );
     }
+    final DownloadSession session;
     try {
-      return DownloadSession.fromJson(response);
+      session = DownloadSession.fromJson(response);
     } on FormatException {
       throw DownloadDiagnosticException(
         code: response['status'] == 'READY'
@@ -54,6 +55,13 @@ class HttpDownloadSessionRepository implements DownloadSessionRepository {
         message: 'TOBY TV received an invalid download response. Try again.',
       );
     }
+    if (session.quality != quality) {
+      throw const DownloadDiagnosticException(
+        code: DownloadFailureCode.sessionResponseInvalid,
+        message: 'TOBY TV received an invalid download response. Try again.',
+      );
+    }
+    return session;
   }
 
   DownloadFailureCode _sessionFailureCode(AuthApiException error) {

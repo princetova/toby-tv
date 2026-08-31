@@ -63,6 +63,39 @@ void main() {
     expect(result.retryAfterSeconds, 5);
   });
 
+  test('repository rejects a response for a different quality', () async {
+    final repository = HttpDownloadSessionRepository(
+      AuthApiClient(
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'status': 'READY',
+              'quality': '480P',
+              'message': 'Ready',
+              'downloadUrl':
+                  'https://stream.mux.com/protected/480p.mp4?token=temporary',
+              'expiresAt': futureExpiry.toIso8601String(),
+            }),
+            200,
+          ),
+        ),
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      _FakeFirebaseGateway(),
+    );
+
+    await expectLater(
+      repository.create(titleId: titleId, quality: DownloadQuality.p720),
+      throwsA(
+        isA<DownloadDiagnosticException>().having(
+          (error) => error.code,
+          'code',
+          DownloadFailureCode.sessionResponseInvalid,
+        ),
+      ),
+    );
+  });
+
   for (final entry in const {
     401: DownloadFailureCode.sessionUnauthorized,
     403: DownloadFailureCode.sessionForbidden,

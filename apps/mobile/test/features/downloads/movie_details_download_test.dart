@@ -72,6 +72,7 @@ void main() {
         findsOneWidget,
       );
     }
+    expect(find.text('1080p'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('download-quality-p720')));
     await tester.pumpAndSettle();
@@ -157,6 +158,51 @@ void main() {
       LocalDownloadStatus.complete,
     );
   });
+
+  testWidgets('PREPARING exposes safe debug quality and poll count', (
+    tester,
+  ) async {
+    final downloads = _PreparingDownloadRepository();
+    final store = _MemoryStore();
+    final pollDelay = Completer<void>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          catalogueRepositoryProvider.overrideWithValue(
+            FakeCatalogueRepository(items: const [movie]),
+          ),
+          localDownloadStoreProvider.overrideWithValue(store),
+          localDownloadPollDelayProvider.overrideWithValue(
+            (_) => pollDelay.future,
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: MovieDetailsScreen(
+            slug: movie.slug,
+            downloadRepository: downloads,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final action = find.byKey(const ValueKey('movie-download-action'));
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('download-quality-p480')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Preparing download…'), findsOneWidget);
+    expect(find.text('Debug: RENDITION_PREPARING'), findsOneWidget);
+    expect(find.text('Requested: 480p · Poll attempts: 1'), findsOneWidget);
+    expect(find.textContaining('token='), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('movie-download-cancel')));
+    await tester.pumpAndSettle();
+  });
 }
 
 class _DownloadRepository implements DownloadSessionRepository {
@@ -214,6 +260,19 @@ class _ControlledDownloadRepository implements DownloadSessionRepository {
     if (!requested.isCompleted) requested.complete();
     return _response.future;
   }
+}
+
+class _PreparingDownloadRepository implements DownloadSessionRepository {
+  @override
+  Future<DownloadSession> create({
+    required String titleId,
+    required DownloadQuality quality,
+  }) async => DownloadSession(
+    status: DownloadSessionStatus.preparing,
+    quality: quality,
+    message: 'Preparing',
+    retryAfterSeconds: 5,
+  );
 }
 
 DownloadSession readySession() => DownloadSession(

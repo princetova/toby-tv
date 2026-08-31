@@ -6,6 +6,7 @@ enum DownloadFailureCode {
   sessionNotFound('SESSION_NOT_FOUND'),
   sessionServerError('SESSION_SERVER_ERROR'),
   sessionResponseInvalid('SESSION_RESPONSE_INVALID'),
+  renditionPreparing('RENDITION_PREPARING'),
   renditionPreparingTimeout('RENDITION_PREPARING_TIMEOUT'),
   renditionUnavailable('RENDITION_UNAVAILABLE'),
   renditionPreparationFailed('RENDITION_PREPARATION_FAILED'),
