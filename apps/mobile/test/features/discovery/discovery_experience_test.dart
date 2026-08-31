@@ -51,8 +51,10 @@ void main() {
     'loaded Home survives Movie Details navigation without another Home request',
     (tester) async {
       final discoveryRepository = FakeDiscoveryRepository();
+      final detailsGate = Completer<void>();
       final catalogueRepository = FakeCatalogueRepository(
         items: const [testDiscoveryMovie],
+        movieGate: detailsGate,
       );
       await tester.pumpWidget(
         _app(
@@ -68,14 +70,39 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(discoveryRepository.homeCalls, 1);
-      await tester.tap(
-        find.byKey(const ValueKey('catalogue-feature-big-buck-bunny')),
+      await tester.scrollUntilVisible(
+        find.text('Recently Added'),
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('discovery-home-scroll')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
       );
       await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('catalogue-home-title-big-buck-bunny')),
+      );
+      await tester.pumpAndSettle();
+      tester
+          .widget<InkWell>(
+            find.byKey(const ValueKey('catalogue-home-title-big-buck-bunny')),
+          )
+          .onTap!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.byType(MovieDetailsScreen), findsOneWidget);
+      expect(find.text('Big Buck Bunny'), findsWidgets);
+      expect(find.text('An open animated short.'), findsOneWidget);
+      expect(find.text('Checking availability…'), findsOneWidget);
       expect(catalogueRepository.movieCalls, 1);
       expect(discoveryRepository.homeCalls, 1);
+
+      detailsGate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Play'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();

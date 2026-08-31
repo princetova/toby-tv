@@ -126,7 +126,12 @@ class _HomeContent extends ConsumerWidget {
                     child: CatalogueFeaturedHero(
                       title: featured,
                       isInMyList: discovery.containsInMyList(featured.id),
-                      onOpen: () => openDiscoveryTitle(context, ref, featured),
+                      onOpen: () => openDiscoveryTitle(
+                        context,
+                        ref,
+                        featured,
+                        showInitialMetadata: true,
+                      ),
                       onPlay: () => playDiscoveryTitle(context, ref, featured),
                       onMyList: () => _toggleMyList(context, ref, featured),
                     ),
@@ -161,8 +166,12 @@ class _HomeContent extends ConsumerWidget {
                     titles: rail.items,
                     presentationIndex: index,
                     onSeeAll: rail.key == 'my-list' ? onShowMyList : null,
-                    onSelected: (title) =>
-                        openDiscoveryTitle(context, ref, title),
+                    onSelected: (title) => openDiscoveryTitle(
+                      context,
+                      ref,
+                      title,
+                      showInitialMetadata: true,
+                    ),
                   ),
                 );
               },

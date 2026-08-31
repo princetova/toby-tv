@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:toby_tv/features/catalogue/data/catalogue_repository.dart';
 import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
 
@@ -114,10 +116,14 @@ class FakeCatalogueRepository implements CatalogueRepository {
   FakeCatalogueRepository({
     this.items = const [lumenDrift, quietCircuit, atlasStation],
     this.failBrowseOnce = false,
+    this.failMovie = false,
+    this.movieGate,
   });
 
   final List<CatalogueTitle> items;
   bool failBrowseOnce;
+  bool failMovie;
+  Completer<void>? movieGate;
   int browseCalls = 0;
   int movieCalls = 0;
 
@@ -152,6 +158,8 @@ class FakeCatalogueRepository implements CatalogueRepository {
   @override
   Future<CatalogueTitle> movie(String slug) async {
     movieCalls++;
+    await movieGate?.future;
+    if (failMovie) throw StateError('offline');
     return items.firstWhere(
       (item) => item.slug == slug && item.kind == CatalogueKind.movie,
     );

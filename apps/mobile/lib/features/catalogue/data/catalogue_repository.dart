@@ -1,5 +1,6 @@
 import '../../auth/data/auth_api_client.dart';
 import '../../auth/data/firebase_auth_gateway.dart';
+import '../../auth/domain/auth_models.dart';
 import '../domain/catalogue_models.dart';
 
 abstract interface class CatalogueRepository {
@@ -46,9 +47,22 @@ class HttpCatalogueRepository implements CatalogueRepository {
   }
 
   @override
-  Future<CatalogueTitle> movie(String slug) async => CatalogueTitle.fromJson(
-    await _client.get('catalogue/movies/$slug', bearerToken: await _token),
-  );
+  Future<CatalogueTitle> movie(String slug) async {
+    final path = 'catalogue/movies/$slug';
+    try {
+      return CatalogueTitle.fromJson(
+        await _client.get(path, bearerToken: await _firebase.getIdToken()),
+      );
+    } on AuthApiException catch (error) {
+      if (error.statusCode != 401) rethrow;
+      return CatalogueTitle.fromJson(
+        await _client.get(
+          path,
+          bearerToken: await _firebase.getIdToken(forceRefresh: true),
+        ),
+      );
+    }
+  }
 
   @override
   Future<CatalogueTitle> series(String slug) async => CatalogueTitle.fromJson(

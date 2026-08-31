@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
@@ -46,5 +48,29 @@ void main() {
     await container.read(catalogueControllerProvider.notifier).retry();
     expect(container.read(catalogueControllerProvider).hasValue, isTrue);
     expect(repository.browseCalls, 2);
+  });
+
+  test('identical concurrent movie detail reads share one request', () async {
+    final gate = Completer<void>();
+    final repository = FakeCatalogueRepository(
+      items: const [bigBuckBunny],
+      movieGate: gate,
+    );
+    final container = ProviderContainer(
+      overrides: [catalogueRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+
+    final first = container.read(movieDetailsProvider('big-buck-bunny').future);
+    final second = container.read(
+      movieDetailsProvider('big-buck-bunny').future,
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(repository.movieCalls, 1);
+    gate.complete();
+    final results = await Future.wait([first, second]);
+    expect(results, everyElement(bigBuckBunny));
+    expect(repository.movieCalls, 1);
   });
 }

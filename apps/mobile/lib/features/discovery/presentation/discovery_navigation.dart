@@ -12,12 +12,14 @@ import '../domain/discovery_models.dart';
 Future<void> openDiscoveryTitle(
   BuildContext context,
   WidgetRef ref,
-  CatalogueTitle title,
-) => Navigator.of(context).push<void>(
+  CatalogueTitle title, {
+  bool showInitialMetadata = false,
+}) => Navigator.of(context).push<void>(
   MaterialPageRoute(
     builder: (_) => title.kind == CatalogueKind.movie
         ? MovieDetailsScreen(
             slug: title.slug,
+            initialTitle: showInitialMetadata ? title : null,
             discoveryRepository: ref.read(discoveryRepositoryProvider),
           )
         : SeriesDetailsScreen(slug: title.slug),

@@ -20,12 +20,14 @@ import 'widgets/catalogue_states.dart';
 class MovieDetailsScreen extends ConsumerWidget {
   const MovieDetailsScreen({
     required this.slug,
+    this.initialTitle,
     this.driverFactory = createMoviePlaybackDriver,
     this.discoveryRepository,
     this.downloadRepository,
     super.key,
   });
   final String slug;
+  final CatalogueTitle? initialTitle;
   final MoviePlaybackDriverFactory driverFactory;
   final DiscoveryRepository? discoveryRepository;
   final DownloadSessionRepository? downloadRepository;
@@ -33,89 +35,163 @@ class MovieDetailsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final movie = ref.watch(movieDetailsProvider(slug));
+    final authoritativeTitle = switch (movie) {
+      AsyncData(:final value) => value,
+      _ => null,
+    };
+    final preliminaryTitle =
+        initialTitle != null &&
+            initialTitle!.kind == CatalogueKind.movie &&
+            initialTitle!.slug == slug
+        ? initialTitle
+        : null;
+    final visibleTitle = authoritativeTitle ?? preliminaryTitle;
     return Scaffold(
       key: const ValueKey('movie-details-theme-surface'),
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: movie.when(
-        loading: () => const CatalogueLoadingState(detail: true),
-        error: (_, _) => CatalogueErrorState(
-          onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
-        ),
-        data: (value) {
-          final playbackAvailable = value.playbackAvailable;
-          final playAction = TobyPrimaryButton(
-            label: playbackAvailable ? 'Play' : 'Playback unavailable',
-            fullWidth: true,
-            onPressed: !playbackAvailable
-                ? null
-                : () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => MoviePlayerScreen(
-                        title: value.title,
-                        titleId: value.id,
-                        loadPlaybackSession: () => ref
-                            .read(playbackSessionRepositoryProvider)
-                            .create(titleId: value.id),
-                        loadPlaybackSessionForQuality: (quality) => ref
-                            .read(playbackSessionRepositoryProvider)
-                            .create(titleId: value.id, quality: quality),
-                        driverFactory: driverFactory,
-                        loadProgress: discoveryRepository == null
-                            ? null
-                            : () => discoveryRepository!.progress(value.id),
-                        saveProgress: discoveryRepository == null
-                            ? null
-                            : (position, duration) =>
-                                  discoveryRepository!.saveProgress(
-                                    value.id,
-                                    position: position,
-                                    duration: duration,
-                                  ),
-                      ),
-                    ),
-                  ),
-          );
-          final downloadAction = _MovieDownloadAction(
-            titleId: value.id,
-            title: value.title,
-            enabled: playbackAvailable,
-            repository: downloadRepository,
-          );
-          return CatalogueArtworkRefreshScope(
-            onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
-            child: CatalogueDetailLayout(
-              title: value,
-              action: LayoutBuilder(
-                builder: (context, constraints) {
-                  if (constraints.maxWidth >= 600) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: playAction),
-                        const SizedBox(width: 12),
-                        Expanded(child: downloadAction),
-                      ],
-                    );
-                  }
-                  return Column(
-                    children: [
-                      playAction,
-                      const SizedBox(height: 12),
-                      downloadAction,
-                    ],
-                  );
-                },
+      body: visibleTitle == null
+          ? movie.when(
+              loading: () => const CatalogueLoadingState(detail: true),
+              error: (_, _) => CatalogueErrorState(
+                onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
               ),
-              children: [
-                if (value.attributionText != null)
-                  _ContentInformation(title: value),
-              ],
+              data: (_) => const SizedBox.shrink(),
+            )
+          : _buildDetails(
+              context,
+              ref,
+              visibleTitle,
+              authoritative: authoritativeTitle != null,
+              refreshFailed: movie.hasError,
             ),
-          );
-        },
+    );
+  }
+
+  Widget _buildDetails(
+    BuildContext context,
+    WidgetRef ref,
+    CatalogueTitle value, {
+    required bool authoritative,
+    required bool refreshFailed,
+  }) {
+    final playbackAvailable = authoritative && value.playbackAvailable;
+    final playAction = TobyPrimaryButton(
+      key: const ValueKey('movie-details-play'),
+      label: !authoritative
+          ? 'Checking availability…'
+          : playbackAvailable
+          ? 'Play'
+          : 'Playback unavailable',
+      fullWidth: true,
+      onPressed: !playbackAvailable
+          ? null
+          : () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => MoviePlayerScreen(
+                  title: value.title,
+                  titleId: value.id,
+                  loadPlaybackSession: () => ref
+                      .read(playbackSessionRepositoryProvider)
+                      .create(titleId: value.id),
+                  loadPlaybackSessionForQuality: (quality) => ref
+                      .read(playbackSessionRepositoryProvider)
+                      .create(titleId: value.id, quality: quality),
+                  driverFactory: driverFactory,
+                  loadProgress: discoveryRepository == null
+                      ? null
+                      : () => discoveryRepository!.progress(value.id),
+                  saveProgress: discoveryRepository == null
+                      ? null
+                      : (position, duration) =>
+                            discoveryRepository!.saveProgress(
+                              value.id,
+                              position: position,
+                              duration: duration,
+                            ),
+                ),
+              ),
+            ),
+    );
+    final downloadAction = _MovieDownloadAction(
+      titleId: value.id,
+      title: value.title,
+      enabled: playbackAvailable,
+      repository: downloadRepository,
+    );
+    return CatalogueArtworkRefreshScope(
+      onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
+      child: CatalogueDetailLayout(
+        title: value,
+        action: LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth >= 600) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: playAction),
+                  const SizedBox(width: 12),
+                  Expanded(child: downloadAction),
+                ],
+              );
+            }
+            return Column(
+              children: [
+                playAction,
+                const SizedBox(height: 12),
+                downloadAction,
+              ],
+            );
+          },
+        ),
+        children: [
+          if (!authoritative)
+            _DetailsRefreshStatus(
+              failed: refreshFailed,
+              onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
+            ),
+          if (value.attributionText != null) _ContentInformation(title: value),
+        ],
       ),
     );
   }
+}
+
+class _DetailsRefreshStatus extends StatelessWidget {
+  const _DetailsRefreshStatus({required this.failed, required this.onRetry});
+
+  final bool failed;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 16),
+    child: Row(
+      key: const ValueKey('movie-details-refresh-status'),
+      children: [
+        if (failed)
+          const Icon(Icons.cloud_off_rounded, size: 20)
+        else
+          const SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            failed
+                ? 'Current availability could not be checked.'
+                : 'Checking current availability…',
+          ),
+        ),
+        if (failed)
+          TextButton(
+            key: const ValueKey('movie-details-refresh-retry'),
+            onPressed: onRetry,
+            child: const Text('Retry'),
+          ),
+      ],
+    ),
+  );
 }
 
 class _MovieDownloadAction extends ConsumerStatefulWidget {

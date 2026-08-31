@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -293,6 +295,173 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MovieDetailsScreen), findsOneWidget);
     expect(find.text('104 min'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Movie Details renders preliminary metadata then applies authoritative details',
+    (tester) async {
+      const preliminary = CatalogueTitle(
+        id: 'movie-fast-details',
+        kind: CatalogueKind.movie,
+        title: 'Fast Details',
+        slug: 'fast-details',
+        synopsis: 'Metadata already supplied by Home.',
+        releaseYear: 2025,
+        maturityRating: 'PG',
+        runtimeMinutes: 88,
+        backdropRef: 'https://media.example.test/preview.webp',
+        playbackAvailable: true,
+        genres: [drama],
+      );
+      const authoritative = CatalogueTitle(
+        id: 'movie-fast-details',
+        kind: CatalogueKind.movie,
+        title: 'Fast Details',
+        slug: 'fast-details',
+        synopsis: 'Authoritative metadata returned by the API.',
+        releaseYear: 2026,
+        maturityRating: 'PG-13',
+        runtimeMinutes: 91,
+        backdropRef: 'https://media.example.test/current.webp',
+        playbackAvailable: true,
+        genres: [drama, scienceFiction],
+      );
+      final gate = Completer<void>();
+      final repository = FakeCatalogueRepository(
+        items: const [authoritative],
+        movieGate: gate,
+      );
+      await _pumpScreen(
+        tester,
+        repository,
+        const MovieDetailsScreen(
+          slug: 'fast-details',
+          initialTitle: preliminary,
+        ),
+        settle: false,
+      );
+      await tester.pump();
+
+      expect(find.text('Metadata already supplied by Home.'), findsOneWidget);
+      expect(find.text('88 min'), findsOneWidget);
+      expect(find.text('Checking availability…'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.descendant(
+                of: find.byKey(const ValueKey('movie-details-play')),
+                matching: find.byType(FilledButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.byKey(const ValueKey('movie-download-action')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(repository.movieCalls, 1);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Authoritative metadata returned by the API.'),
+        findsOneWidget,
+      );
+      expect(find.text('Metadata already supplied by Home.'), findsNothing);
+      expect(find.text('91 min'), findsOneWidget);
+      expect(find.text('Play'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.descendant(
+                of: find.byKey(const ValueKey('movie-details-play')),
+                matching: find.byType(FilledButton),
+              ),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.byKey(const ValueKey('movie-download-action')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+    },
+  );
+
+  testWidgets(
+    'failed details refresh retains preliminary metadata and can retry',
+    (tester) async {
+      const preliminary = CatalogueTitle(
+        id: 'movie-refresh-failure',
+        kind: CatalogueKind.movie,
+        title: 'Still Visible',
+        slug: 'refresh-failure',
+        synopsis: 'Safe preliminary metadata.',
+        releaseYear: 2026,
+        maturityRating: 'PG',
+        playbackAvailable: true,
+        genres: [drama],
+      );
+      final repository = FakeCatalogueRepository(
+        items: const [preliminary],
+        failMovie: true,
+      );
+      await _pumpScreen(
+        tester,
+        repository,
+        const MovieDetailsScreen(
+          slug: 'refresh-failure',
+          initialTitle: preliminary,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Safe preliminary metadata.'), findsOneWidget);
+      expect(
+        find.text('Current availability could not be checked.'),
+        findsOneWidget,
+      );
+      expect(find.text('We couldn’t load the catalogue'), findsNothing);
+      expect(find.text('Checking availability…'), findsOneWidget);
+
+      repository.failMovie = false;
+      await tester.tap(
+        find.byKey(const ValueKey('movie-details-refresh-retry')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(repository.movieCalls, 2);
+      expect(
+        find.text('Current availability could not be checked.'),
+        findsNothing,
+      );
+      expect(find.text('Play'), findsOneWidget);
+    },
+  );
+
+  testWidgets('failed initial details request exits loading with an error', (
+    tester,
+  ) async {
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(failMovie: true),
+      const MovieDetailsScreen(slug: 'missing-details'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('We couldn’t load the catalogue'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
   });
 
   testWidgets('categories use the exact approved order and close controls', (
