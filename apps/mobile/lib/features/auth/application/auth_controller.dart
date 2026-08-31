@@ -150,7 +150,7 @@ class AuthController extends AsyncNotifier<AuthState> {
         );
         return false;
       }
-      final user = await _loadCurrentUserWithFreshToken();
+      final user = await _loadCurrentUserWithTokenRefresh();
       await _offlineCache.saveIdentity(firebaseUid: identity.uid, user: user);
       state = AsyncData(
         AuthState.authenticated(user, firebaseUid: identity.uid),
@@ -181,7 +181,7 @@ class AuthController extends AsyncNotifier<AuthState> {
         );
         return LoginOutcome.verificationRequired;
       }
-      final user = await _loadCurrentUserWithFreshToken();
+      final user = await _loadCurrentUserWithTokenRefresh();
       await _offlineCache.saveIdentity(firebaseUid: identity.uid, user: user);
       state = AsyncData(
         AuthState.authenticated(user, firebaseUid: identity.uid),
@@ -228,12 +228,12 @@ class AuthController extends AsyncNotifier<AuthState> {
     }
   }
 
-  Future<AuthUser> _loadCurrentUserWithFreshToken() async {
-    final token = await _firebase.getIdToken(forceRefresh: true);
+  Future<AuthUser> _loadCurrentUserWithTokenRefresh() async {
+    final token = await _firebase.getIdToken();
     try {
       return await _repository.getCurrentUser(token);
     } on AuthApiException catch (error) {
-      if (!_isAuthenticationRejection(error)) {
+      if (error.statusCode != 401) {
         rethrow;
       }
       final refreshedToken = await _firebase.getIdToken(forceRefresh: true);
@@ -244,7 +244,7 @@ class AuthController extends AsyncNotifier<AuthState> {
   Future<AuthState> _loadAndCacheCurrentUser(
     FirebaseAuthIdentity identity,
   ) async {
-    final user = await _loadCurrentUserWithFreshToken();
+    final user = await _loadCurrentUserWithTokenRefresh();
     await _offlineCache.saveIdentity(firebaseUid: identity.uid, user: user);
     _usingOfflineSession = false;
     return AuthState.authenticated(user, firebaseUid: identity.uid);

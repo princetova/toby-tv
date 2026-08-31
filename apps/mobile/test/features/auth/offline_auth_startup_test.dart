@@ -54,6 +54,7 @@ void main() {
       expect(state.isOffline, isTrue);
       expect(state.user?.id, 'user-1');
       expect(firebase.tokenRequests, 0);
+      expect(firebase.forceRefreshValues, isEmpty);
       expect(apiRequests, 0);
     },
   );
@@ -130,6 +131,7 @@ void main() {
       expect(state.status, AuthStatus.authenticated);
       expect(state.isOffline, isTrue);
       expect(container.read(authControllerProvider).hasError, isFalse);
+      expect(firebase.forceRefreshValues, [false]);
       expect(firebase.signOuts, 0);
     },
   );
@@ -194,6 +196,7 @@ void main() {
       expect(state.status, AuthStatus.authenticated);
       expect(state.isOffline, isFalse);
       expect(firebase.tokenRequests, 1);
+      expect(firebase.forceRefreshValues, [false]);
     },
   );
 }
@@ -274,6 +277,7 @@ class _Firebase implements FirebaseAuthGateway {
   var tokenRequests = 0;
   var signInRequests = 0;
   var signOuts = 0;
+  final forceRefreshValues = <bool>[];
 
   @override
   Future<void> deleteCurrentUser() async {}
@@ -281,6 +285,7 @@ class _Firebase implements FirebaseAuthGateway {
   @override
   Future<String> getIdToken({bool forceRefresh = false}) async {
     tokenRequests += 1;
+    forceRefreshValues.add(forceRefresh);
     return 'test-token';
   }
 
