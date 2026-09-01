@@ -166,40 +166,57 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           icon: Icons.search_off_rounded,
         );
       }
-      return ListView.separated(
-        key: const ValueKey('catalogue-search-results'),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.screenHorizontal,
-          8,
-          AppSpacing.screenHorizontal,
-          110,
-        ),
-        itemCount: state.items.length + (state.nextCursor == null ? 0 : 1),
-        separatorBuilder: (_, _) => const SizedBox(height: 10),
-        itemBuilder: (context, index) {
-          if (index == state.items.length) {
-            return Center(
-              child: TextButton(
-                onPressed: state.isLoadingMore
-                    ? null
-                    : () =>
-                          ref.read(catalogueSearchProvider.notifier).loadMore(),
-                child: Text(
-                  state.isLoadingMore ? 'Loadingâ€¦' : 'More results',
-                ),
-              ),
-            );
-          }
-          final title = state.items[index];
-          return SizedBox(
-            height: 132,
-            child: DiscoveryTitleTile(
-              title: title,
-              wide: true,
-              onTap: () => openDiscoveryTitle(context, ref, title),
+      return Column(
+        children: [
+          if (state.isRefreshing)
+            const LinearProgressIndicator(
+              key: ValueKey('catalogue-search-refreshing'),
+              minHeight: 2,
             ),
-          );
-        },
+          if (state.hasRefreshError)
+            _SearchRefreshFailure(
+              onRetry: () => ref.read(catalogueSearchProvider.notifier).retry(),
+            ),
+          Expanded(
+            child: ListView.separated(
+              key: const ValueKey('catalogue-search-results'),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.screenHorizontal,
+                8,
+                AppSpacing.screenHorizontal,
+                110,
+              ),
+              itemCount:
+                  state.items.length + (state.nextCursor == null ? 0 : 1),
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemBuilder: (context, index) {
+                if (index == state.items.length) {
+                  return Center(
+                    child: TextButton(
+                      onPressed: state.isLoadingMore
+                          ? null
+                          : () => ref
+                                .read(catalogueSearchProvider.notifier)
+                                .loadMore(),
+                      child: Text(
+                        state.isLoadingMore ? 'Loadingâ€¦' : 'More results',
+                      ),
+                    ),
+                  );
+                }
+                final title = state.items[index];
+                return SizedBox(
+                  height: 132,
+                  child: DiscoveryTitleTile(
+                    title: title,
+                    wide: true,
+                    onTap: () => openDiscoveryTitle(context, ref, title),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       );
     },
   );
@@ -240,4 +257,27 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       ],
     );
   }
+}
+
+class _SearchRefreshFailure extends StatelessWidget {
+  const _SearchRefreshFailure({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    key: const ValueKey('catalogue-search-refresh-error'),
+    padding: const EdgeInsets.fromLTRB(
+      AppSpacing.screenHorizontal,
+      AppSpacing.small,
+      AppSpacing.screenHorizontal,
+      0,
+    ),
+    child: Row(
+      children: [
+        const Expanded(child: Text('Couldnâ€™t refresh these results.')),
+        TextButton(onPressed: onRetry, child: const Text('Retry')),
+      ],
+    ),
+  );
 }

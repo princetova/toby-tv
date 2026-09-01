@@ -142,6 +142,8 @@ class SearchState {
     this.kind,
     this.nextCursor,
     this.isLoadingMore = false,
+    this.isRefreshing = false,
+    this.hasRefreshError = false,
   });
 
   const SearchState.initial()
@@ -149,26 +151,48 @@ class SearchState {
       items = const [],
       kind = null,
       nextCursor = null,
-      isLoadingMore = false;
+      isLoadingMore = false,
+      isRefreshing = false,
+      hasRefreshError = false;
 
   final String query;
   final CatalogueKind? kind;
   final List<CatalogueTitle> items;
   final String? nextCursor;
   final bool isLoadingMore;
+  final bool isRefreshing;
+  final bool hasRefreshError;
 
   SearchState copyWith({
     List<CatalogueTitle>? items,
     String? nextCursor,
     bool clearCursor = false,
     bool? isLoadingMore,
+    bool? isRefreshing,
+    bool? hasRefreshError,
   }) => SearchState(
     query: query,
     kind: kind,
     items: items ?? this.items,
     nextCursor: clearCursor ? null : nextCursor ?? this.nextCursor,
     isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+    isRefreshing: isRefreshing ?? this.isRefreshing,
+    hasRefreshError: hasRefreshError ?? this.hasRefreshError,
   );
+}
+
+class _SearchKey {
+  const _SearchKey(this.query, this.kind);
+
+  final String query;
+  final CatalogueKind? kind;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _SearchKey && other.query == query && other.kind == kind;
+
+  @override
+  int get hashCode => Object.hash(query, kind);
 }
 
 final catalogueSearchProvider =
@@ -178,6 +202,11 @@ final catalogueSearchProvider =
 
 class CatalogueSearchController extends AsyncNotifier<SearchState> {
   late DiscoveryRepository _repository;
+  final Map<_SearchKey, Future<DiscoveryPage<CatalogueTitle>>> _activeSearches =
+      {};
+  var _generation = 0;
+  String _currentQuery = '';
+  CatalogueKind? _currentKind;
 
   @override
   Future<SearchState> build() async {
@@ -185,37 +214,55 @@ class CatalogueSearchController extends AsyncNotifier<SearchState> {
     return const SearchState.initial();
   }
 
-  Future<void> search(String query, {CatalogueKind? kind}) async {
-    final normalized = query.trim();
+  Future<void> search(String query, {CatalogueKind? kind}) {
+    final normalized = _normalizeSearchQuery(query);
     if (normalized.isEmpty) {
+      _generation++;
+      _currentQuery = '';
+      _currentKind = null;
       state = const AsyncData(SearchState.initial());
-      return;
+      return Future.value();
     }
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
-      final page = await _repository.search(query: normalized, kind: kind);
-      return SearchState(
-        query: normalized,
-        kind: kind,
-        items: page.items,
-        nextCursor: page.nextCursor,
-      );
-    });
+    _currentQuery = normalized;
+    _currentKind = kind;
+    final generation = ++_generation;
+    final key = _SearchKey(normalized.toLowerCase(), kind);
+    final previous = state.value;
+    final hasUsableResults = previous != null && previous.items.isNotEmpty;
+    state = hasUsableResults
+        ? AsyncData(
+            SearchState(
+              query: normalized,
+              kind: kind,
+              items: previous.items,
+              nextCursor: previous.nextCursor,
+              isRefreshing: true,
+            ),
+          )
+        : const AsyncLoading();
+    return _completeSearch(
+      request: _searchRequest(key, normalized, kind),
+      generation: generation,
+      query: normalized,
+      kind: kind,
+      fallback: hasUsableResults ? previous : null,
+    );
   }
 
   Future<void> retry() async {
-    final current = state.value;
-    if (current == null || current.query.isEmpty) return;
-    await search(current.query, kind: current.kind);
+    if (_currentQuery.isEmpty) return;
+    await search(_currentQuery, kind: _currentKind);
   }
 
   Future<void> loadMore() async {
     final current = state.value;
     if (current == null ||
         current.nextCursor == null ||
-        current.isLoadingMore) {
+        current.isLoadingMore ||
+        current.isRefreshing) {
       return;
     }
+    final generation = _generation;
     state = AsyncData(current.copyWith(isLoadingMore: true));
     try {
       final page = await _repository.search(
@@ -223,6 +270,7 @@ class CatalogueSearchController extends AsyncNotifier<SearchState> {
         kind: current.kind,
         cursor: current.nextCursor,
       );
+      if (generation != _generation) return;
       state = AsyncData(
         current.copyWith(
           items: [...current.items, ...page.items],
@@ -232,11 +280,66 @@ class CatalogueSearchController extends AsyncNotifier<SearchState> {
         ),
       );
     } catch (_) {
+      if (generation != _generation) return;
       state = AsyncData(current.copyWith(isLoadingMore: false));
       rethrow;
     }
   }
+
+  Future<DiscoveryPage<CatalogueTitle>> _searchRequest(
+    _SearchKey key,
+    String query,
+    CatalogueKind? kind,
+  ) {
+    final active = _activeSearches[key];
+    if (active != null) return active;
+
+    late final Future<DiscoveryPage<CatalogueTitle>> request;
+    request = _repository.search(query: query, kind: kind).whenComplete(() {
+      if (identical(_activeSearches[key], request)) {
+        _activeSearches.remove(key);
+      }
+    });
+    _activeSearches[key] = request;
+    return request;
+  }
+
+  Future<void> _completeSearch({
+    required Future<DiscoveryPage<CatalogueTitle>> request,
+    required int generation,
+    required String query,
+    required CatalogueKind? kind,
+    required SearchState? fallback,
+  }) async {
+    try {
+      final page = await request;
+      if (generation != _generation) return;
+      state = AsyncData(
+        SearchState(
+          query: query,
+          kind: kind,
+          items: page.items,
+          nextCursor: page.nextCursor,
+        ),
+      );
+    } catch (error, stackTrace) {
+      if (generation != _generation) return;
+      state = fallback == null
+          ? AsyncError(error, stackTrace)
+          : AsyncData(
+              SearchState(
+                query: query,
+                kind: kind,
+                items: fallback.items,
+                hasRefreshError: true,
+              ),
+            );
+    }
+  }
 }
+
+String _normalizeSearchQuery(String query) =>
+    query.trim().replaceAll(RegExp(r'\s+'), ' ');
 
 class PagedDiscoveryState<T> {
   const PagedDiscoveryState({

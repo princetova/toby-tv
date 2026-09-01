@@ -56,6 +56,10 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
   int removeMyListCalls = 0;
   int continueWatchingCalls = 0;
   int searchCalls = 0;
+  final Map<String, int> searchCallsByKey = {};
+  final Map<String, Completer<void>> searchGates = {};
+  final Set<String> failingSearchKeys = {};
+  final Map<String, List<CatalogueTitle>> searchResultsByKey = {};
   int saveCalls = 0;
   Duration? lastSavedPosition;
 
@@ -95,17 +99,28 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
     int limit = 20,
   }) async {
     searchCalls++;
-    final matching = titles
-        .where((item) => item.title.toLowerCase().contains(query.toLowerCase()))
-        .where((item) => kind == null || item.kind == kind)
-        .where(
-          (item) =>
-              genre == null ||
-              item.genres.any((candidate) => candidate.slug == genre),
-        )
-        .toList();
+    final key = searchKey(query, kind: kind, cursor: cursor);
+    searchCallsByKey.update(key, (count) => count + 1, ifAbsent: () => 1);
+    await searchGates[key]?.future;
+    if (failingSearchKeys.contains(key)) throw StateError('offline');
+    final matching =
+        searchResultsByKey[key] ??
+        titles
+            .where(
+              (item) => item.title.toLowerCase().contains(query.toLowerCase()),
+            )
+            .where((item) => kind == null || item.kind == kind)
+            .where(
+              (item) =>
+                  genre == null ||
+                  item.genres.any((candidate) => candidate.slug == genre),
+            )
+            .toList();
     return DiscoveryPage(items: matching.take(limit).toList());
   }
+
+  String searchKey(String query, {CatalogueKind? kind, String? cursor}) =>
+      '${query.trim().toLowerCase()}|${kind?.name ?? 'all'}|${cursor ?? 'first'}';
 
   @override
   Future<DiscoveryPage<MyListItem>> myList({
