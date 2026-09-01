@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_controller.dart';
@@ -20,6 +22,7 @@ final homeDiscoveryProvider =
 class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
   late DiscoveryRepository _repository;
   Future<HomeDiscovery>? _activeHomeRequest;
+  final Map<String, Future<void>> _activeMyListMutations = {};
 
   @override
   Future<HomeDiscovery> build() async {
@@ -70,17 +73,65 @@ class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
     return request;
   }
 
-  Future<void> toggleMyList(CatalogueTitle title) async {
+  Future<void> toggleMyList(CatalogueTitle title) {
+    final active = _activeMyListMutations[title.id];
+    if (active != null) return active;
+
+    late final Future<void> operation;
+    operation = _toggleMyList(title).whenComplete(() {
+      if (identical(_activeMyListMutations[title.id], operation)) {
+        _activeMyListMutations.remove(title.id);
+      }
+    });
+    _activeMyListMutations[title.id] = operation;
+    return operation;
+  }
+
+  Future<void> _toggleMyList(CatalogueTitle title) async {
     final current = state.value;
     if (current == null) return;
     final isSaved = current.containsInMyList(title.id);
     if (isSaved) {
       await _repository.removeFromMyList(title.id);
+      applyConfirmedMyList(title, isSaved: false);
+      _synchronizeActiveMyList(ref, title: title, isSaved: false);
     } else {
-      await _repository.addToMyList(title.id);
+      final item = await _repository.addToMyList(title.id);
+      applyConfirmedMyList(item.title, isSaved: true);
+      _synchronizeActiveMyList(
+        ref,
+        title: item.title,
+        item: item,
+        isSaved: true,
+      );
     }
-    ref.invalidate(myListControllerProvider);
-    state = await AsyncValue.guard(_repository.home);
+  }
+
+  void applyConfirmedMyList(CatalogueTitle title, {required bool isSaved}) {
+    final current = state.value;
+    if (current == null) return;
+    state = AsyncData(
+      HomeDiscovery(
+        featured: current.featured,
+        continueWatching: current.continueWatching,
+        rails: _updateHomeMyListRail(current.rails, title, isSaved: isSaved),
+      ),
+    );
+  }
+
+  void applyCanonicalMyList(List<MyListItem> items) {
+    final current = state.value;
+    if (current == null) return;
+    state = AsyncData(
+      HomeDiscovery(
+        featured: current.featured,
+        continueWatching: current.continueWatching,
+        rails: _replaceHomeMyListRail(
+          current.rails,
+          items.map((item) => item.title).toList(growable: false),
+        ),
+      ),
+    );
   }
 }
 
@@ -217,6 +268,12 @@ final myListControllerProvider =
 
 class MyListController extends AsyncNotifier<PagedDiscoveryState<MyListItem>> {
   late DiscoveryRepository _repository;
+  Future<PagedDiscoveryState<MyListItem>>? _activeRequest;
+  Future<void>? _activeReconciliation;
+  int? _activeReconciliationRevision;
+  var _reconcileAgain = false;
+  var _localRevision = 0;
+  final Map<String, Future<void>> _activeRemovals = {};
 
   @override
   Future<PagedDiscoveryState<MyListItem>> build() async {
@@ -224,9 +281,24 @@ class MyListController extends AsyncNotifier<PagedDiscoveryState<MyListItem>> {
     return _load();
   }
 
-  Future<PagedDiscoveryState<MyListItem>> _load() async {
-    final page = await _repository.myList();
-    return PagedDiscoveryState(items: page.items, nextCursor: page.nextCursor);
+  Future<PagedDiscoveryState<MyListItem>> _load() {
+    final active = _activeRequest;
+    if (active != null) return active;
+
+    late final Future<PagedDiscoveryState<MyListItem>> request;
+    request = _repository
+        .myList()
+        .then(
+          (page) => PagedDiscoveryState(
+            items: page.items,
+            nextCursor: page.nextCursor,
+          ),
+        )
+        .whenComplete(() {
+          if (identical(_activeRequest, request)) _activeRequest = null;
+        });
+    _activeRequest = request;
+    return request;
   }
 
   Future<void> retry() async {
@@ -234,19 +306,107 @@ class MyListController extends AsyncNotifier<PagedDiscoveryState<MyListItem>> {
     state = await AsyncValue.guard(_load);
   }
 
-  Future<void> remove(CatalogueTitle title) async {
+  Future<void> remove(CatalogueTitle title) {
+    final active = _activeRemovals[title.id];
+    if (active != null) return active;
+
+    late final Future<void> operation;
+    operation = _remove(title).whenComplete(() {
+      if (identical(_activeRemovals[title.id], operation)) {
+        _activeRemovals.remove(title.id);
+      }
+    });
+    _activeRemovals[title.id] = operation;
+    return operation;
+  }
+
+  Future<void> _remove(CatalogueTitle title) async {
     await _repository.removeFromMyList(title.id);
+    applyConfirmedRemove(title.id);
+    if (ref.exists(homeDiscoveryProvider)) {
+      ref
+          .read(homeDiscoveryProvider.notifier)
+          .applyConfirmedMyList(title, isSaved: false);
+    }
+    reconcileInBackground();
+  }
+
+  void applyConfirmedAdd(MyListItem item) {
+    final current = state.value;
+    if (current == null) return;
+    _localRevision++;
+    final items =
+        [
+          item,
+          ...current.items.where(
+            (candidate) => candidate.title.id != item.title.id,
+          ),
+        ]..sort((left, right) {
+          final added = right.addedAt.compareTo(left.addedAt);
+          return added != 0 ? added : left.id.compareTo(right.id);
+        });
+    state = AsyncData(current.copyWith(items: List.unmodifiable(items)));
+  }
+
+  void applyConfirmedRemove(String titleId) {
+    final current = state.value;
+    if (current == null) return;
+    _localRevision++;
     state = AsyncData(
-      PagedDiscoveryState(
-        items:
-            state.value?.items
-                .where((item) => item.title.id != title.id)
-                .toList(growable: false) ??
-            const [],
-        nextCursor: state.value?.nextCursor,
+      current.copyWith(
+        items: current.items
+            .where((item) => item.title.id != titleId)
+            .toList(growable: false),
       ),
     );
-    ref.invalidate(homeDiscoveryProvider);
+  }
+
+  void reconcileInBackground() {
+    if (_activeReconciliation != null) {
+      if (_activeReconciliationRevision != _localRevision) {
+        _reconcileAgain = true;
+      }
+      return;
+    }
+    unawaited(reconcile());
+  }
+
+  Future<void> reconcile() {
+    final active = _activeReconciliation;
+    if (active != null) return active;
+
+    final revision = _localRevision;
+    _activeReconciliationRevision = revision;
+    late final Future<void> operation;
+    operation = _reconcile(revision).whenComplete(() {
+      if (!identical(_activeReconciliation, operation)) return;
+      _activeReconciliation = null;
+      _activeReconciliationRevision = null;
+      if (_reconcileAgain) {
+        _reconcileAgain = false;
+        reconcileInBackground();
+      }
+    });
+    _activeReconciliation = operation;
+    return operation;
+  }
+
+  Future<void> _reconcile(int revision) async {
+    final previous = state.value;
+    try {
+      final refreshed = await _load();
+      if (_localRevision != revision) return;
+      state = AsyncData(refreshed);
+      if (ref.exists(homeDiscoveryProvider)) {
+        ref
+            .read(homeDiscoveryProvider.notifier)
+            .applyCanonicalMyList(refreshed.items);
+      }
+    } catch (error, stackTrace) {
+      if (previous == null && state.value == null) {
+        state = AsyncError(error, stackTrace);
+      }
+    }
   }
 
   Future<void> loadMore() async {
@@ -272,6 +432,61 @@ class MyListController extends AsyncNotifier<PagedDiscoveryState<MyListItem>> {
       rethrow;
     }
   }
+}
+
+const _homeMyListRailLimit = 10;
+
+void _synchronizeActiveMyList(
+  Ref ref, {
+  required CatalogueTitle title,
+  required bool isSaved,
+  MyListItem? item,
+}) {
+  if (!ref.exists(myListControllerProvider)) return;
+
+  final myList = ref.read(myListControllerProvider.notifier);
+  if (isSaved) {
+    myList.applyConfirmedAdd(item!);
+  } else {
+    myList.applyConfirmedRemove(title.id);
+  }
+  myList.reconcileInBackground();
+}
+
+List<DiscoveryRail> _updateHomeMyListRail(
+  List<DiscoveryRail> rails,
+  CatalogueTitle title, {
+  required bool isSaved,
+}) {
+  final current = <CatalogueTitle>[];
+  for (final rail in rails) {
+    if (rail.key == 'my-list') {
+      current.addAll(rail.items);
+      break;
+    }
+  }
+  final updated = current
+      .where((item) => item.id != title.id)
+      .toList(growable: true);
+  if (isSaved) updated.insert(0, title);
+  return _replaceHomeMyListRail(rails, updated);
+}
+
+List<DiscoveryRail> _replaceHomeMyListRail(
+  List<DiscoveryRail> rails,
+  List<CatalogueTitle> titles,
+) {
+  final limited = titles.take(_homeMyListRailLimit).toList(growable: false);
+  final updated = rails
+      .where((rail) => rail.key != 'my-list')
+      .toList(growable: true);
+  if (limited.isNotEmpty) {
+    updated.insert(
+      0,
+      DiscoveryRail(key: 'my-list', title: 'My List', items: limited),
+    );
+  }
+  return List.unmodifiable(updated);
 }
 
 final continueWatchingControllerProvider =

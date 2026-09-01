@@ -42,11 +42,18 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
   final List<CatalogueTitle> titles;
   bool failHome;
   Completer<void>? homeGate;
+  bool failMyList = false;
+  Completer<void>? myListGate;
+  bool failMyListMutation = false;
+  Completer<void>? myListMutationGate;
   bool failContinueWatching = false;
   Completer<void>? continueWatchingGate;
   final Set<String> savedIds = {};
   final List<ContinueWatchingItem> progressItems = [];
   int homeCalls = 0;
+  int myListRequestCalls = 0;
+  int addMyListCalls = 0;
+  int removeMyListCalls = 0;
   int continueWatchingCalls = 0;
   int searchCalls = 0;
   int saveCalls = 0;
@@ -104,26 +111,43 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
   Future<DiscoveryPage<MyListItem>> myList({
     String? cursor,
     int limit = 20,
-  }) async => DiscoveryPage(
-    items: titles
-        .where((item) => savedIds.contains(item.id))
-        .map(
-          (title) => MyListItem(
-            id: 'saved-${title.id}',
-            addedAt: DateTime.utc(2026, 8, 9),
-            title: title,
-          ),
-        )
-        .toList(),
-  );
+  }) async {
+    myListRequestCalls++;
+    await myListGate?.future;
+    if (failMyList) throw StateError('offline');
+    return DiscoveryPage(
+      items: titles
+          .where((item) => savedIds.contains(item.id))
+          .map(
+            (title) => MyListItem(
+              id: 'saved-${title.id}',
+              addedAt: DateTime.utc(2026, 8, 9),
+              title: title,
+            ),
+          )
+          .toList(),
+    );
+  }
 
   @override
-  Future<void> addToMyList(String titleId) async {
+  Future<MyListItem> addToMyList(String titleId) async {
+    addMyListCalls++;
+    await myListMutationGate?.future;
+    if (failMyListMutation) throw StateError('mutation failed');
     savedIds.add(titleId);
+    final title = titles.firstWhere((item) => item.id == titleId);
+    return MyListItem(
+      id: 'saved-$titleId',
+      addedAt: DateTime.utc(2026, 8, 9, 12, addMyListCalls),
+      title: title,
+    );
   }
 
   @override
   Future<void> removeFromMyList(String titleId) async {
+    removeMyListCalls++;
+    await myListMutationGate?.future;
+    if (failMyListMutation) throw StateError('mutation failed');
     savedIds.remove(titleId);
   }
 

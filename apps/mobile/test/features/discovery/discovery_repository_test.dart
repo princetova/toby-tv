@@ -89,6 +89,30 @@ void main() {
     expect(requests, 2);
     expect(firebase.forceRefreshValues, [false, true]);
   });
+
+  test('Add to My List returns the server-confirmed canonical item', () async {
+    final firebase = _FakeFirebaseGateway();
+    var requests = 0;
+    final repository = HttpDiscoveryRepository(
+      AuthApiClient(
+        client: MockClient((request) async {
+          requests++;
+          expect(request.method, 'POST');
+          expect(request.url.path, '/api/v1/my-list/title-1');
+          return http.Response(jsonEncode(_myListItemJson), 201);
+        }),
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      firebase,
+    );
+
+    final item = await repository.addToMyList('title-1');
+
+    expect(item.id, 'saved-1');
+    expect(item.title.id, 'title-1');
+    expect(item.title.title, 'Big Buck Bunny');
+    expect(requests, 1);
+  });
 }
 
 final _unauthorizedResponse = http.Response(
@@ -102,6 +126,23 @@ const _homeJson = {
   'rails': <Object>[
     {'key': 'trending', 'title': 'Trending Now', 'items': <Object>[]},
   ],
+};
+
+const _myListItemJson = {
+  'id': 'saved-1',
+  'addedAt': '2026-09-01T10:00:00.000Z',
+  'title': {
+    'id': 'title-1',
+    'kind': 'MOVIE',
+    'title': 'Big Buck Bunny',
+    'slug': 'big-buck-bunny',
+    'synopsis': 'An open animated short.',
+    'releaseYear': 2008,
+    'maturityRating': 'G',
+    'runtimeMinutes': 10,
+    'playbackAvailable': true,
+    'genres': <Object>[],
+  },
 };
 
 class _FakeFirebaseGateway implements FirebaseAuthGateway {

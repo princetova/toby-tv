@@ -14,7 +14,7 @@ abstract interface class DiscoveryRepository {
     int limit = 20,
   });
   Future<DiscoveryPage<MyListItem>> myList({String? cursor, int limit = 20});
-  Future<void> addToMyList(String titleId);
+  Future<MyListItem> addToMyList(String titleId);
   Future<void> removeFromMyList(String titleId);
   Future<bool> isInMyList(String titleId);
   Future<DiscoveryPage<ContinueWatchingItem>> continueWatching({
@@ -101,12 +101,14 @@ class HttpDiscoveryRepository implements DiscoveryRepository {
   }
 
   @override
-  Future<void> addToMyList(String titleId) async {
-    await _client.post(
-      'my-list/$titleId',
-      const {},
-      bearerToken: await _token,
-      acceptedStatuses: const {200, 201},
+  Future<MyListItem> addToMyList(String titleId) async {
+    return MyListItem.fromJson(
+      await _client.post(
+        'my-list/$titleId',
+        const {},
+        bearerToken: await _token,
+        acceptedStatuses: const {200, 201},
+      ),
     );
   }
 
