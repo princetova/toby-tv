@@ -119,9 +119,18 @@ class ContinueWatchingScreen extends ConsumerWidget {
       ),
     );
     if (confirmed == true) {
-      await ref
-          .read(continueWatchingControllerProvider.notifier)
-          .remove(item.id);
+      try {
+        await ref
+            .read(continueWatchingControllerProvider.notifier)
+            .remove(item.id);
+      } catch (_) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Couldn't remove this title. Try again."),
+          ),
+        );
+      }
     }
   }
 }

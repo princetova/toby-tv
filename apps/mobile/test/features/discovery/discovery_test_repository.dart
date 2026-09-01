@@ -48,6 +48,8 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
   Completer<void>? myListMutationGate;
   bool failContinueWatching = false;
   Completer<void>? continueWatchingGate;
+  bool failRemoveProgress = false;
+  Completer<void>? removeProgressGate;
   final Set<String> savedIds = {};
   final List<ContinueWatchingItem> progressItems = [];
   int homeCalls = 0;
@@ -55,6 +57,7 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
   int addMyListCalls = 0;
   int removeMyListCalls = 0;
   int continueWatchingCalls = 0;
+  int removeProgressCalls = 0;
   int searchCalls = 0;
   final Map<String, int> searchCallsByKey = {};
   final Map<String, Completer<void>> searchGates = {};
@@ -223,6 +226,9 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
 
   @override
   Future<void> removeProgress(String progressId) async {
+    removeProgressCalls++;
+    await removeProgressGate?.future;
+    if (failRemoveProgress) throw StateError('remove progress failed');
     progressItems.removeWhere((item) => item.id == progressId);
   }
 

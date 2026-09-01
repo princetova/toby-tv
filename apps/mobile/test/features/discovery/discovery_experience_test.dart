@@ -292,6 +292,34 @@ void main() {
     expect(find.text('Nothing waiting to resume'), findsOneWidget);
   });
 
+  testWidgets('failed Continue Watching removal preserves the item', (
+    tester,
+  ) async {
+    final repository = FakeDiscoveryRepository()
+      ..progressItems.add(
+        ContinueWatchingItem(
+          id: 'progress-1',
+          title: testDiscoveryMovie,
+          positionSeconds: 90,
+          durationSeconds: 600,
+          completed: false,
+          lastWatchedAt: DateTime.utc(2026, 8, 9),
+        ),
+      )
+      ..failRemoveProgress = true;
+    await tester.pumpWidget(_app(repository, const ContinueWatchingScreen()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Remove Big Buck Bunny'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Big Buck Bunny'), findsOneWidget);
+    expect(find.text("Couldn't remove this title. Try again."), findsOneWidget);
+    expect(repository.progressItems, hasLength(1));
+  });
+
   for (final testCase in [
     (const Size(393, 852), 1.0),
     (const Size(430, 932), 1.0),

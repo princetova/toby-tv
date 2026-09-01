@@ -183,16 +183,17 @@ class MemoryDiscoveryRepository implements DiscoveryRepository {
     if (!found || !this.available.has(input.titleId)) return null;
     const items = this.progress.get(input.firebaseUid) ?? [];
     const existing = items.find((item) => item.title.id === input.titleId);
+    const revision = ++this.sequence;
     const item: ContinueWatchingItem = {
       id:
         existing?.id ??
-        `50000000-0000-4000-8000-${String(++this.sequence).padStart(12, '0')}`,
+        `50000000-0000-4000-8000-${String(revision).padStart(12, '0')}`,
       title: found,
       episode: null,
       positionSeconds: input.positionSeconds,
       durationSeconds: input.durationSeconds,
       completed: input.completed,
-      lastWatchedAt: new Date(input.watchedAt.valueOf() + this.sequence),
+      lastWatchedAt: new Date(input.watchedAt.valueOf() + revision),
     };
     this.progress.set(input.firebaseUid, [
       ...items.filter((candidate) => candidate.id !== item.id),
@@ -266,6 +267,14 @@ describe('DiscoveryService viewing progress', () => {
     const repository = new MemoryDiscoveryRepository();
     const service = new DiscoveryService(repository);
     await service.recordProgress(viewerA, movie.id, {
+      positionSeconds: 30,
+      durationSeconds: 100,
+    });
+    expect(
+      (await service.continueWatching(viewerA, { limit: 20 })).items,
+    ).toEqual([]);
+
+    await service.recordProgress(viewerA, movie.id, {
       positionSeconds: 40,
       durationSeconds: 100,
     });
@@ -273,10 +282,36 @@ describe('DiscoveryService viewing progress', () => {
       positionSeconds: 50,
       durationSeconds: 100,
     });
+    await service.recordProgress(viewerA, movie.id, {
+      positionSeconds: 60,
+      durationSeconds: 100,
+    });
 
     const page = await service.continueWatching(viewerA, { limit: 20 });
-    expect(page.items.map((item) => item.title.id)).toEqual([series.id, movie.id]);
-    expect((await service.continueWatching(viewerB, { limit: 20 })).items).toEqual([]);
+    expect(page.items.map((item) => item.title.id)).toEqual([movie.id, series.id]);
+    expect(page.items[0]).toMatchObject({ positionSeconds: 60 });
+    expect(
+      (await service.continueWatching(viewerB, { limit: 20 })).items,
+    ).toEqual([]);
+  });
+
+  it('persists manual removal only for the authenticated profile', async () => {
+    const repository = new MemoryDiscoveryRepository();
+    const service = new DiscoveryService(repository);
+    const progress = await service.recordProgress(viewerA, movie.id, {
+      positionSeconds: 60,
+      durationSeconds: 100,
+    });
+
+    await service.removeProgress(viewerB, progress.id);
+    expect(
+      (await service.continueWatching(viewerA, { limit: 20 })).items,
+    ).toHaveLength(1);
+
+    await service.removeProgress(viewerA, progress.id);
+    expect(
+      (await service.continueWatching(viewerA, { limit: 20 })).items,
+    ).toEqual([]);
   });
 });
 

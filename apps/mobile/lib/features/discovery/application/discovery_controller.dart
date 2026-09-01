@@ -19,6 +19,8 @@ final homeDiscoveryProvider =
       HomeDiscoveryController.new,
     );
 
+const _homeContinueWatchingLimit = 10;
+
 class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
   late DiscoveryRepository _repository;
   Future<HomeDiscovery>? _activeHomeRequest;
@@ -53,6 +55,34 @@ class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
         continueWatching: _mergeConfirmedProgress(
           current.continueWatching,
           progress,
+        ).take(_homeContinueWatchingLimit).toList(growable: false),
+        rails: current.rails,
+      ),
+    );
+  }
+
+  void applyConfirmedProgressRemoval(String progressId) {
+    final current = state.value;
+    if (current == null) return;
+    state = AsyncData(
+      HomeDiscovery(
+        featured: current.featured,
+        continueWatching: current.continueWatching
+            .where((item) => item.id != progressId)
+            .toList(growable: false),
+        rails: current.rails,
+      ),
+    );
+  }
+
+  void applyCanonicalContinueWatching(List<ContinueWatchingItem> items) {
+    final current = state.value;
+    if (current == null) return;
+    state = AsyncData(
+      HomeDiscovery(
+        featured: current.featured,
+        continueWatching: List.unmodifiable(
+          items.take(_homeContinueWatchingLimit),
         ),
         rails: current.rails,
       ),
@@ -602,6 +632,11 @@ class ContinueWatchingController
     extends AsyncNotifier<PagedDiscoveryState<ContinueWatchingItem>> {
   late DiscoveryRepository _repository;
   Future<PagedDiscoveryState<ContinueWatchingItem>>? _activeRequest;
+  Future<void>? _activeReconciliation;
+  int? _activeReconciliationRevision;
+  var _reconcileAgain = false;
+  var _localRevision = 0;
+  final Map<String, Future<void>> _activeRemovals = {};
 
   @override
   Future<PagedDiscoveryState<ContinueWatchingItem>> build() async {
@@ -634,11 +669,39 @@ class ContinueWatchingController
     state = await AsyncValue.guard(_load);
   }
 
-  Future<void> reconcile() async {
+  Future<void> reconcile() {
+    final active = _activeReconciliation;
+    if (active != null) return active;
+
+    final revision = _localRevision;
+    _activeReconciliationRevision = revision;
+    late final Future<void> operation;
+    operation = _reconcile(revision).whenComplete(() {
+      if (!identical(_activeReconciliation, operation)) return;
+      _activeReconciliation = null;
+      _activeReconciliationRevision = null;
+      if (_reconcileAgain) {
+        _reconcileAgain = false;
+        reconcileInBackground();
+      }
+    });
+    _activeReconciliation = operation;
+    return operation;
+  }
+
+  Future<void> _reconcile(int revision) async {
     final previous = state.value;
     try {
-      state = AsyncData(await _load());
+      final refreshed = await _load();
+      if (_localRevision != revision) return;
+      state = AsyncData(refreshed);
+      if (ref.exists(homeDiscoveryProvider)) {
+        ref
+            .read(homeDiscoveryProvider.notifier)
+            .applyCanonicalContinueWatching(refreshed.items);
+      }
     } catch (error, stackTrace) {
+      if (_localRevision != revision) return;
       state = previous == null
           ? AsyncError(error, stackTrace)
           : AsyncData(previous);
@@ -648,13 +711,29 @@ class ContinueWatchingController
   void applyConfirmedProgress(ContinueWatchingItem progress) {
     final current = state.value;
     if (current == null) return;
+    _localRevision++;
     state = AsyncData(
       current.copyWith(items: _mergeConfirmedProgress(current.items, progress)),
     );
   }
 
-  Future<void> remove(String progressId) async {
+  Future<void> remove(String progressId) {
+    final active = _activeRemovals[progressId];
+    if (active != null) return active;
+
+    late final Future<void> operation;
+    operation = _remove(progressId).whenComplete(() {
+      if (identical(_activeRemovals[progressId], operation)) {
+        _activeRemovals.remove(progressId);
+      }
+    });
+    _activeRemovals[progressId] = operation;
+    return operation;
+  }
+
+  Future<void> _remove(String progressId) async {
     await _repository.removeProgress(progressId);
+    _localRevision++;
     state = AsyncData(
       PagedDiscoveryState(
         items:
@@ -665,7 +744,22 @@ class ContinueWatchingController
         nextCursor: state.value?.nextCursor,
       ),
     );
-    ref.invalidate(homeDiscoveryProvider);
+    if (ref.exists(homeDiscoveryProvider)) {
+      ref
+          .read(homeDiscoveryProvider.notifier)
+          .applyConfirmedProgressRemoval(progressId);
+    }
+    reconcileInBackground();
+  }
+
+  void reconcileInBackground() {
+    if (_activeReconciliation != null) {
+      if (_activeReconciliationRevision != _localRevision) {
+        _reconcileAgain = true;
+      }
+      return;
+    }
+    unawaited(reconcile());
   }
 
   Future<void> loadMore() async {
