@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -38,6 +40,40 @@ Future<void> playDiscoveryTitle(
   }
   final repository = ref.read(discoveryRepositoryProvider);
   final playbackRepository = ref.read(playbackSessionRepositoryProvider);
+  final progressSession = DiscoveryPlaybackProgressSession(
+    initialProgress: initialProgress,
+    confirmedSave: (position, duration) => repository.saveProgress(
+      title.id,
+      position: position,
+      duration: duration,
+    ),
+    mergeConfirmedProgress: (progress) {
+      if (!context.mounted) return;
+      if (ref.exists(homeDiscoveryProvider)) {
+        ref
+            .read(homeDiscoveryProvider.notifier)
+            .applyConfirmedProgress(progress);
+      }
+      if (ref.exists(continueWatchingControllerProvider)) {
+        ref
+            .read(continueWatchingControllerProvider.notifier)
+            .applyConfirmedProgress(progress);
+      }
+    },
+    backgroundReconcile: () async {
+      if (!context.mounted) return;
+      final requests = <Future<void>>[];
+      if (ref.exists(homeDiscoveryProvider)) {
+        requests.add(ref.read(homeDiscoveryProvider.notifier).reconcile());
+      }
+      if (ref.exists(continueWatchingControllerProvider)) {
+        requests.add(
+          ref.read(continueWatchingControllerProvider.notifier).reconcile(),
+        );
+      }
+      await Future.wait(requests);
+    },
+  );
   await Navigator.of(context).push<void>(
     MaterialPageRoute(
       builder: (_) => MoviePlayerScreen(
@@ -47,15 +83,14 @@ Future<void> playDiscoveryTitle(
         loadPlaybackSessionForQuality: (quality) =>
             playbackRepository.create(titleId: title.id, quality: quality),
         initialProgress: initialProgress,
-        loadProgress: () => repository.progress(title.id),
-        saveProgress: (position, duration) => repository.saveProgress(
-          title.id,
-          position: position,
-          duration: duration,
-        ),
+        loadProgress: () async {
+          final progress = await repository.progress(title.id);
+          progressSession.setInitialProgress(progress);
+          return progress;
+        },
+        saveProgress: progressSession.save,
       ),
     ),
   );
-  ref.invalidate(homeDiscoveryProvider);
-  ref.invalidate(continueWatchingControllerProvider);
+  unawaited(progressSession.finish());
 }

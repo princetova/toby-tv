@@ -39,6 +39,23 @@ class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
     }
   }
 
+  Future<void> reconcile() => retry();
+
+  void applyConfirmedProgress(ContinueWatchingItem progress) {
+    final current = state.value;
+    if (current == null) return;
+    state = AsyncData(
+      HomeDiscovery(
+        featured: current.featured,
+        continueWatching: _mergeConfirmedProgress(
+          current.continueWatching,
+          progress,
+        ),
+        rails: current.rails,
+      ),
+    );
+  }
+
   Future<HomeDiscovery> _loadHome() {
     final active = _activeHomeRequest;
     if (active != null) return active;
@@ -266,6 +283,7 @@ final continueWatchingControllerProvider =
 class ContinueWatchingController
     extends AsyncNotifier<PagedDiscoveryState<ContinueWatchingItem>> {
   late DiscoveryRepository _repository;
+  Future<PagedDiscoveryState<ContinueWatchingItem>>? _activeRequest;
 
   @override
   Future<PagedDiscoveryState<ContinueWatchingItem>> build() async {
@@ -273,14 +291,48 @@ class ContinueWatchingController
     return _load();
   }
 
-  Future<PagedDiscoveryState<ContinueWatchingItem>> _load() async {
-    final page = await _repository.continueWatching();
-    return PagedDiscoveryState(items: page.items, nextCursor: page.nextCursor);
+  Future<PagedDiscoveryState<ContinueWatchingItem>> _load() {
+    final active = _activeRequest;
+    if (active != null) return active;
+
+    late final Future<PagedDiscoveryState<ContinueWatchingItem>> request;
+    request = _repository
+        .continueWatching()
+        .then(
+          (page) => PagedDiscoveryState(
+            items: page.items,
+            nextCursor: page.nextCursor,
+          ),
+        )
+        .whenComplete(() {
+          if (identical(_activeRequest, request)) _activeRequest = null;
+        });
+    _activeRequest = request;
+    return request;
   }
 
   Future<void> retry() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(_load);
+  }
+
+  Future<void> reconcile() async {
+    final previous = state.value;
+    try {
+      state = AsyncData(await _load());
+    } catch (error, stackTrace) {
+      state = previous == null
+          ? AsyncError(error, stackTrace)
+          : AsyncData(previous);
+    }
+  }
+
+  void applyConfirmedProgress(ContinueWatchingItem progress) {
+    final current = state.value;
+    if (current == null) return;
+    state = AsyncData(
+      current.copyWith(items: _mergeConfirmedProgress(current.items, progress)),
+    );
   }
 
   Future<void> remove(String progressId) async {
@@ -324,3 +376,107 @@ class ContinueWatchingController
     }
   }
 }
+
+typedef ConfirmedProgressSave =
+    Future<ContinueWatchingItem> Function(Duration position, Duration duration);
+
+const _materialProgressDeltaSeconds = 5;
+
+class DiscoveryPlaybackProgressSession {
+  DiscoveryPlaybackProgressSession({
+    required this.confirmedSave,
+    required this.mergeConfirmedProgress,
+    required this.backgroundReconcile,
+    this.initialProgress,
+  });
+
+  final ConfirmedProgressSave confirmedSave;
+  final void Function(ContinueWatchingItem progress) mergeConfirmedProgress;
+  final Future<void> Function() backgroundReconcile;
+  ContinueWatchingItem? initialProgress;
+  final Set<Future<void>> _activeSaves = {};
+  Future<void>? _finishFuture;
+  var _presentationChanged = false;
+
+  void setInitialProgress(ContinueWatchingItem? progress) {
+    initialProgress ??= progress;
+  }
+
+  Future<void> save(Duration position, Duration duration) {
+    late final Future<void> operation;
+    operation = confirmedSave(position, duration)
+        .then((confirmed) {
+          _presentationChanged |= _materiallyChangesPresentation(
+            initialProgress,
+            confirmed,
+          );
+          mergeConfirmedProgress(confirmed);
+        })
+        .whenComplete(() => _activeSaves.remove(operation));
+    _activeSaves.add(operation);
+    return operation;
+  }
+
+  Future<void> finish() => _finishFuture ??= _finish();
+
+  Future<void> _finish() async {
+    await Future<void>.delayed(Duration.zero);
+    while (true) {
+      final pending = _activeSaves.toList(growable: false);
+      await Future.wait(
+        pending.map((save) async {
+          try {
+            await save;
+          } catch (_) {
+            // Playback remains usable when progress synchronization fails.
+          }
+        }),
+      );
+      await Future<void>.delayed(Duration.zero);
+      if (_activeSaves.isEmpty) break;
+    }
+    if (_presentationChanged) await backgroundReconcile();
+  }
+}
+
+List<ContinueWatchingItem> _mergeConfirmedProgress(
+  List<ContinueWatchingItem> current,
+  ContinueWatchingItem confirmed,
+) {
+  final merged = current
+      .where((item) => !_sameProgressContent(item, confirmed))
+      .toList(growable: true);
+  if (_qualifiesForContinueWatching(confirmed)) merged.add(confirmed);
+  merged.sort((left, right) {
+    final watched = right.lastWatchedAt.compareTo(left.lastWatchedAt);
+    return watched != 0 ? watched : left.id.compareTo(right.id);
+  });
+  return List.unmodifiable(merged);
+}
+
+bool _materiallyChangesPresentation(
+  ContinueWatchingItem? previous,
+  ContinueWatchingItem confirmed,
+) {
+  if (confirmed.completed) return previous?.completed != true;
+  final previouslyVisible =
+      previous != null && _qualifiesForContinueWatching(previous);
+  final nowVisible = _qualifiesForContinueWatching(confirmed);
+  if (previouslyVisible != nowVisible) return true;
+  if (!nowVisible) return false;
+  return previous == null ||
+      (previous.positionSeconds - confirmed.positionSeconds).abs() >=
+          _materialProgressDeltaSeconds ||
+      previous.durationSeconds != confirmed.durationSeconds ||
+      previous.completed != confirmed.completed;
+}
+
+bool _qualifiesForContinueWatching(ContinueWatchingItem progress) =>
+    !progress.completed && progress.position > continueWatchingMinimumPosition;
+
+bool _sameProgressContent(
+  ContinueWatchingItem left,
+  ContinueWatchingItem right,
+) =>
+    left.id == right.id ||
+    (left.title.id == right.title.id && left.episode?.id == right.episode?.id);

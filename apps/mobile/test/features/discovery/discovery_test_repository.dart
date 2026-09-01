@@ -42,9 +42,12 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
   final List<CatalogueTitle> titles;
   bool failHome;
   Completer<void>? homeGate;
+  bool failContinueWatching = false;
+  Completer<void>? continueWatchingGate;
   final Set<String> savedIds = {};
   final List<ContinueWatchingItem> progressItems = [];
   int homeCalls = 0;
+  int continueWatchingCalls = 0;
   int searchCalls = 0;
   int saveCalls = 0;
   Duration? lastSavedPosition;
@@ -56,7 +59,9 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
     if (failHome) throw StateError('offline');
     return HomeDiscovery(
       featured: titles.isEmpty ? null : titles.first,
-      continueWatching: [...progressItems],
+      continueWatching: progressItems
+          .where(_qualifiesForContinueWatching)
+          .toList(growable: false),
       rails: [
         if (savedIds.isNotEmpty)
           DiscoveryRail(
@@ -129,7 +134,16 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
   Future<DiscoveryPage<ContinueWatchingItem>> continueWatching({
     String? cursor,
     int limit = 20,
-  }) async => DiscoveryPage(items: [...progressItems]);
+  }) async {
+    continueWatchingCalls++;
+    await continueWatchingGate?.future;
+    if (failContinueWatching) throw StateError('offline');
+    return DiscoveryPage(
+      items: progressItems
+          .where(_qualifiesForContinueWatching)
+          .toList(growable: false),
+    );
+  }
 
   @override
   Future<ContinueWatchingItem?> progress(
@@ -172,4 +186,8 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
   Future<void> removeProgress(String progressId) async {
     progressItems.removeWhere((item) => item.id == progressId);
   }
+
+  bool _qualifiesForContinueWatching(ContinueWatchingItem progress) =>
+      !progress.completed &&
+      progress.position > continueWatchingMinimumPosition;
 }

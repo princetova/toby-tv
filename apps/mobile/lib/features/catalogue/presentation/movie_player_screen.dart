@@ -356,7 +356,7 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
 
     if (progress != null &&
         !progress.completed &&
-        progress.positionSeconds > 30 &&
+        progress.position > continueWatchingMinimumPosition &&
         progress.fraction < 0.9) {
       _initialResumePosition = progress.position;
     }
