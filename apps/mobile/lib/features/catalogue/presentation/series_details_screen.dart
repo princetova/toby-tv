@@ -20,19 +20,22 @@ class SeriesDetailsScreen extends ConsumerStatefulWidget {
 }
 
 class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
-  int? _selectedSeasonNumber;
-
   @override
   Widget build(BuildContext context) {
     final series = ref.watch(seriesDetailsProvider(widget.slug));
+    final selectedSeasonNumber = ref.watch(
+      seriesSelectedSeasonProvider(widget.slug),
+    );
     return Scaffold(
       backgroundColor: context.tobyColors.pageBackground,
       body: series.when(
+        skipError: true,
         loading: () => const CatalogueLoadingState(detail: true),
         error: (_, _) => CatalogueErrorState(onRetry: _retryAll),
         data: (title) {
           final seasons = ref.watch(seriesSeasonsProvider(widget.slug));
           return seasons.when(
+            skipError: true,
             loading: () => const CatalogueLoadingState(detail: true),
             error: (_, _) => CatalogueErrorState(onRetry: _retryAll),
             data: (items) {
@@ -50,7 +53,7 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
                 );
               }
               final selected = items.firstWhere(
-                (season) => season.seasonNumber == _selectedSeasonNumber,
+                (season) => season.seasonNumber == selectedSeasonNumber,
                 orElse: () => items.first,
               );
               final request = (
@@ -77,9 +80,11 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
                       selected: selected,
                     );
                     if (result != null && mounted) {
-                      setState(
-                        () => _selectedSeasonNumber = result.seasonNumber,
-                      );
+                      ref
+                          .read(
+                            seriesSelectedSeasonProvider(widget.slug).notifier,
+                          )
+                          .select(result.seasonNumber);
                     }
                   },
                   icon: const Icon(Icons.keyboard_arrow_down_rounded),
@@ -90,6 +95,14 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
                   ),
                 ),
                 children: [
+                  if (series.isRefreshing ||
+                      seasons.isRefreshing ||
+                      series.hasError ||
+                      seasons.hasError)
+                    _DetailRefreshStatus(
+                      failed: series.hasError || seasons.hasError,
+                      onRetry: _retryAll,
+                    ),
                   const SizedBox(height: AppSpacing.extraLarge),
                   Row(
                     children: [
@@ -110,6 +123,7 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
                   ),
                   const SizedBox(height: AppSpacing.small),
                   episodes.when(
+                    skipError: true,
                     loading: () => const SizedBox(
                       height: 220,
                       child: CatalogueLoadingState(),
@@ -135,6 +149,12 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
                       ),
                     ),
                   ),
+                  if (episodes.isRefreshing || episodes.hasError)
+                    _DetailRefreshStatus(
+                      failed: episodes.hasError,
+                      onRetry: () =>
+                          ref.invalidate(seasonEpisodesProvider(request)),
+                    ),
                 ],
               );
             },
@@ -148,6 +168,39 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
     ref.invalidate(seriesDetailsProvider(widget.slug));
     ref.invalidate(seriesSeasonsProvider(widget.slug));
   }
+}
+
+class _DetailRefreshStatus extends StatelessWidget {
+  const _DetailRefreshStatus({required this.failed, required this.onRetry});
+
+  final bool failed;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: AppSpacing.small),
+    child: Row(
+      key: const ValueKey('series-details-refresh-status'),
+      children: [
+        if (failed)
+          const Icon(Icons.cloud_off_rounded, size: 18)
+        else
+          const SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        const SizedBox(width: AppSpacing.small),
+        Expanded(
+          child: Text(
+            failed
+                ? 'Some current details could not be refreshed.'
+                : 'Refreshing details…',
+          ),
+        ),
+        if (failed) TextButton(onPressed: onRetry, child: const Text('Retry')),
+      ],
+    ),
+  );
 }
 
 class _NoSeasonAction extends StatelessWidget {

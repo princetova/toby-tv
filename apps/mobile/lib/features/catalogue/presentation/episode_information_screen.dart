@@ -28,18 +28,55 @@ class EpisodeInformationScreen extends ConsumerWidget {
       episodeNumber: episodeNumber,
     );
     final episode = ref.watch(episodeDetailsProvider(request));
+    final retainedEpisode = episode.value;
     return Scaffold(
       backgroundColor: context.tobyColors.pageBackground,
       appBar: AppBar(title: const Text('Episode information')),
-      body: episode.when(
-        loading: () => const CatalogueLoadingState(detail: true),
-        error: (_, _) => CatalogueErrorState(
-          onRetry: () => ref.invalidate(episodeDetailsProvider(request)),
-        ),
-        data: (value) => _EpisodeInformationBody(episode: value),
-      ),
+      body: retainedEpisode == null
+          ? episode.when(
+              loading: () => const CatalogueLoadingState(detail: true),
+              error: (_, _) => CatalogueErrorState(
+                onRetry: () => ref.invalidate(episodeDetailsProvider(request)),
+              ),
+              data: (_) => const SizedBox.shrink(),
+            )
+          : Column(
+              children: [
+                if (episode.isRefreshing) const LinearProgressIndicator(),
+                if (episode.hasError)
+                  _EpisodeRefreshFailure(
+                    onRetry: () =>
+                        ref.invalidate(episodeDetailsProvider(request)),
+                  ),
+                Expanded(
+                  child: _EpisodeInformationBody(episode: retainedEpisode),
+                ),
+              ],
+            ),
     );
   }
+}
+
+class _EpisodeRefreshFailure extends StatelessWidget {
+  const _EpisodeRefreshFailure({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(
+      horizontal: AppSpacing.screenHorizontal,
+      vertical: AppSpacing.small,
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.cloud_off_rounded, size: 18),
+        const SizedBox(width: AppSpacing.small),
+        const Expanded(child: Text('Current episode details are unavailable.')),
+        TextButton(onPressed: onRetry, child: const Text('Retry')),
+      ],
+    ),
+  );
 }
 
 class _EpisodeInformationBody extends StatelessWidget {

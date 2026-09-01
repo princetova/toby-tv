@@ -117,15 +117,35 @@ class FakeCatalogueRepository implements CatalogueRepository {
     this.items = const [lumenDrift, quietCircuit, atlasStation],
     this.failBrowseOnce = false,
     this.failMovie = false,
+    this.failSeries = false,
+    this.failSeasons = false,
+    this.failEpisodes = false,
+    this.failEpisode = false,
     this.movieGate,
+    this.seriesGate,
+    this.seasonsGate,
+    this.episodesGate,
+    this.episodeGate,
   });
 
   final List<CatalogueTitle> items;
   bool failBrowseOnce;
   bool failMovie;
+  bool failSeries;
+  bool failSeasons;
+  bool failEpisodes;
+  bool failEpisode;
   Completer<void>? movieGate;
+  Completer<void>? seriesGate;
+  Completer<void>? seasonsGate;
+  Completer<void>? episodesGate;
+  Completer<void>? episodeGate;
   int browseCalls = 0;
   int movieCalls = 0;
+  int seriesCalls = 0;
+  int seasonsCalls = 0;
+  final Map<int, int> episodeListCalls = {};
+  final Map<(int, int), int> episodeDetailsCalls = {};
 
   @override
   Future<CataloguePage> browse({
@@ -166,30 +186,57 @@ class FakeCatalogueRepository implements CatalogueRepository {
   }
 
   @override
-  Future<CatalogueTitle> series(String slug) async => items.firstWhere(
-    (item) => item.slug == slug && item.kind == CatalogueKind.series,
-  );
+  Future<CatalogueTitle> series(String slug) async {
+    seriesCalls++;
+    await seriesGate?.future;
+    if (failSeries) throw StateError('offline');
+    return items.firstWhere(
+      (item) => item.slug == slug && item.kind == CatalogueKind.series,
+    );
+  }
 
   @override
-  Future<List<CatalogueSeason>> seasons(String seriesSlug) async =>
-      atlasSeasons;
+  Future<List<CatalogueSeason>> seasons(String seriesSlug) async {
+    seasonsCalls++;
+    await seasonsGate?.future;
+    if (failSeasons) throw StateError('offline');
+    return atlasSeasons;
+  }
 
   @override
   Future<List<CatalogueEpisode>> episodes(
     String seriesSlug,
     int seasonNumber,
-  ) async => atlasEpisodes
-      .where((episode) => episode.seasonNumber == seasonNumber)
-      .toList();
+  ) async {
+    episodeListCalls.update(
+      seasonNumber,
+      (value) => value + 1,
+      ifAbsent: () => 1,
+    );
+    await episodesGate?.future;
+    if (failEpisodes) throw StateError('offline');
+    return atlasEpisodes
+        .where((episode) => episode.seasonNumber == seasonNumber)
+        .toList();
+  }
 
   @override
   Future<CatalogueEpisode> episode(
     String seriesSlug,
     int seasonNumber,
     int episodeNumber,
-  ) async => atlasEpisodes.firstWhere(
-    (episode) =>
-        episode.seasonNumber == seasonNumber &&
-        episode.episodeNumber == episodeNumber,
-  );
+  ) async {
+    episodeDetailsCalls.update(
+      (seasonNumber, episodeNumber),
+      (value) => value + 1,
+      ifAbsent: () => 1,
+    );
+    await episodeGate?.future;
+    if (failEpisode) throw StateError('offline');
+    return atlasEpisodes.firstWhere(
+      (episode) =>
+          episode.seasonNumber == seasonNumber &&
+          episode.episodeNumber == episodeNumber,
+    );
+  }
 }

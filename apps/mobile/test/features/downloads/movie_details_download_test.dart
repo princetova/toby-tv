@@ -100,6 +100,9 @@ void main() {
         catalogueRepositoryProvider.overrideWithValue(
           FakeCatalogueRepository(items: const [movie]),
         ),
+        catalogueDetailRetentionDurationProvider.overrideWithValue(
+          Duration.zero,
+        ),
         localDownloadStoreProvider.overrideWithValue(store),
         downloadTransportProvider.overrideWithValue(transport),
         downloadSessionRepositoryProvider.overrideWithValue(downloads),

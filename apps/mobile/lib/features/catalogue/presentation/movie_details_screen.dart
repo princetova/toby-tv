@@ -36,10 +36,7 @@ class MovieDetailsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final movie = ref.watch(movieDetailsProvider(slug));
-    final authoritativeTitle = switch (movie) {
-      AsyncData(:final value) => value,
-      _ => null,
-    };
+    final authoritativeTitle = movie.value;
     final preliminaryTitle =
         initialTitle != null &&
             initialTitle!.kind == CatalogueKind.movie &&
@@ -63,6 +60,7 @@ class MovieDetailsScreen extends ConsumerWidget {
               ref,
               visibleTitle,
               authoritative: authoritativeTitle != null,
+              refreshing: movie.isRefreshing,
               refreshFailed: movie.hasError,
             ),
     );
@@ -73,6 +71,7 @@ class MovieDetailsScreen extends ConsumerWidget {
     WidgetRef ref,
     CatalogueTitle value, {
     required bool authoritative,
+    required bool refreshing,
     required bool refreshFailed,
   }) {
     final playbackAvailable = authoritative && value.playbackAvailable;
@@ -145,7 +144,7 @@ class MovieDetailsScreen extends ConsumerWidget {
           },
         ),
         children: [
-          if (!authoritative)
+          if (!authoritative || refreshing || refreshFailed)
             _DetailsRefreshStatus(
               failed: refreshFailed,
               onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
