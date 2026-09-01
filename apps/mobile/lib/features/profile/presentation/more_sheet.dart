@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
+import '../../admin/application/admin_controller.dart';
 
 enum MoreAction {
   manageProfile,
@@ -17,23 +19,33 @@ enum MoreAction {
 Future<MoreAction?> showMoreSheet(
   BuildContext context, {
   bool showAdmin = false,
+  bool resolveAdminAccess = false,
 }) {
   return showModalBottomSheet<MoreAction>(
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (context) => MoreSheet(showAdmin: showAdmin),
+    builder: (context) =>
+        MoreSheet(showAdmin: showAdmin, resolveAdminAccess: resolveAdminAccess),
   );
 }
 
-class MoreSheet extends StatelessWidget {
-  const MoreSheet({this.showAdmin = false, super.key});
+class MoreSheet extends ConsumerWidget {
+  const MoreSheet({
+    this.showAdmin = false,
+    this.resolveAdminAccess = false,
+    super.key,
+  });
 
   final bool showAdmin;
+  final bool resolveAdminAccess;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final resolvedAdminAccess = resolveAdminAccess
+        ? ref.watch(adminAccessProvider).asData?.value ?? false
+        : showAdmin;
     return ConstrainedBox(
       key: const ValueKey('more-sheet'),
       constraints: BoxConstraints(
@@ -70,7 +82,7 @@ class MoreSheet extends StatelessWidget {
                   icon: Icons.edit_outlined,
                   label: 'Manage Profile',
                 ),
-                if (showAdmin)
+                if (resolvedAdminAccess)
                   const _MoreRow(
                     action: MoreAction.admin,
                     icon: Icons.admin_panel_settings_outlined,

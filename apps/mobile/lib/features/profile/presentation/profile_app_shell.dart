@@ -9,6 +9,7 @@ import '../../discovery/presentation/continue_watching_screen.dart';
 import '../../discovery/presentation/home_screen.dart';
 import '../../discovery/presentation/my_list_screen.dart';
 import '../../discovery/presentation/search_screen.dart';
+import '../../downloads/application/local_download_manager.dart';
 import '../../product/presentation/offline_banner.dart';
 import '../domain/viewing_profile.dart';
 import 'account_screen.dart';
@@ -39,19 +40,38 @@ class ProfileAppShell extends ConsumerStatefulWidget {
 class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
   var _index = 0;
   var _showCatalogueBrowse = false;
+  var _openingMore = false;
+  final _visitedDestinations = <int>{0};
 
-  Future<void> _selectDestination(int index) async {
-    if (index == 4) {
-      final showAdmin = ref.read(adminAccessProvider).asData?.value ?? false;
-      final action = await showMoreSheet(context, showAdmin: showAdmin);
-      if (!mounted || action == null) return;
-      await _handleMoreAction(action);
-      return;
-    }
+  @override
+  void initState() {
+    super.initState();
+    ref.read(localDownloadManagerProvider);
+  }
+
+  void _activateDestination(int index) {
     setState(() {
+      _visitedDestinations.add(index);
       _index = index;
       if (index == 0) _showCatalogueBrowse = false;
     });
+  }
+
+  Future<void> _selectDestination(int index) async {
+    if (index == 4) {
+      if (_openingMore) return;
+      _openingMore = true;
+      try {
+        ref.invalidate(adminAccessProvider);
+        final action = await showMoreSheet(context, resolveAdminAccess: true);
+        if (!mounted || action == null) return;
+        await _handleMoreAction(action);
+      } finally {
+        _openingMore = false;
+      }
+      return;
+    }
+    _activateDestination(index);
   }
 
   void _showCategories() => setState(() {
@@ -63,6 +83,31 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
     _index = 0;
     _showCatalogueBrowse = false;
   });
+
+  Widget _buildDestination(int index) {
+    if (!_visitedDestinations.contains(index)) {
+      return SizedBox.shrink(key: ValueKey('unvisited-destination-$index'));
+    }
+    return switch (index) {
+      0 =>
+        _showCatalogueBrowse
+            ? CatalogueBrowseScreen(
+                profile: widget.profile,
+                initialShowCategories: true,
+                onExit: _showHome,
+              )
+            : HomeScreen(
+                profile: widget.profile,
+                onShowMyList: () => _activateDestination(2),
+                onShowContinueWatching: _showContinueWatching,
+                onShowCategories: _showCategories,
+              ),
+      1 => const SearchScreen(),
+      2 => MyListScreen(onExplore: () => _activateDestination(1)),
+      3 => const DownloadsScreen(),
+      _ => const SizedBox.shrink(),
+    };
+  }
 
   void _showContinueWatching() {
     Navigator.of(context).push<void>(
@@ -121,25 +166,7 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(adminAccessProvider);
-    final screens = [
-      if (_showCatalogueBrowse)
-        CatalogueBrowseScreen(
-          profile: widget.profile,
-          initialShowCategories: true,
-          onExit: _showHome,
-        )
-      else
-        HomeScreen(
-          profile: widget.profile,
-          onShowMyList: () => setState(() => _index = 2),
-          onShowContinueWatching: _showContinueWatching,
-          onShowCategories: _showCategories,
-        ),
-      const SearchScreen(),
-      MyListScreen(onExplore: () => setState(() => _index = 1)),
-      const DownloadsScreen(),
-    ];
+    final screens = List<Widget>.generate(4, _buildDestination);
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       extendBody: true,
