@@ -59,6 +59,26 @@ enum CatalogueArtworkType {
   BACKDROP
 }
 
+enum CommentModerationState {
+  VISIBLE
+  DELETED
+  MODERATED
+}
+
+enum CommentReportReason {
+  SPAM
+  HARASSMENT
+  HATE_ABUSE
+  SEXUAL_INAPPROPRIATE
+  OTHER
+}
+
+enum CommentReportState {
+  PENDING
+  REVIEWED
+  DISMISSED
+}
+
 model User {
   id               String                 @id @default(uuid()) @db.Uuid
   firebaseUid      String?                @unique @map("firebase_uid") @db.VarChar(128)
@@ -81,15 +101,18 @@ model User {
 }
 
 model ViewingProfile {
-  id            String          @id @default(uuid()) @db.Uuid
-  userId        String          @unique @map("user_id") @db.Uuid
-  name          String          @db.VarChar(80)
-  avatarKey     String?         @map("avatar_key") @db.VarChar(64)
-  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
-  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  myListEntries MyListEntry[]
-  watchProgress WatchProgress[]
+  id             String          @id @default(uuid()) @db.Uuid
+  userId         String          @unique @map("user_id") @db.Uuid
+  name           String          @db.VarChar(80)
+  avatarKey      String?         @map("avatar_key") @db.VarChar(64)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  myListEntries  MyListEntry[]
+  watchProgress  WatchProgress[]
+  comments       Comment[]
+  commentLikes   CommentLike[]
+  commentReports CommentReport[]
 
   @@map("viewing_profiles")
 }
@@ -124,6 +147,7 @@ model CatalogueTitle {
   rightsEvidence       RightsEvidence[]
   mediaIngestionJobs   MediaIngestionJob[]
   customArtwork        CatalogueArtwork[]
+  comments             Comment[]
 
   @@index([kind, publicationState, releaseYear(sort: Desc), id])
   @@index([publicationState, availableFrom, availableUntil])
@@ -354,6 +378,58 @@ model WatchProgress {
   @@index([titleId])
   @@index([episodeId])
   @@map("watch_progress")
+}
+
+model Comment {
+  id              String                 @id @default(uuid()) @db.Uuid
+  titleId         String                 @map("title_id") @db.Uuid
+  profileId       String                 @map("profile_id") @db.Uuid
+  parentCommentId String?                @map("parent_comment_id") @db.Uuid
+  body            String                 @db.Text
+  moderationState CommentModerationState @default(VISIBLE) @map("moderation_state")
+  editedAt        DateTime?              @map("edited_at") @db.Timestamptz(3)
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  title           CatalogueTitle         @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  profile         ViewingProfile         @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  parent          Comment?               @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: Cascade)
+  replies         Comment[]              @relation("CommentReplies")
+  likes           CommentLike[]
+  reports         CommentReport[]
+
+  @@index([titleId, parentCommentId, moderationState, createdAt(sort: Desc), id])
+  @@index([parentCommentId, moderationState, createdAt(sort: Desc), id])
+  @@index([profileId, createdAt(sort: Desc), id])
+  @@map("comments")
+}
+
+model CommentLike {
+  commentId String         @map("comment_id") @db.Uuid
+  profileId String         @map("profile_id") @db.Uuid
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  comment   Comment        @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  profile   ViewingProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, profileId])
+  @@index([profileId, createdAt(sort: Desc)])
+  @@map("comment_likes")
+}
+
+model CommentReport {
+  id                 String              @id @default(uuid()) @db.Uuid
+  commentId          String              @map("comment_id") @db.Uuid
+  reportingProfileId String              @map("reporting_profile_id") @db.Uuid
+  reason             CommentReportReason
+  state              CommentReportState  @default(PENDING)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  reviewedAt         DateTime?           @map("reviewed_at") @db.Timestamptz(3)
+  comment            Comment             @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  reportingProfile   ViewingProfile      @relation(fields: [reportingProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, reportingProfileId])
+  @@index([state, createdAt(sort: Desc), id])
+  @@index([commentId, state])
+  @@map("comment_reports")
 }
 
 model EmailVerificationCode {

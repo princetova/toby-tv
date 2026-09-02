@@ -1,0 +1,581 @@
+import { describe, expect, it } from "vitest";
+
+import type { FirebaseIdentity } from "../src/auth/domain/auth.models.js";
+import { AccessTokenGuard } from "../src/auth/presentation/access-token.guard.js";
+import { CommentService } from "../src/comments/application/comment.service.js";
+import type {
+  CommentPage,
+  CommentReportReason,
+  CommentSort,
+  CommentTarget,
+  ViewerComment,
+  ViewerProfileContext,
+} from "../src/comments/domain/comment.models.js";
+import type {
+  CommentRepository,
+  ListCommentsInput,
+  ListRepliesInput,
+} from "../src/comments/domain/comment.ports.js";
+import { CommentController } from "../src/comments/presentation/comment.controller.js";
+import { ApiHttpException } from "../src/common/http/api-http.exception.js";
+import { NoStoreInterceptor } from "../src/common/http/no-store.interceptor.js";
+
+const movieId = "10000000-0000-4000-8000-000000000001";
+const otherMovieId = "20000000-0000-4000-8000-000000000001";
+const viewerA: FirebaseIdentity = {
+  uid: "viewer-a",
+  email: "a@example.com",
+  emailVerified: true,
+};
+const viewerB: FirebaseIdentity = {
+  uid: "viewer-b",
+  email: "b@example.com",
+  emailVerified: true,
+};
+
+describe("CommentService", () => {
+  it("creates a trimmed top-level comment for the resolved profile", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(repository);
+
+    const created = await service.create(viewerA, movieId, "  Great movie  ");
+
+    expect(created.body).toBe("Great movie");
+    expect(created.parentCommentId).toBeNull();
+    expect(created.ownedByViewer).toBe(true);
+    expect(created.author).not.toHaveProperty("profileRef");
+    expect(repository.comments).toHaveLength(1);
+  });
+
+  it("creates one-level replies and flattens reply-to-reply under the root", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(repository);
+    const root = await service.create(viewerA, movieId, "Root");
+    const firstReply = await service.reply(viewerB, root.id, "Reply");
+    const nestedAttempt = await service.reply(viewerA, firstReply.id, "Nested");
+
+    expect(firstReply.parentCommentId).toBe(root.id);
+    expect(nestedAttempt.parentCommentId).toBe(root.id);
+    expect(
+      (await service.listReplies(viewerA, root.id, { limit: 10 })).items,
+    ).toHaveLength(2);
+  });
+
+  it("rejects viewers without an active profile", async () => {
+    const repository = new MemoryCommentRepository();
+    repository.profiles.delete(viewerA.uid);
+    await expectCode(
+      new CommentService(repository).create(viewerA, movieId, "Hello"),
+      "VIEWING_PROFILE_REQUIRED",
+      403,
+    );
+  });
+
+  it.each(["   ", "x".repeat(2001)])(
+    "rejects invalid comment body %s",
+    async (body) => {
+      await expectCode(
+        new CommentService(new MemoryCommentRepository()).create(
+          viewerA,
+          movieId,
+          body,
+        ),
+        "COMMENT_BODY_INVALID",
+        400,
+      );
+    },
+  );
+
+  it("paginates top-level comments without loading replies", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(repository);
+    await service.create(viewerA, movieId, "One");
+    await service.create(viewerA, movieId, "Two");
+    await service.create(viewerA, movieId, "Three");
+    const first = await service.list(viewerA, movieId, {
+      limit: 2,
+      sort: "NEWEST",
+    });
+    const second = await service.list(viewerA, movieId, {
+      limit: 2,
+      sort: "NEWEST",
+      cursor: first.nextCursor!,
+    });
+
+    expect(first.items).toHaveLength(2);
+    expect(first.totalCount).toBe(3);
+    expect(first.nextCursor).toBeTypeOf("string");
+    expect(second.items).toHaveLength(1);
+    expect(repository.listCalls).toBe(2);
+    expect(repository.targetCalls).toBe(0);
+  });
+
+  it("passes deterministic Newest and Top ordering to the repository", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(repository);
+    const oldPopular = await service.create(viewerA, movieId, "Popular");
+    const newest = await service.create(viewerB, movieId, "Newest");
+    await service.like(viewerB, oldPopular.id, true);
+    await service.like(viewerA, oldPopular.id, true);
+
+    const newestPage = await service.list(viewerA, movieId, {
+      limit: 20,
+      sort: "NEWEST",
+    });
+    const topPage = await service.list(viewerA, movieId, {
+      limit: 20,
+      sort: "TOP",
+    });
+
+    expect(newestPage.items[0]?.id).toBe(newest.id);
+    expect(topPage.items[0]?.id).toBe(oldPopular.id);
+    expect(repository.requestedSorts).toEqual(["NEWEST", "TOP"]);
+  });
+
+  it("enforces profile ownership for edit and permits owner edit", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(repository);
+    const comment = await service.create(viewerA, movieId, "Original");
+
+    await expectCode(
+      service.edit(viewerB, comment.id, "Not mine"),
+      "COMMENT_FORBIDDEN",
+      403,
+    );
+    const edited = await service.edit(viewerA, comment.id, "Updated");
+    expect(edited.body).toBe("Updated");
+    expect(edited.edited).toBe(true);
+  });
+
+  it("enforces profile ownership for delete and preserves reply tombstones", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(repository);
+    const root = await service.create(viewerA, movieId, "Original");
+    await service.reply(viewerB, root.id, "Reply remains");
+
+    await expectCode(
+      service.remove(viewerB, root.id),
+      "COMMENT_FORBIDDEN",
+      403,
+    );
+    const deleted = await service.remove(viewerA, root.id);
+    const page = await service.list(viewerA, movieId, {
+      limit: 20,
+      sort: "NEWEST",
+    });
+    const replies = await service.listReplies(viewerA, root.id, { limit: 10 });
+
+    expect(deleted.body).toBe("Comment deleted");
+    expect(deleted.deleted).toBe(true);
+    expect(page.items[0]?.body).toBe("Comment deleted");
+    expect(replies.items[0]?.body).toBe("Reply remains");
+  });
+
+  it("likes once, prevents duplicate records, and unlikes safely", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(repository);
+    const comment = await service.create(viewerA, movieId, "Like me");
+
+    expect((await service.like(viewerB, comment.id, true)).likeCount).toBe(1);
+    expect((await service.like(viewerB, comment.id, true)).likeCount).toBe(1);
+    const unliked = await service.like(viewerB, comment.id, false);
+
+    expect(unliked.likeCount).toBe(0);
+    expect(unliked.likedByViewer).toBe(false);
+  });
+
+  it("reports another profile once and rejects self-reporting", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(repository);
+    const comment = await service.create(viewerA, movieId, "Report target");
+
+    await service.report(viewerB, comment.id, "SPAM");
+    await service.report(viewerB, comment.id, "HARASSMENT");
+    expect(repository.reports.size).toBe(1);
+    await expectCode(
+      service.report(viewerA, comment.id, "OTHER"),
+      "COMMENT_REPORT_NOT_ALLOWED",
+      400,
+    );
+  });
+
+  it("fails closed for an unavailable movie and its existing comments", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(repository);
+    const comment = await service.create(viewerA, movieId, "Before expiry");
+    repository.visibleMovies.delete(movieId);
+
+    await expectCode(
+      service.list(viewerA, movieId, { limit: 20, sort: "NEWEST" }),
+      "CONTENT_NOT_AVAILABLE",
+      404,
+    );
+    await expectCode(
+      service.like(viewerA, comment.id, true),
+      "COMMENT_NOT_AVAILABLE",
+      404,
+    );
+  });
+
+  it("hides moderated comments and their reply threads", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(repository);
+    const comment = await service.create(viewerA, movieId, "Before moderation");
+    repository.moderate(comment.id);
+
+    const page = await service.list(viewerB, movieId, {
+      limit: 20,
+      sort: "NEWEST",
+    });
+    expect(page.items).toEqual([]);
+    await expectCode(
+      service.listReplies(viewerB, comment.id, { limit: 10 }),
+      "COMMENT_NOT_AVAILABLE",
+      404,
+    );
+  });
+
+  it("rejects unverified identities", async () => {
+    await expectCode(
+      new CommentService(new MemoryCommentRepository()).list(
+        { ...viewerA, emailVerified: false },
+        movieId,
+        { limit: 20, sort: "NEWEST" },
+      ),
+      "EMAIL_NOT_VERIFIED",
+      403,
+    );
+  });
+
+  it("rejects cursors from another sorting mode", async () => {
+    const service = new CommentService(new MemoryCommentRepository());
+    const created = await service.create(viewerA, movieId, "Cursor");
+    const cursor = Buffer.from(
+      JSON.stringify({
+        id: created.id,
+        sort: "TOP",
+        scope: `title:${movieId}`,
+      }),
+      "utf8",
+    ).toString("base64url");
+
+    await expectCode(
+      service.list(viewerA, movieId, {
+        limit: 20,
+        sort: "NEWEST",
+        cursor,
+      }),
+      "INVALID_COMMENT_CURSOR",
+      400,
+    );
+  });
+
+  it("rejects cursors from another movie", async () => {
+    const service = new CommentService(new MemoryCommentRepository());
+    await service.create(viewerA, movieId, "First");
+    await service.create(viewerA, movieId, "Second");
+    const firstPage = await service.list(viewerA, movieId, {
+      limit: 1,
+      sort: "NEWEST",
+    });
+
+    await expectCode(
+      service.list(viewerA, otherMovieId, {
+        limit: 20,
+        sort: "NEWEST",
+        cursor: firstPage.nextCursor!,
+      }),
+      "INVALID_COMMENT_CURSOR",
+      400,
+    );
+  });
+});
+
+describe("CommentController protections", () => {
+  it("requires Firebase authentication and no-store responses", () => {
+    const guards = Reflect.getMetadata("__guards__", CommentController);
+    expect(guards).toContain(AccessTokenGuard);
+    const interceptors = Reflect.getMetadata(
+      "__interceptors__",
+      CommentController,
+    );
+    expect(interceptors).toContain(NoStoreInterceptor);
+  });
+
+  it.each([
+    ["create", 6, 60_000],
+    ["reply", 10, 60_000],
+    ["edit", 20, 60_000],
+    ["remove", 20, 60_000],
+    ["like", 30, 60_000],
+    ["unlike", 30, 60_000],
+    ["report", 5, 600_000],
+  ] as const)(
+    "rate limits %s mutations server-side",
+    (method, expectedLimit, expectedTtl) => {
+      const handler = CommentController.prototype[method];
+      expect(Reflect.getMetadata("THROTTLER:LIMITdefault", handler)).toBe(
+        expectedLimit,
+      );
+      expect(Reflect.getMetadata("THROTTLER:TTLdefault", handler)).toBe(
+        expectedTtl,
+      );
+    },
+  );
+});
+
+class MemoryCommentRepository implements CommentRepository {
+  readonly profiles = new Map([
+    [viewerA.uid, "aaaaaaaa-0000-4000-8000-000000000001"],
+    [viewerB.uid, "bbbbbbbb-0000-4000-8000-000000000001"],
+  ]);
+  readonly visibleMovies = new Set([movieId, otherMovieId]);
+  readonly comments: MutableComment[] = [];
+  readonly likes = new Set<string>();
+  readonly reports = new Map<string, CommentReportReason>();
+  readonly requestedSorts: CommentSort[] = [];
+  listCalls = 0;
+  targetCalls = 0;
+  private sequence = 0;
+
+  async findViewer(firebaseUid: string): Promise<ViewerProfileContext | null> {
+    const profileId = this.profiles.get(firebaseUid);
+    return profileId ? { profileId } : null;
+  }
+
+  async isVisibleMovie(titleId: string): Promise<boolean> {
+    return this.visibleMovies.has(titleId);
+  }
+
+  async findVisibleTarget(commentId: string): Promise<CommentTarget | null> {
+    this.targetCalls++;
+    const comment = this.comments.find((item) => item.id === commentId);
+    if (!comment || !this.visibleMovies.has(comment.titleId)) return null;
+    return {
+      id: comment.id,
+      titleId: comment.titleId,
+      profileId: comment.profileId,
+      parentCommentId: comment.parentCommentId,
+      moderationState: comment.moderationState,
+    };
+  }
+
+  async listTopLevel(input: ListCommentsInput): Promise<CommentPage> {
+    this.listCalls++;
+    this.requestedSorts.push(input.sort);
+    const items = this.comments
+      .filter(
+        (item) =>
+          item.titleId === input.titleId &&
+          item.parentCommentId === null &&
+          item.moderationState !== "MODERATED",
+      )
+      .sort((left, right) => this.compare(left, right, input.sort));
+    return this.page(
+      items,
+      input.viewerProfileId,
+      input.limit,
+      input.afterId,
+      true,
+    );
+  }
+
+  async listReplies(input: ListRepliesInput): Promise<CommentPage> {
+    const items = this.comments
+      .filter(
+        (item) =>
+          item.parentCommentId === input.parentCommentId &&
+          item.moderationState !== "MODERATED",
+      )
+      .sort(
+        (left, right) => right.createdAt.valueOf() - left.createdAt.valueOf(),
+      );
+    return this.page(items, input.viewerProfileId, input.limit, input.afterId);
+  }
+
+  async create(input: {
+    readonly titleId: string;
+    readonly profileId: string;
+    readonly parentCommentId: string | null;
+    readonly body: string;
+  }): Promise<ViewerComment> {
+    const createdAt = new Date(Date.UTC(2026, 8, 1, 12, this.sequence));
+    const comment: MutableComment = {
+      id: `30000000-0000-4000-8000-${String(++this.sequence).padStart(12, "0")}`,
+      titleId: input.titleId,
+      profileId: input.profileId,
+      parentCommentId: input.parentCommentId,
+      body: input.body,
+      moderationState: "VISIBLE",
+      createdAt,
+      updatedAt: createdAt,
+      edited: false,
+    };
+    this.comments.push(comment);
+    return this.map(comment, input.profileId);
+  }
+
+  async update(input: {
+    readonly commentId: string;
+    readonly viewerProfileId: string;
+    readonly body: string;
+    readonly editedAt: Date;
+  }): Promise<ViewerComment | null> {
+    const comment = this.comments.find(
+      (item) =>
+        item.id === input.commentId &&
+        item.profileId === input.viewerProfileId &&
+        item.moderationState === "VISIBLE",
+    );
+    if (!comment) return null;
+    comment.body = input.body;
+    comment.updatedAt = input.editedAt;
+    comment.edited = true;
+    return this.map(comment, input.viewerProfileId);
+  }
+
+  async softDelete(input: {
+    readonly commentId: string;
+    readonly viewerProfileId: string;
+  }): Promise<ViewerComment | null> {
+    const comment = this.comments.find(
+      (item) =>
+        item.id === input.commentId &&
+        item.profileId === input.viewerProfileId &&
+        item.moderationState === "VISIBLE",
+    );
+    if (!comment) return null;
+    comment.body = "";
+    comment.moderationState = "DELETED";
+    comment.edited = false;
+    return this.map(comment, input.viewerProfileId);
+  }
+
+  async setLike(input: {
+    readonly commentId: string;
+    readonly viewerProfileId: string;
+    readonly liked: boolean;
+  }): Promise<ViewerComment | null> {
+    const comment = this.comments.find((item) => item.id === input.commentId);
+    if (!comment) return null;
+    const key = `${input.commentId}:${input.viewerProfileId}`;
+    if (input.liked) this.likes.add(key);
+    else this.likes.delete(key);
+    return this.map(comment, input.viewerProfileId);
+  }
+
+  async report(input: {
+    readonly commentId: string;
+    readonly reportingProfileId: string;
+    readonly reason: CommentReportReason;
+  }): Promise<void> {
+    this.reports.set(
+      `${input.commentId}:${input.reportingProfileId}`,
+      input.reason,
+    );
+  }
+
+  moderate(commentId: string): void {
+    const comment = this.comments.find((item) => item.id === commentId);
+    if (comment) comment.moderationState = "MODERATED";
+  }
+
+  private page(
+    all: MutableComment[],
+    viewerProfileId: string,
+    limit: number,
+    afterId?: string,
+    includeTotal = false,
+  ): CommentPage {
+    const start = afterId
+      ? Math.max(0, all.findIndex((item) => item.id === afterId) + 1)
+      : 0;
+    const remaining = all.slice(start);
+    return {
+      items: remaining
+        .slice(0, limit)
+        .map((item) => this.map(item, viewerProfileId)),
+      hasMore: remaining.length > limit,
+      ...(includeTotal ? { totalCount: all.length } : {}),
+    };
+  }
+
+  private compare(
+    left: MutableComment,
+    right: MutableComment,
+    sort: CommentSort,
+  ): number {
+    if (sort === "TOP") {
+      const likes = this.likeCount(right.id) - this.likeCount(left.id);
+      if (likes !== 0) return likes;
+      const replies = this.replyCount(right.id) - this.replyCount(left.id);
+      if (replies !== 0) return replies;
+    }
+    return (
+      right.createdAt.valueOf() - left.createdAt.valueOf() ||
+      left.id.localeCompare(right.id)
+    );
+  }
+
+  private map(comment: MutableComment, viewerProfileId: string): ViewerComment {
+    const deleted = comment.moderationState === "DELETED";
+    return {
+      id: comment.id,
+      titleId: comment.titleId,
+      parentCommentId: comment.parentCommentId,
+      body: deleted ? "Comment deleted" : comment.body,
+      author: {
+        displayName:
+          comment.profileId === this.profiles.get(viewerA.uid)
+            ? "Viewer A"
+            : "Viewer B",
+        avatarRef: null,
+      },
+      createdAt: comment.createdAt,
+      updatedAt: comment.updatedAt,
+      edited: comment.edited,
+      deleted,
+      likeCount: this.likeCount(comment.id),
+      replyCount: this.replyCount(comment.id),
+      likedByViewer: this.likes.has(`${comment.id}:${viewerProfileId}`),
+      ownedByViewer: comment.profileId === viewerProfileId,
+    };
+  }
+
+  private likeCount(commentId: string): number {
+    return [...this.likes].filter((key) => key.startsWith(`${commentId}:`))
+      .length;
+  }
+
+  private replyCount(commentId: string): number {
+    return this.comments.filter((item) => item.parentCommentId === commentId)
+      .length;
+  }
+}
+
+interface MutableComment {
+  readonly id: string;
+  readonly titleId: string;
+  readonly profileId: string;
+  readonly parentCommentId: string | null;
+  body: string;
+  moderationState: "VISIBLE" | "DELETED" | "MODERATED";
+  readonly createdAt: Date;
+  updatedAt: Date;
+  edited: boolean;
+}
+
+async function expectCode(
+  promise: Promise<unknown>,
+  code: string,
+  status: number,
+): Promise<void> {
+  try {
+    await promise;
+    throw new Error("Expected request to fail");
+  } catch (error) {
+    expect(error).toBeInstanceOf(ApiHttpException);
+    expect((error as ApiHttpException).code).toBe(code);
+    expect((error as ApiHttpException).getStatus()).toBe(status);
+  }
+}

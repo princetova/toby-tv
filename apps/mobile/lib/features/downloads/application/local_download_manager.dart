@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../auth/application/auth_controller.dart';
 import '../data/download_transport.dart';
 import '../data/local_download_store.dart';
 import '../data/local_download_store_factory.dart';
@@ -70,6 +71,20 @@ final localDownloadTransferMaxAttemptsProvider = Provider<int>((_) => 4);
 final localDownloadTransferRetryDelayProvider =
     Provider<LocalDownloadRetryDelay>((_) => Future<void>.delayed);
 
+final localDownloadOwnerScopeProvider = Provider<LocalDownloadOwnerScope?>((
+  ref,
+) {
+  final auth = ref.watch(authControllerProvider).value;
+  final accountId = auth?.user?.id.trim();
+  if (auth == null ||
+      !auth.isAuthenticated ||
+      accountId == null ||
+      accountId.isEmpty) {
+    return null;
+  }
+  return LocalDownloadOwnerScope(accountId: accountId);
+});
+
 final localDownloadManagerProvider =
     NotifierProvider<LocalDownloadManager, LocalDownloadsState>(
       LocalDownloadManager.new,
@@ -85,6 +100,8 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
   late LocalDownloadPollClock _pollClock;
   late int _transferMaxAttempts;
   late LocalDownloadRetryDelay _transferRetryDelay;
+  LocalDownloadOwnerScope? _activeOwner;
+  List<LocalDownloadRecord> _allRecords = const [];
 
   final Map<String, Future<void>> _active = {};
   final Map<String, DownloadCancellation> _cancellations = {};
@@ -100,6 +117,11 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     _pollClock = ref.watch(localDownloadPollClockProvider);
     _transferMaxAttempts = ref.watch(localDownloadTransferMaxAttemptsProvider);
     _transferRetryDelay = ref.watch(localDownloadTransferRetryDelayProvider);
+    _activeOwner = ref.read(localDownloadOwnerScopeProvider);
+    ref.listen(localDownloadOwnerScopeProvider, (_, owner) {
+      _activeOwner = owner;
+      _publishVisibleRecords();
+    });
     _ready = Completer<void>();
     unawaited(_restore());
     return LocalDownloadsState(
@@ -116,7 +138,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     if (!_store.supported) {
       state = LocalDownloadsState(
         supported: false,
-        records: _pendingIntents.values.toList(growable: false),
+        records: _visibleRecords(_pendingIntents.values),
       );
       if (!_ready.isCompleted) _ready.complete();
       return;
@@ -175,8 +197,12 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
         }
       }
       recovered.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      if (changed) await _store.save(recovered);
-      state = LocalDownloadsState(supported: true, records: recovered);
+      _allRecords = List.unmodifiable(recovered);
+      if (changed) await _store.save(_allRecords);
+      state = LocalDownloadsState(
+        supported: true,
+        records: _visibleRecords(_allRecords),
+      );
     } catch (_) {
       state = const LocalDownloadsState(
         supported: true,
@@ -194,7 +220,13 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     DownloadSession? authorizedSession,
     DownloadSessionRepository? repository,
   }) {
-    final id = LocalDownloadRecord.stableId(titleId, quality);
+    final owner = _activeOwner;
+    if (owner == null) {
+      return Future<void>.error(
+        StateError('An authenticated account is required for downloads.'),
+      );
+    }
+    final id = LocalDownloadRecord.ownedId(owner, titleId, quality);
     final existing = _active[id];
     if (existing != null) return existing;
 
@@ -213,6 +245,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
       bytesReceived: current?.bytesReceived ?? 0,
       totalBytes: current?.totalBytes,
       createdAt: current?.createdAt ?? DateTime.now().toUtc(),
+      ownerAccountId: owner.accountId,
     );
     final cancellation = DownloadCancellation();
     _pendingIntents[id] = record;
@@ -253,6 +286,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     try {
       await _persistOrThrow(record, persist: _store.supported);
       final initialSession = await _authorizedSession(
+        recordId: record.id,
         titleId: record.titleId,
         quality: record.quality,
         initial: authorizedSession,
@@ -430,6 +464,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
         attempt += 1;
         await _store.removePart(record.id);
         session = await _authorizedSession(
+          recordId: record.id,
           titleId: record.titleId,
           quality: record.quality,
           initial: null,
@@ -466,6 +501,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
         ]);
         if (!completedDelay) throw const DownloadCancelledException();
         session = await _authorizedSession(
+          recordId: record.id,
           titleId: record.titleId,
           quality: record.quality,
           initial: null,
@@ -480,6 +516,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
   }
 
   Future<DownloadSession> _authorizedSession({
+    required String recordId,
     required String titleId,
     required DownloadQuality quality,
     required DownloadSession? initial,
@@ -520,7 +557,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
           );
         case DownloadSessionStatus.preparing:
           pollAttempts += 1;
-          _showPreparingDiagnostic(titleId, quality, pollAttempts);
+          _showPreparingDiagnostic(recordId, quality, pollAttempts);
           if (_pollClock() - startedAt >= _preparationBudget) {
             throw const _PreparationStillPendingException(
               'Your download is still being prepared. Check again.',
@@ -542,11 +579,11 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
   }
 
   void _showPreparingDiagnostic(
-    String titleId,
+    String recordId,
     DownloadQuality quality,
     int pollAttempts,
   ) {
-    final current = _record(LocalDownloadRecord.stableId(titleId, quality));
+    final current = _record(recordId);
     if (current == null) return;
     _replaceInMemory(
       current.copyWith(
@@ -588,6 +625,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
       : (received / total).clamp(0, 1).toDouble();
 
   Future<void> cancel(String id) async {
+    if (!_isOwnedByActiveAccount(_record(id))) return;
     _cancellations[id]?.cancel();
     await _active[id];
   }
@@ -595,9 +633,9 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
   Future<void> retry(String id) async {
     await _ready.future;
     final record = _record(id);
-    if (record == null ||
-        (record.status != LocalDownloadStatus.failed &&
-            record.status != LocalDownloadStatus.checkAgain)) {
+    if (record == null || !_isOwnedByActiveAccount(record)) return;
+    if (record.status != LocalDownloadStatus.failed &&
+        record.status != LocalDownloadStatus.checkAgain) {
       return;
     }
     await start(
@@ -609,6 +647,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
 
   Future<void> delete(String id) async {
     await _ready.future;
+    if (!_isOwnedByActiveAccount(_record(id))) return;
     _cancellations[id]?.cancel();
     await _active[id];
     final record = _record(id);
@@ -617,18 +656,23 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
       await _store.removeFile(record.localFilePath!);
     }
     if (_store.supported) await _store.removePart(id);
-    final next = [...state.records]..removeWhere((value) => value.id == id);
-    state = state.copyWith(records: next, error: null);
-    if (_store.supported) await _store.save(next);
+    _allRecords = List.unmodifiable(
+      [..._allRecords]..removeWhere((value) => value.id == id),
+    );
+    _publishVisibleRecords();
+    if (_store.supported) await _store.save(_allRecords);
   }
 
-  Future<bool> isPlayable(LocalDownloadRecord record) async =>
-      record.status == LocalDownloadStatus.complete &&
-      record.localFilePath != null &&
-      await _store.fileExists(record.localFilePath!);
+  Future<bool> isPlayable(LocalDownloadRecord record) async {
+    final stored = _record(record.id);
+    return _isOwnedByActiveAccount(stored) &&
+        stored!.status == LocalDownloadStatus.complete &&
+        stored.localFilePath != null &&
+        await _store.fileExists(stored.localFilePath!);
+  }
 
   LocalDownloadRecord? _record(String id) {
-    for (final record in state.records) {
+    for (final record in _allRecords) {
       if (record.id == id) return record;
     }
     return null;
@@ -704,7 +748,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     _replaceInMemory(record);
     if (!_store.supported) return;
     try {
-      await _store.save(state.records);
+      await _store.save(_allRecords);
     } catch (_) {
       _replaceInMemory(
         record.copyWith(
@@ -753,18 +797,36 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     required bool persist,
   }) async {
     _replaceInMemory(record);
-    if (persist) await _store.save(state.records);
+    if (persist) await _store.save(_allRecords);
   }
 
   void _replaceInMemory(LocalDownloadRecord record) {
-    final next = [...state.records];
+    final next = [..._allRecords];
     final index = next.indexWhere((value) => value.id == record.id);
     if (index < 0) {
       next.insert(0, record);
     } else {
       next[index] = record;
     }
-    state = state.copyWith(records: next, error: null);
+    _allRecords = List.unmodifiable(next);
+    _publishVisibleRecords();
+  }
+
+  bool _isOwnedByActiveAccount(LocalDownloadRecord? record) {
+    final owner = _activeOwner;
+    return owner != null && record != null && owner.owns(record);
+  }
+
+  List<LocalDownloadRecord> _visibleRecords(
+    Iterable<LocalDownloadRecord> records,
+  ) {
+    final owner = _activeOwner;
+    if (owner == null) return const [];
+    return List.unmodifiable(records.where(owner.owns));
+  }
+
+  void _publishVisibleRecords() {
+    state = state.copyWith(records: _visibleRecords(_allRecords), error: null);
   }
 }
 

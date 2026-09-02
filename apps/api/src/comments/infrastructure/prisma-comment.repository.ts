@@ -1,0 +1,298 @@
+import { Injectable } from '@nestjs/common';
+
+import { viewerTitleVisibility } from '../../catalogue/infrastructure/catalogue-visibility.js';
+import { Prisma } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import type {
+  CommentPage,
+  CommentReportReason,
+  CommentTarget,
+  ViewerComment,
+  ViewerProfileContext,
+} from '../domain/comment.models.js';
+import type {
+  CommentRepository,
+  ListCommentsInput,
+  ListRepliesInput,
+} from '../domain/comment.ports.js';
+
+const readableStates = ['VISIBLE', 'DELETED'] as const;
+
+const commentSelect = (viewerProfileId: string) =>
+  ({
+    id: true,
+    titleId: true,
+    parentCommentId: true,
+    body: true,
+    moderationState: true,
+    editedAt: true,
+    createdAt: true,
+    updatedAt: true,
+    profileId: true,
+    profile: { select: { id: true, name: true, avatarKey: true } },
+    likes: {
+      where: { profileId: viewerProfileId },
+      select: { profileId: true },
+      take: 1,
+    },
+    _count: {
+      select: {
+        likes: true,
+        replies: {
+          where: { moderationState: { in: [...readableStates] } },
+        },
+      },
+    },
+  }) satisfies Prisma.CommentSelect;
+
+type CommentRow = Prisma.CommentGetPayload<{
+  select: ReturnType<typeof commentSelect>;
+}>;
+
+@Injectable()
+export class PrismaCommentRepository implements CommentRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async findViewer(firebaseUid: string): Promise<ViewerProfileContext | null> {
+    return this.prisma.viewingProfile.findFirst({
+      where: {
+        user: {
+          firebaseUid,
+          status: 'ACTIVE',
+          emailVerifiedAt: { not: null },
+        },
+      },
+      select: { id: true },
+    }).then((profile) => (profile ? { profileId: profile.id } : null));
+  }
+
+  async isVisibleMovie(titleId: string, now: Date): Promise<boolean> {
+    return (
+      (await this.prisma.catalogueTitle.count({
+        where: {
+          id: titleId,
+          kind: 'MOVIE',
+          AND: [viewerTitleVisibility(now)],
+        },
+      })) === 1
+    );
+  }
+
+  async findVisibleTarget(
+    commentId: string,
+    now: Date,
+  ): Promise<CommentTarget | null> {
+    return this.prisma.comment.findFirst({
+      where: {
+        id: commentId,
+        title: { is: { kind: 'MOVIE', AND: [viewerTitleVisibility(now)] } },
+      },
+      select: {
+        id: true,
+        titleId: true,
+        profileId: true,
+        parentCommentId: true,
+        moderationState: true,
+      },
+    });
+  }
+
+  async listTopLevel(input: ListCommentsInput): Promise<CommentPage> {
+    const where = {
+      titleId: input.titleId,
+      parentCommentId: null,
+      moderationState: { in: [...readableStates] },
+    } satisfies Prisma.CommentWhereInput;
+    const orderBy: Prisma.CommentOrderByWithRelationInput[] =
+      input.sort === 'TOP'
+        ? [
+            { likes: { _count: 'desc' } },
+            { replies: { _count: 'desc' } },
+            { createdAt: 'desc' },
+            { id: 'asc' },
+          ]
+        : [{ createdAt: 'desc' }, { id: 'asc' }];
+    const [rows, totalCount] = await this.prisma.$transaction([
+      this.prisma.comment.findMany({
+        where,
+        orderBy,
+        ...(input.afterId
+          ? { cursor: { id: input.afterId }, skip: 1 }
+          : {}),
+        take: input.limit + 1,
+        select: commentSelect(input.viewerProfileId),
+      }),
+      this.prisma.comment.count({ where }),
+    ]);
+    return page(rows, input.limit, input.viewerProfileId, totalCount);
+  }
+
+  async listReplies(input: ListRepliesInput): Promise<CommentPage> {
+    const rows = await this.prisma.comment.findMany({
+      where: {
+        parentCommentId: input.parentCommentId,
+        moderationState: { in: [...readableStates] },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      ...(input.afterId ? { cursor: { id: input.afterId }, skip: 1 } : {}),
+      take: input.limit + 1,
+      select: commentSelect(input.viewerProfileId),
+    });
+    return page(rows, input.limit, input.viewerProfileId);
+  }
+
+  async create(input: {
+    readonly titleId: string;
+    readonly profileId: string;
+    readonly parentCommentId: string | null;
+    readonly body: string;
+  }): Promise<ViewerComment> {
+    const row = await this.prisma.comment.create({
+      data: {
+        titleId: input.titleId,
+        profileId: input.profileId,
+        parentCommentId: input.parentCommentId,
+        body: input.body,
+      },
+      select: commentSelect(input.profileId),
+    });
+    return mapComment(row, input.profileId);
+  }
+
+  async update(input: {
+    readonly commentId: string;
+    readonly viewerProfileId: string;
+    readonly body: string;
+    readonly editedAt: Date;
+  }): Promise<ViewerComment | null> {
+    const result = await this.prisma.comment.updateMany({
+      where: {
+        id: input.commentId,
+        profileId: input.viewerProfileId,
+        moderationState: 'VISIBLE',
+      },
+      data: { body: input.body, editedAt: input.editedAt },
+    });
+    return result.count === 0
+      ? null
+      : this.findMapped(input.commentId, input.viewerProfileId);
+  }
+
+  async softDelete(input: {
+    readonly commentId: string;
+    readonly viewerProfileId: string;
+  }): Promise<ViewerComment | null> {
+    const result = await this.prisma.comment.updateMany({
+      where: {
+        id: input.commentId,
+        profileId: input.viewerProfileId,
+        moderationState: 'VISIBLE',
+      },
+      data: { body: '', moderationState: 'DELETED', editedAt: null },
+    });
+    return result.count === 0
+      ? null
+      : this.findMapped(input.commentId, input.viewerProfileId);
+  }
+
+  async setLike(input: {
+    readonly commentId: string;
+    readonly viewerProfileId: string;
+    readonly liked: boolean;
+  }): Promise<ViewerComment | null> {
+    await this.prisma.$transaction(async (transaction) => {
+      if (input.liked) {
+        await transaction.commentLike.upsert({
+          where: {
+            commentId_profileId: {
+              commentId: input.commentId,
+              profileId: input.viewerProfileId,
+            },
+          },
+          create: {
+            commentId: input.commentId,
+            profileId: input.viewerProfileId,
+          },
+          update: {},
+        });
+      } else {
+        await transaction.commentLike.deleteMany({
+          where: {
+            commentId: input.commentId,
+            profileId: input.viewerProfileId,
+          },
+        });
+      }
+    });
+    return this.findMapped(input.commentId, input.viewerProfileId);
+  }
+
+  async report(input: {
+    readonly commentId: string;
+    readonly reportingProfileId: string;
+    readonly reason: CommentReportReason;
+  }): Promise<void> {
+    await this.prisma.commentReport.upsert({
+      where: {
+        commentId_reportingProfileId: {
+          commentId: input.commentId,
+          reportingProfileId: input.reportingProfileId,
+        },
+      },
+      create: {
+        commentId: input.commentId,
+        reportingProfileId: input.reportingProfileId,
+        reason: input.reason,
+      },
+      update: {},
+    });
+  }
+
+  private async findMapped(
+    commentId: string,
+    viewerProfileId: string,
+  ): Promise<ViewerComment | null> {
+    const row = await this.prisma.comment.findUnique({
+      where: { id: commentId },
+      select: commentSelect(viewerProfileId),
+    });
+    return row ? mapComment(row, viewerProfileId) : null;
+  }
+}
+
+function page(
+  rows: readonly CommentRow[],
+  limit: number,
+  viewerProfileId: string,
+  totalCount?: number,
+): CommentPage {
+  return {
+    items: rows
+      .slice(0, limit)
+      .map((row) => mapComment(row, viewerProfileId)),
+    hasMore: rows.length > limit,
+    ...(totalCount === undefined ? {} : { totalCount }),
+  };
+}
+
+function mapComment(row: CommentRow, viewerProfileId: string): ViewerComment {
+  const deleted = row.moderationState === 'DELETED';
+  return {
+    id: row.id,
+    titleId: row.titleId,
+    parentCommentId: row.parentCommentId,
+    body: deleted ? 'Comment deleted' : row.body,
+    author: {
+      displayName: row.profile.name,
+      avatarRef: row.profile.avatarKey,
+    },
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    edited: !deleted && row.editedAt !== null,
+    deleted,
+    likeCount: row._count.likes,
+    replyCount: row._count.replies,
+    likedByViewer: row.likes.length > 0,
+    ownedByViewer: row.profileId === viewerProfileId,
+  };
+}

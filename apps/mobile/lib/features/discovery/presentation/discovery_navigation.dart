@@ -24,7 +24,10 @@ Future<void> openDiscoveryTitle(
             initialTitle: showInitialMetadata ? title : null,
             discoveryRepository: ref.read(discoveryRepositoryProvider),
           )
-        : SeriesDetailsScreen(slug: title.slug),
+        : SeriesDetailsScreen(
+            slug: title.slug,
+            myListRepository: ref.read(discoveryRepositoryProvider),
+          ),
   ),
 );
 

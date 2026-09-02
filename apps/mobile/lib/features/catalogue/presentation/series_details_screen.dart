@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_spacing.dart';
+import '../../discovery/data/discovery_repository.dart';
+import '../../discovery/presentation/widgets/my_list_action_button.dart';
 import '../application/catalogue_controller.dart';
+import '../domain/catalogue_models.dart';
 import 'episode_information_screen.dart';
 import 'episode_list.dart';
 import 'season_selector_sheet.dart';
@@ -11,8 +14,13 @@ import 'widgets/catalogue_detail_layout.dart';
 import 'widgets/catalogue_states.dart';
 
 class SeriesDetailsScreen extends ConsumerStatefulWidget {
-  const SeriesDetailsScreen({required this.slug, super.key});
+  const SeriesDetailsScreen({
+    required this.slug,
+    this.myListRepository,
+    super.key,
+  });
   final String slug;
+  final DiscoveryRepository? myListRepository;
 
   @override
   ConsumerState<SeriesDetailsScreen> createState() =>
@@ -42,7 +50,11 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
               if (items.isEmpty) {
                 return CatalogueDetailLayout(
                   title: title,
-                  action: const _NoSeasonAction(),
+                  action: _SeriesActions(
+                    title: title,
+                    primary: const _NoSeasonAction(),
+                    showMyList: widget.myListRepository != null,
+                  ),
                   children: [
                     const SizedBox(height: AppSpacing.large),
                     Text(
@@ -63,35 +75,41 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
               final episodes = ref.watch(seasonEpisodesProvider(request));
               return CatalogueDetailLayout(
                 title: title,
-                action: OutlinedButton.icon(
-                  key: const ValueKey('season-selector'),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(52),
-                    foregroundColor: context.tobyColors.primaryText,
-                    side: BorderSide(color: context.tobyColors.outline),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                action: _SeriesActions(
+                  title: title,
+                  showMyList: widget.myListRepository != null,
+                  primary: OutlinedButton.icon(
+                    key: const ValueKey('season-selector'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                      foregroundColor: context.tobyColors.primaryText,
+                      side: BorderSide(color: context.tobyColors.outline),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                     ),
-                  ),
-                  onPressed: () async {
-                    final result = await showSeasonSelector(
-                      context,
-                      seasons: items,
-                      selected: selected,
-                    );
-                    if (result != null && mounted) {
-                      ref
-                          .read(
-                            seriesSelectedSeasonProvider(widget.slug).notifier,
-                          )
-                          .select(result.seasonNumber);
-                    }
-                  },
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                  label: Text(
-                    'Season ${selected.seasonNumber}: ${selected.title}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    onPressed: () async {
+                      final result = await showSeasonSelector(
+                        context,
+                        seasons: items,
+                        selected: selected,
+                      );
+                      if (result != null && mounted) {
+                        ref
+                            .read(
+                              seriesSelectedSeasonProvider(
+                                widget.slug,
+                              ).notifier,
+                            )
+                            .select(result.seasonNumber);
+                      }
+                    },
+                    icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                    label: Text(
+                      'Season ${selected.seasonNumber}: ${selected.title}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
                 children: [
@@ -168,6 +186,30 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
     ref.invalidate(seriesDetailsProvider(widget.slug));
     ref.invalidate(seriesSeasonsProvider(widget.slug));
   }
+}
+
+class _SeriesActions extends StatelessWidget {
+  const _SeriesActions({
+    required this.title,
+    required this.primary,
+    required this.showMyList,
+  });
+
+  final CatalogueTitle title;
+  final Widget primary;
+  final bool showMyList;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      primary,
+      if (showMyList) ...[
+        const SizedBox(height: AppSpacing.small),
+        MyListActionButton(title: title),
+      ],
+    ],
+  );
 }
 
 class _DetailRefreshStatus extends StatelessWidget {

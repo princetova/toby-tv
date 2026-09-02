@@ -8,6 +8,8 @@ import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../application/catalogue_controller.dart';
 import '../domain/catalogue_models.dart';
 import '../../discovery/data/discovery_repository.dart';
+import '../../discovery/presentation/widgets/my_list_action_button.dart';
+import '../../comments/presentation/movie_comments_section.dart';
 import '../../downloads/application/local_download_manager.dart';
 import '../../downloads/data/download_session_repository.dart';
 import '../../downloads/domain/download_session.dart';
@@ -24,6 +26,7 @@ class MovieDetailsScreen extends ConsumerWidget {
     this.initialTitle,
     this.driverFactory = createMoviePlaybackDriver,
     this.discoveryRepository,
+    this.myListRepository,
     this.downloadRepository,
     super.key,
   });
@@ -31,6 +34,7 @@ class MovieDetailsScreen extends ConsumerWidget {
   final CatalogueTitle? initialTitle;
   final MoviePlaybackDriverFactory driverFactory;
   final DiscoveryRepository? discoveryRepository;
+  final DiscoveryRepository? myListRepository;
   final DownloadSessionRepository? downloadRepository;
 
   @override
@@ -118,6 +122,8 @@ class MovieDetailsScreen extends ConsumerWidget {
       enabled: playbackAvailable,
       repository: downloadRepository,
     );
+    final myListEnabled =
+        discoveryRepository != null || myListRepository != null;
     return CatalogueArtworkRefreshScope(
       onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
       child: CatalogueDetailLayout(
@@ -131,6 +137,10 @@ class MovieDetailsScreen extends ConsumerWidget {
                   Expanded(child: playAction),
                   const SizedBox(width: 12),
                   Expanded(child: downloadAction),
+                  if (myListEnabled) ...[
+                    const SizedBox(width: 12),
+                    Expanded(child: MyListActionButton(title: value)),
+                  ],
                 ],
               );
             }
@@ -139,6 +149,10 @@ class MovieDetailsScreen extends ConsumerWidget {
                 playAction,
                 const SizedBox(height: 12),
                 downloadAction,
+                if (myListEnabled) ...[
+                  const SizedBox(height: 12),
+                  MyListActionButton(title: value),
+                ],
               ],
             );
           },
@@ -150,6 +164,7 @@ class MovieDetailsScreen extends ConsumerWidget {
               onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
             ),
           if (value.attributionText != null) _ContentInformation(title: value),
+          if (authoritative) MovieCommentsSection(titleId: value.id),
         ],
       ),
     );
@@ -265,14 +280,16 @@ class _MovieDownloadActionState extends ConsumerState<_MovieDownloadAction> {
     final localState = _selectedQuality == null
         ? null
         : ref.watch(localDownloadManagerProvider);
-    final recordId = _selectedQuality == null
-        ? null
-        : LocalDownloadRecord.stableId(widget.titleId, _selectedQuality!);
-    final localRecord = recordId == null
+    final localRecord = _selectedQuality == null
         ? null
         : localState!.records
-              .where((record) => record.id == recordId)
+              .where(
+                (record) =>
+                    record.titleId == widget.titleId &&
+                    record.quality == _selectedQuality,
+              )
               .firstOrNull;
+    final recordId = localRecord?.id;
     final transferActive =
         localRecord?.status == LocalDownloadStatus.queued ||
         localRecord?.status == LocalDownloadStatus.downloading;

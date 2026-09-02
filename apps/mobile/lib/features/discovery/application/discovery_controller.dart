@@ -147,6 +147,7 @@ class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
         rails: _updateHomeMyListRail(current.rails, title, isSaved: isSaved),
       ),
     );
+    _synchronizeActiveMyListMembership(ref, title.id, isSaved: isSaved);
   }
 
   void applyCanonicalMyList(List<MyListItem> items) {
@@ -399,6 +400,71 @@ final myListControllerProvider =
       MyListController.new,
     );
 
+final myListMembershipProvider = AsyncNotifierProvider.autoDispose
+    .family<MyListMembershipController, bool, String>(
+      MyListMembershipController.new,
+    );
+
+class MyListMembershipController extends AsyncNotifier<bool> {
+  MyListMembershipController(this.titleId);
+
+  final String titleId;
+  late DiscoveryRepository _repository;
+  Future<void>? _activeMutation;
+
+  @override
+  Future<bool> build() async {
+    _repository = ref.read(discoveryRepositoryProvider);
+    return _repository.isInMyList(titleId);
+  }
+
+  Future<void> toggle(CatalogueTitle title) {
+    if (title.id != titleId) {
+      return Future.error(
+        ArgumentError.value(title.id, 'title.id', 'Membership title mismatch'),
+      );
+    }
+    final active = _activeMutation;
+    if (active != null) return active;
+
+    late final Future<void> operation;
+    operation = _toggle(title).whenComplete(() {
+      if (identical(_activeMutation, operation)) _activeMutation = null;
+    });
+    _activeMutation = operation;
+    return operation;
+  }
+
+  Future<void> _toggle(CatalogueTitle title) async {
+    final previous = state;
+    final saved = previous.value;
+    if (saved == null) return;
+    try {
+      if (saved) {
+        await _repository.removeFromMyList(titleId);
+        state = const AsyncData(false);
+        _synchronizeConfirmedMembership(ref, title: title, isSaved: false);
+      } else {
+        final item = await _repository.addToMyList(titleId);
+        state = const AsyncData(true);
+        _synchronizeConfirmedMembership(
+          ref,
+          title: item.title,
+          item: item,
+          isSaved: true,
+        );
+      }
+    } catch (_) {
+      state = previous;
+      rethrow;
+    }
+  }
+
+  void applyConfirmed({required bool isSaved}) {
+    state = AsyncData(isSaved);
+  }
+}
+
 class MyListController extends AsyncNotifier<PagedDiscoveryState<MyListItem>> {
   late DiscoveryRepository _repository;
   Future<PagedDiscoveryState<MyListItem>>? _activeRequest;
@@ -461,6 +527,7 @@ class MyListController extends AsyncNotifier<PagedDiscoveryState<MyListItem>> {
           .read(homeDiscoveryProvider.notifier)
           .applyConfirmedMyList(title, isSaved: false);
     }
+    _synchronizeActiveMyListMembership(ref, title.id, isSaved: false);
     reconcileInBackground();
   }
 
@@ -554,7 +621,7 @@ class MyListController extends AsyncNotifier<PagedDiscoveryState<MyListItem>> {
       final page = await _repository.myList(cursor: current.nextCursor);
       state = AsyncData(
         current.copyWith(
-          items: [...current.items, ...page.items],
+          items: _mergeMyListPages(current.items, page.items),
           nextCursor: page.nextCursor,
           clearCursor: page.nextCursor == null,
           isLoadingMore: false,
@@ -575,6 +642,7 @@ void _synchronizeActiveMyList(
   required bool isSaved,
   MyListItem? item,
 }) {
+  _synchronizeActiveMyListMembership(ref, title.id, isSaved: isSaved);
   if (!ref.exists(myListControllerProvider)) return;
 
   final myList = ref.read(myListControllerProvider.notifier);
@@ -584,6 +652,48 @@ void _synchronizeActiveMyList(
     myList.applyConfirmedRemove(title.id);
   }
   myList.reconcileInBackground();
+}
+
+void _synchronizeActiveMyListMembership(
+  Ref ref,
+  String titleId, {
+  required bool isSaved,
+}) {
+  final provider = myListMembershipProvider(titleId);
+  if (!ref.exists(provider)) return;
+  ref.read(provider.notifier).applyConfirmed(isSaved: isSaved);
+}
+
+void _synchronizeConfirmedMembership(
+  Ref ref, {
+  required CatalogueTitle title,
+  required bool isSaved,
+  MyListItem? item,
+}) {
+  if (ref.exists(homeDiscoveryProvider)) {
+    ref
+        .read(homeDiscoveryProvider.notifier)
+        .applyConfirmedMyList(title, isSaved: isSaved);
+  }
+  if (!ref.exists(myListControllerProvider)) return;
+  final myList = ref.read(myListControllerProvider.notifier);
+  if (isSaved) {
+    myList.applyConfirmedAdd(item!);
+  } else {
+    myList.applyConfirmedRemove(title.id);
+  }
+  myList.reconcileInBackground();
+}
+
+List<MyListItem> _mergeMyListPages(
+  List<MyListItem> current,
+  List<MyListItem> incoming,
+) {
+  final seenTitleIds = <String>{};
+  return List.unmodifiable([
+    for (final item in [...current, ...incoming])
+      if (seenTitleIds.add(item.title.id)) item,
+  ]);
 }
 
 List<DiscoveryRail> _updateHomeMyListRail(

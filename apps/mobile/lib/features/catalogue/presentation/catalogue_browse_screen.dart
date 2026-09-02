@@ -5,6 +5,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../profile/domain/viewing_profile.dart';
+import '../../discovery/application/discovery_controller.dart';
 import '../application/catalogue_controller.dart';
 import '../domain/catalogue_models.dart';
 import 'catalogue_home_selector.dart';
@@ -282,8 +283,15 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
   void _openTitle(CatalogueTitle title) => Navigator.of(context).push<void>(
     MaterialPageRoute(
       builder: (_) => title.kind == CatalogueKind.movie
-          ? MovieDetailsScreen(slug: title.slug)
-          : SeriesDetailsScreen(slug: title.slug),
+          ? MovieDetailsScreen(
+              slug: title.slug,
+              initialTitle: title,
+              myListRepository: ref.read(discoveryRepositoryProvider),
+            )
+          : SeriesDetailsScreen(
+              slug: title.slug,
+              myListRepository: ref.read(discoveryRepositoryProvider),
+            ),
     ),
   );
 

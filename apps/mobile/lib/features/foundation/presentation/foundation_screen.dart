@@ -5,6 +5,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../auth/domain/auth_models.dart';
+import '../../discovery/application/discovery_controller.dart';
 import '../../profile/application/viewing_profile_controller.dart';
 import '../../profile/presentation/profile_app_shell.dart';
 import '../../profile/presentation/profile_entry_screen.dart';
@@ -33,6 +34,9 @@ class _FoundationScreenState extends ConsumerState<FoundationScreen> {
     setState(() => _transitioning = true);
     await Future<void>.delayed(const Duration(milliseconds: 650));
     if (mounted) {
+      ref.invalidate(homeDiscoveryProvider);
+      ref.invalidate(myListControllerProvider);
+      ref.invalidate(myListMembershipProvider);
       setState(() {
         _selected = true;
         _transitioning = false;

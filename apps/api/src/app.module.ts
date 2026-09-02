@@ -9,6 +9,7 @@ import { minutes, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module.js';
 import { AdminModule } from './admin/admin.module.js';
 import { CatalogueModule } from './catalogue/catalogue.module.js';
+import { CommentsModule } from './comments/comments.module.js';
 import { RequestIdMiddleware } from './common/http/request-id.middleware.js';
 import { AppConfigModule } from './config/app-config.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -28,6 +29,7 @@ import { PlaybackModule } from './playback/playback.module.js';
     AuthModule,
     AdminModule,
     CatalogueModule,
+    CommentsModule,
     DiscoveryModule,
     DownloadsModule,
     ProfileModule,

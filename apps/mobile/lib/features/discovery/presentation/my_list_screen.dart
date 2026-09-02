@@ -107,10 +107,13 @@ class MyListScreen extends ConsumerWidget {
               final item = state.items[index];
               return DiscoveryTitleTile(
                 title: item.title,
-                onTap: () => openDiscoveryTitle(context, ref, item.title),
-                onRemove: () => ref
-                    .read(myListControllerProvider.notifier)
-                    .remove(item.title),
+                onTap: () => openDiscoveryTitle(
+                  context,
+                  ref,
+                  item.title,
+                  showInitialMetadata: true,
+                ),
+                onRemove: () => _remove(context, ref, item),
               );
             },
           );
@@ -118,4 +121,19 @@ class MyListScreen extends ConsumerWidget {
       );
     },
   );
+
+  Future<void> _remove(
+    BuildContext context,
+    WidgetRef ref,
+    MyListItem item,
+  ) async {
+    try {
+      await ref.read(myListControllerProvider.notifier).remove(item.title);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Couldn’t update My List. Try again.')),
+      );
+    }
+  }
 }

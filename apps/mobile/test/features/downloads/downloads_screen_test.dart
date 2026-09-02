@@ -16,6 +16,7 @@ import 'package:toby_tv/features/downloads/presentation/offline_playback_driver.
 import 'package:toby_tv/features/profile/presentation/downloads_screen.dart';
 
 const titleId = '10000000-0000-4000-8000-000000000001';
+const downloadOwner = LocalDownloadOwnerScope(accountId: 'account-a');
 
 void main() {
   setUp(() {
@@ -83,6 +84,26 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
   });
 
+  testWidgets('another account cannot see or play an existing local download', (
+    tester,
+  ) async {
+    const otherOwner = LocalDownloadOwnerScope(accountId: 'account-b');
+    const path = '/private/offline/account-a-movie.mp4';
+    final store = _MemoryStore(
+      records: [completeRecord(path)],
+      existingPaths: {path},
+    );
+
+    await tester.pumpWidget(
+      _app(store, const DownloadsScreen(), owner: otherOwner),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Offline Test Movie'), findsNothing);
+    expect(find.text('Play'), findsNothing);
+    expect(find.text('No downloaded titles'), findsOneWidget);
+  });
+
   testWidgets('failed item retries from zero and delete removes its record', (
     tester,
   ) async {
@@ -111,24 +132,29 @@ void main() {
   });
 }
 
-Widget _app(LocalDownloadStore store, Widget child, {_Sessions? sessions}) =>
-    ProviderScope(
-      overrides: [
-        localDownloadStoreProvider.overrideWithValue(store),
-        downloadSessionRepositoryProvider.overrideWithValue(
-          sessions ?? _Sessions(readySession()),
-        ),
-        downloadTransportProvider.overrideWithValue(_Transport()),
-        downloadProgressThrottleProvider.overrideWithValue(Duration.zero),
-      ],
-      child: MaterialApp(theme: AppTheme.dark, home: child),
-    );
+Widget _app(
+  LocalDownloadStore store,
+  Widget child, {
+  _Sessions? sessions,
+  LocalDownloadOwnerScope owner = downloadOwner,
+}) => ProviderScope(
+  overrides: [
+    localDownloadOwnerScopeProvider.overrideWithValue(owner),
+    localDownloadStoreProvider.overrideWithValue(store),
+    downloadSessionRepositoryProvider.overrideWithValue(
+      sessions ?? _Sessions(readySession()),
+    ),
+    downloadTransportProvider.overrideWithValue(_Transport()),
+    downloadProgressThrottleProvider.overrideWithValue(Duration.zero),
+  ],
+  child: MaterialApp(theme: AppTheme.dark, home: child),
+);
 
 LocalDownloadRecord completeRecord(
   String path, {
   DownloadQuality quality = DownloadQuality.p720,
 }) => LocalDownloadRecord(
-  id: LocalDownloadRecord.stableId(titleId, quality),
+  id: LocalDownloadRecord.ownedId(downloadOwner, titleId, quality),
   titleId: titleId,
   title: 'Offline Test Movie',
   quality: quality,
@@ -138,11 +164,12 @@ LocalDownloadRecord completeRecord(
   totalBytes: 3,
   localFilePath: path,
   createdAt: DateTime.utc(2026),
+  ownerAccountId: downloadOwner.accountId,
   completedAt: DateTime.utc(2026),
 );
 
 LocalDownloadRecord failedRecord() => LocalDownloadRecord(
-  id: LocalDownloadRecord.stableId(titleId, DownloadQuality.p720),
+  id: LocalDownloadRecord.ownedId(downloadOwner, titleId, DownloadQuality.p720),
   titleId: titleId,
   title: 'Offline Test Movie',
   quality: DownloadQuality.p720,
@@ -150,6 +177,7 @@ LocalDownloadRecord failedRecord() => LocalDownloadRecord(
   progress: 0,
   bytesReceived: 0,
   createdAt: DateTime.utc(2026),
+  ownerAccountId: downloadOwner.accountId,
   failureMessage: 'Download interrupted. Retry to start again.',
   failureCode: DownloadFailureCode.transferHttp403,
   failureDetail: 'ClientException: Connection closed',

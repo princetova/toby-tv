@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:toby_tv/features/auth/application/auth_controller.dart';
+import 'package:toby_tv/features/auth/domain/auth_models.dart';
 import 'package:toby_tv/features/downloads/application/download_session_controller.dart';
 import 'package:toby_tv/features/downloads/application/local_download_manager.dart';
 import 'package:toby_tv/features/downloads/data/download_session_repository.dart';
@@ -19,8 +21,53 @@ import 'package:toby_tv/features/downloads/domain/local_download.dart';
 
 const titleId = '10000000-0000-4000-8000-000000000001';
 const title = 'Offline Test Movie';
+const downloadOwner = LocalDownloadOwnerScope(accountId: 'account-a');
+const otherDownloadOwner = LocalDownloadOwnerScope(accountId: 'account-b');
+
+final _testDownloadOwnerProvider =
+    NotifierProvider<_TestDownloadOwner, LocalDownloadOwnerScope?>(
+      _TestDownloadOwner.new,
+    );
+
+String downloadId(DownloadQuality quality) =>
+    LocalDownloadRecord.ownedId(downloadOwner, titleId, quality);
 
 void main() {
+  test(
+    'download owner scope follows the authenticated TOBY TV account online and offline',
+    () async {
+      final auth = _OwnerAuthController(
+        const AuthState.authenticated(
+          AuthUser(
+            id: 'account-a',
+            displayName: 'Account A',
+            email: 'account-a@example.invalid',
+          ),
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [authControllerProvider.overrideWith(() => auth)],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.future);
+
+      expect(container.read(localDownloadOwnerScopeProvider), downloadOwner);
+      auth.setAuthState(
+        const AuthState.authenticated(
+          AuthUser(
+            id: 'account-a',
+            displayName: 'Account A',
+            email: 'account-a@example.invalid',
+          ),
+          isOffline: true,
+        ),
+      );
+      expect(container.read(localDownloadOwnerScopeProvider), downloadOwner);
+      auth.setAuthState(const AuthState.unauthenticated());
+      expect(container.read(localDownloadOwnerScopeProvider), isNull);
+    },
+  );
+
   test(
     'stream transport writes chunks without buffering or Firebase headers',
     () async {
@@ -393,7 +440,7 @@ void main() {
       transferRetryDelay: delay.call,
     );
     addTearDown(fixture.close);
-    final id = LocalDownloadRecord.stableId(titleId, DownloadQuality.p720);
+    final id = downloadId(DownloadQuality.p720);
 
     final work = fixture.manager.start(
       titleId: titleId,
@@ -474,9 +521,7 @@ void main() {
       authorizedSession: readySession(quality: DownloadQuality.p480),
     );
     await transport.started.future;
-    await fixture.manager.cancel(
-      LocalDownloadRecord.stableId(titleId, DownloadQuality.p480),
-    );
+    await fixture.manager.cancel(downloadId(DownloadQuality.p480));
     await work;
 
     final record = fixture.state.records.single;
@@ -655,7 +700,7 @@ void main() {
       sessions: sessions,
     );
     addTearDown(fixture.close);
-    final id = LocalDownloadRecord.stableId(titleId, DownloadQuality.p720);
+    final id = downloadId(DownloadQuality.p720);
 
     await fixture.manager.start(
       titleId: titleId,
@@ -714,9 +759,7 @@ void main() {
 
     expect(identical(first, second), isTrue);
     await transport.started.future;
-    await fixture.manager.cancel(
-      LocalDownloadRecord.stableId(titleId, DownloadQuality.p480),
-    );
+    await fixture.manager.cancel(downloadId(DownloadQuality.p480));
     await first;
     expect(transport.calls, 1);
   });
@@ -854,7 +897,7 @@ void main() {
         pollDelay: (duration) async => elapsed += duration,
       );
       addTearDown(fixture.close);
-      final id = LocalDownloadRecord.stableId(titleId, DownloadQuality.p720);
+      final id = downloadId(DownloadQuality.p720);
 
       await fixture.manager.start(
         titleId: titleId,
@@ -993,6 +1036,200 @@ void main() {
   });
 
   test(
+    'download visibility and playback follow the authenticated account across restart',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'toby-download-owner-test-',
+      );
+      addTearDown(() async {
+        if (await root.exists()) await root.delete(recursive: true);
+      });
+      final store = IoLocalDownloadStore(root: root);
+      final container = _ownerAwareContainer(
+        store: store,
+        transport: _ChunkTransport(const [
+          [1, 2, 3],
+        ]),
+      );
+      final manager = container.read(localDownloadManagerProvider.notifier);
+      await manager.initialized;
+
+      await manager.start(
+        titleId: titleId,
+        title: title,
+        quality: DownloadQuality.p720,
+        authorizedSession: readySession(),
+      );
+      final ownedRecord = container
+          .read(localDownloadManagerProvider)
+          .records
+          .single;
+      expect(ownedRecord.ownerAccountId, downloadOwner.accountId);
+      expect(await manager.isPlayable(ownedRecord), isTrue);
+
+      container.read(_testDownloadOwnerProvider.notifier).setOwner(null);
+      expect(container.read(localDownloadManagerProvider).records, isEmpty);
+      expect(await manager.isPlayable(ownedRecord), isFalse);
+      await expectLater(
+        manager.start(
+          titleId: titleId,
+          title: title,
+          quality: DownloadQuality.p480,
+          authorizedSession: readySession(quality: DownloadQuality.p480),
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      container
+          .read(_testDownloadOwnerProvider.notifier)
+          .setOwner(otherDownloadOwner);
+      expect(container.read(localDownloadManagerProvider).records, isEmpty);
+      expect(await manager.isPlayable(ownedRecord), isFalse);
+      final spoofedRecord = LocalDownloadRecord(
+        id: ownedRecord.id,
+        titleId: ownedRecord.titleId,
+        title: ownedRecord.title,
+        quality: ownedRecord.quality,
+        status: LocalDownloadStatus.complete,
+        progress: 1,
+        bytesReceived: ownedRecord.bytesReceived,
+        totalBytes: ownedRecord.totalBytes,
+        localFilePath: ownedRecord.localFilePath,
+        createdAt: ownedRecord.createdAt,
+        completedAt: ownedRecord.completedAt,
+        ownerAccountId: otherDownloadOwner.accountId,
+      );
+      expect(await manager.isPlayable(spoofedRecord), isFalse);
+      await manager.delete(ownedRecord.id);
+      expect(await store.fileExists(ownedRecord.localFilePath!), isTrue);
+      expect(await store.load(), hasLength(1));
+
+      container
+          .read(_testDownloadOwnerProvider.notifier)
+          .setOwner(downloadOwner);
+      expect(
+        container.read(localDownloadManagerProvider).records.single.id,
+        ownedRecord.id,
+      );
+      expect(await manager.isPlayable(ownedRecord), isTrue);
+      container.dispose();
+
+      final restarted = ProviderContainer(
+        overrides: [
+          localDownloadOwnerScopeProvider.overrideWithValue(downloadOwner),
+          localDownloadStoreProvider.overrideWithValue(store),
+          downloadTransportProvider.overrideWithValue(
+            _ChunkTransport(const [
+              [1],
+            ]),
+          ),
+        ],
+      );
+      addTearDown(restarted.dispose);
+      final restartedManager = restarted.read(
+        localDownloadManagerProvider.notifier,
+      );
+      await restartedManager.initialized;
+      final restored = restarted
+          .read(localDownloadManagerProvider)
+          .records
+          .single;
+      expect(restored.ownerAccountId, downloadOwner.accountId);
+      expect(await restartedManager.isPlayable(restored), isTrue);
+    },
+  );
+
+  test(
+    'legacy unscoped records remain hidden and are never auto-claimed',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'toby-download-legacy-test-',
+      );
+      addTearDown(() async {
+        if (await root.exists()) await root.delete(recursive: true);
+      });
+      final store = IoLocalDownloadStore(root: root);
+      final legacyId = LocalDownloadRecord.stableId(
+        titleId,
+        DownloadQuality.dataSaver,
+      );
+      final part = await store.openPart(legacyId);
+      await part.add([1, 2, 3]);
+      await part.close();
+      final path = await store.promotePart(legacyId);
+      final legacy = LocalDownloadRecord(
+        id: legacyId,
+        titleId: titleId,
+        title: title,
+        quality: DownloadQuality.dataSaver,
+        status: LocalDownloadStatus.complete,
+        progress: 1,
+        bytesReceived: 3,
+        totalBytes: 3,
+        localFilePath: path,
+        createdAt: DateTime.utc(2026),
+        completedAt: DateTime.utc(2026),
+      );
+      await store.save([legacy]);
+      final container = ProviderContainer(
+        overrides: [
+          localDownloadOwnerScopeProvider.overrideWithValue(downloadOwner),
+          localDownloadStoreProvider.overrideWithValue(store),
+        ],
+      );
+      addTearDown(container.dispose);
+      final manager = container.read(localDownloadManagerProvider.notifier);
+      await manager.initialized;
+
+      expect(container.read(localDownloadManagerProvider).records, isEmpty);
+      expect(await manager.isPlayable(legacy), isFalse);
+      final persisted = (await store.load()).single;
+      expect(persisted.ownerAccountId, isNull);
+      expect(await store.fileExists(path), isTrue);
+    },
+  );
+
+  test('active owner transfer survives account visibility changes', () async {
+    final root = await Directory.systemTemp.createTemp(
+      'toby-download-active-owner-test-',
+    );
+    addTearDown(() async {
+      if (await root.exists()) await root.delete(recursive: true);
+    });
+    final store = IoLocalDownloadStore(root: root);
+    final transport = _GatedCompletionTransport();
+    final container = _ownerAwareContainer(store: store, transport: transport);
+    addTearDown(container.dispose);
+    final manager = container.read(localDownloadManagerProvider.notifier);
+    await manager.initialized;
+
+    final work = manager.start(
+      titleId: titleId,
+      title: title,
+      quality: DownloadQuality.p480,
+      authorizedSession: readySession(quality: DownloadQuality.p480),
+    );
+    await transport.started.future;
+    container
+        .read(_testDownloadOwnerProvider.notifier)
+        .setOwner(otherDownloadOwner);
+    expect(container.read(localDownloadManagerProvider).records, isEmpty);
+
+    transport.release.complete();
+    await work;
+    expect(container.read(localDownloadManagerProvider).records, isEmpty);
+    final persisted = (await store.load()).single;
+    expect(persisted.status, LocalDownloadStatus.complete);
+    expect(persisted.ownerAccountId, downloadOwner.accountId);
+
+    container.read(_testDownloadOwnerProvider.notifier).setOwner(downloadOwner);
+    expect(
+      container.read(localDownloadManagerProvider).records.single.status,
+      LocalDownloadStatus.complete,
+    );
+  });
+
+  test(
     'unsupported platform prepares but never transfers or stores a file',
     () async {
       final sessions = _SessionRepository([readySession()]);
@@ -1001,6 +1238,7 @@ void main() {
       ]);
       final container = ProviderContainer(
         overrides: [
+          localDownloadOwnerScopeProvider.overrideWithValue(downloadOwner),
           localDownloadStoreProvider.overrideWithValue(
             const UnsupportedLocalDownloadStore(),
           ),
@@ -1029,6 +1267,38 @@ void main() {
   );
 }
 
+ProviderContainer _ownerAwareContainer({
+  required LocalDownloadStore store,
+  required DownloadTransport transport,
+}) => ProviderContainer(
+  overrides: [
+    localDownloadOwnerScopeProvider.overrideWith(
+      (ref) => ref.watch(_testDownloadOwnerProvider),
+    ),
+    localDownloadStoreProvider.overrideWithValue(store),
+    downloadTransportProvider.overrideWithValue(transport),
+    downloadProgressThrottleProvider.overrideWithValue(Duration.zero),
+  ],
+);
+
+class _TestDownloadOwner extends Notifier<LocalDownloadOwnerScope?> {
+  @override
+  LocalDownloadOwnerScope? build() => downloadOwner;
+
+  void setOwner(LocalDownloadOwnerScope? owner) => state = owner;
+}
+
+class _OwnerAuthController extends AuthController {
+  _OwnerAuthController(this.initialState);
+
+  final AuthState initialState;
+
+  @override
+  Future<AuthState> build() async => initialState;
+
+  void setAuthState(AuthState value) => state = AsyncData(value);
+}
+
 DownloadSession readySession({
   DateTime? expiresAt,
   DownloadQuality quality = DownloadQuality.p720,
@@ -1044,7 +1314,7 @@ DownloadSession readySession({
 
 LocalDownloadRecord record({required LocalDownloadStatus status}) =>
     LocalDownloadRecord(
-      id: LocalDownloadRecord.stableId(titleId, DownloadQuality.p720),
+      id: downloadId(DownloadQuality.p720),
       titleId: titleId,
       title: title,
       quality: DownloadQuality.p720,
@@ -1052,6 +1322,7 @@ LocalDownloadRecord record({required LocalDownloadStatus status}) =>
       progress: .4,
       bytesReceived: 4,
       createdAt: DateTime.utc(2026),
+      ownerAccountId: downloadOwner.accountId,
     );
 
 class _Fixture {
@@ -1073,6 +1344,7 @@ class _Fixture {
     final resolvedStore = store ?? IoLocalDownloadStore(root: resolvedRoot);
     final container = ProviderContainer(
       overrides: [
+        localDownloadOwnerScopeProvider.overrideWithValue(downloadOwner),
         localDownloadStoreProvider.overrideWithValue(resolvedStore),
         downloadTransportProvider.overrideWithValue(
           transport ??

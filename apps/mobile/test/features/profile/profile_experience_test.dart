@@ -143,6 +143,54 @@ void main() {
     expect(find.byType(TobyBottomNavigation), findsOneWidget);
   });
 
+  testWidgets(
+    'profile selection clears stale My List without eagerly loading the tab',
+    (tester) async {
+      final repository = FakeDiscoveryRepository()
+        ..savedIds.add(testDiscoveryMovie.id);
+      final container = ProviderContainer(
+        overrides: [
+          viewingProfileControllerProvider.overrideWith(
+            () => _ProfileController(),
+          ),
+          catalogueControllerProvider.overrideWith(
+            () => _EmptyCatalogueController(),
+          ),
+          discoveryRepositoryProvider.overrideWithValue(repository),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      expect(
+        (await container.read(myListControllerProvider.future)).items,
+        isNotEmpty,
+      );
+      expect(repository.myListRequestCalls, 1);
+      repository.savedIds.clear();
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: FoundationScreen(user: user, onSignOut: () {}),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
+
+      expect(repository.myListRequestCalls, 1);
+      await tester.tap(_bottomDestination('My List'));
+      await tester.pumpAndSettle();
+
+      expect(repository.myListRequestCalls, 2);
+      expect(find.text('Save something for later'), findsOneWidget);
+    },
+  );
+
   testWidgets('floating bottom navigation preserves all five destinations', (
     tester,
   ) async {

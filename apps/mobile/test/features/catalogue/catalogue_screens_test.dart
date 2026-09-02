@@ -16,8 +16,10 @@ import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dar
 import 'package:toby_tv/features/catalogue/presentation/series_details_screen.dart';
 import 'package:toby_tv/features/catalogue/presentation/widgets/catalogue_artwork.dart';
 import 'package:toby_tv/features/catalogue/presentation/widgets/catalogue_home_widgets.dart';
+import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 
+import '../discovery/discovery_test_repository.dart';
 import 'catalogue_test_repository.dart';
 
 const profile = ViewingProfile(id: 'profile-1', name: 'Toby Viewer');
@@ -766,7 +768,12 @@ Future<void> _pumpScreen(
   await tester.pumpWidget(
     ProviderScope(
       key: UniqueKey(),
-      overrides: [catalogueRepositoryProvider.overrideWithValue(repository)],
+      overrides: [
+        catalogueRepositoryProvider.overrideWithValue(repository),
+        discoveryRepositoryProvider.overrideWithValue(
+          FakeDiscoveryRepository(),
+        ),
+      ],
       child: MaterialApp(
         theme: AppTheme.dark,
         builder: (context, child) => MediaQuery(

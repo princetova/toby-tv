@@ -31,6 +31,7 @@ const movie = CatalogueTitle(
   playbackAvailable: true,
   genres: [],
 );
+const downloadOwner = LocalDownloadOwnerScope(accountId: 'account-a');
 
 void main() {
   testWidgets('Movie details offers exactly three download qualities', (
@@ -40,6 +41,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          localDownloadOwnerScopeProvider.overrideWithValue(downloadOwner),
           catalogueRepositoryProvider.overrideWithValue(
             FakeCatalogueRepository(items: const [movie]),
           ),
@@ -97,6 +99,7 @@ void main() {
     final hostKey = GlobalKey<_DetailsHostState>();
     final container = ProviderContainer(
       overrides: [
+        localDownloadOwnerScopeProvider.overrideWithValue(downloadOwner),
         catalogueRepositoryProvider.overrideWithValue(
           FakeCatalogueRepository(items: const [movie]),
         ),
@@ -171,6 +174,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          localDownloadOwnerScopeProvider.overrideWithValue(downloadOwner),
           catalogueRepositoryProvider.overrideWithValue(
             FakeCatalogueRepository(items: const [movie]),
           ),

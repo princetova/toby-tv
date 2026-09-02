@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'download_diagnostics.dart';
 import 'download_session.dart';
 
@@ -20,6 +22,7 @@ class LocalDownloadRecord {
     required this.progress,
     required this.bytesReceived,
     required this.createdAt,
+    this.ownerAccountId,
     this.totalBytes,
     this.localFilePath,
     this.completedAt,
@@ -48,6 +51,7 @@ class LocalDownloadRecord {
       totalBytes: totalBytes != null && totalBytes > 0 ? totalBytes : null,
       localFilePath: json['localFilePath'] as String?,
       createdAt: createdAt,
+      ownerAccountId: _nonEmptyString(json['ownerAccountId']),
       completedAt: completedAtValue == null
           ? null
           : DateTime.parse(completedAtValue),
@@ -60,6 +64,12 @@ class LocalDownloadRecord {
   static String stableId(String titleId, DownloadQuality quality) =>
       '$titleId:${quality.apiValue}';
 
+  static String ownedId(
+    LocalDownloadOwnerScope owner,
+    String titleId,
+    DownloadQuality quality,
+  ) => '${owner.storageNamespace}:${stableId(titleId, quality)}';
+
   final String id;
   final String titleId;
   final String title;
@@ -70,6 +80,7 @@ class LocalDownloadRecord {
   final int? totalBytes;
   final String? localFilePath;
   final DateTime createdAt;
+  final String? ownerAccountId;
   final DateTime? completedAt;
   final String? failureMessage;
   final DownloadFailureCode? failureCode;
@@ -100,6 +111,7 @@ class LocalDownloadRecord {
         ? this.localFilePath
         : localFilePath as String?,
     createdAt: createdAt,
+    ownerAccountId: ownerAccountId,
     completedAt: identical(completedAt, _unset)
         ? this.completedAt
         : completedAt as DateTime?,
@@ -125,12 +137,38 @@ class LocalDownloadRecord {
     if (totalBytes != null) 'totalBytes': totalBytes,
     if (localFilePath != null) 'localFilePath': localFilePath,
     'createdAt': createdAt.toUtc().toIso8601String(),
+    if (ownerAccountId != null) 'ownerAccountId': ownerAccountId,
     if (completedAt != null)
       'completedAt': completedAt!.toUtc().toIso8601String(),
     if (failureMessage != null) 'failureMessage': failureMessage,
     if (failureCode != null) 'failureCode': failureCode!.wireValue,
     if (failureDetail != null) 'failureDetail': failureDetail,
   };
+}
+
+class LocalDownloadOwnerScope {
+  const LocalDownloadOwnerScope({required this.accountId});
+
+  final String accountId;
+
+  String get storageNamespace =>
+      base64Url.encode(utf8.encode(accountId)).replaceAll('=', '');
+
+  bool owns(LocalDownloadRecord record) =>
+      record.ownerAccountId != null && record.ownerAccountId == accountId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LocalDownloadOwnerScope && other.accountId == accountId;
+
+  @override
+  int get hashCode => accountId.hashCode;
+}
+
+String? _nonEmptyString(Object? value) {
+  if (value is! String) return null;
+  final normalized = value.trim();
+  return normalized.isEmpty ? null : normalized;
 }
 
 const _unset = Object();
