@@ -22,6 +22,7 @@ class ManageProfileScreen extends ConsumerStatefulWidget {
 class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
+  late final TextEditingController _bioController;
   var _saving = false;
   String? _error;
 
@@ -29,11 +30,13 @@ class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.profile.name);
+    _bioController = TextEditingController(text: widget.profile.bio);
   }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _bioController.dispose();
     super.dispose();
   }
 
@@ -46,7 +49,7 @@ class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
     try {
       await ref
           .read(viewingProfileControllerProvider.notifier)
-          .updateName(_nameController.text);
+          .updateProfile(name: _nameController.text, bio: _bioController.text);
       if (mounted) {
         Navigator.of(context).pop();
       }
@@ -119,6 +122,24 @@ class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
                       },
                       onChanged: (_) => setState(() {}),
                       onFieldSubmitted: (_) => _save(),
+                    ),
+                    const SizedBox(height: AppSpacing.small),
+                    TextFormField(
+                      key: const ValueKey('profile-bio-field'),
+                      controller: _bioController,
+                      enabled: !_saving,
+                      minLines: 3,
+                      maxLines: 5,
+                      maxLength: 200,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        labelText: 'Public bio (optional)',
+                        hintText: 'A short introduction for other viewers',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (value) => (value?.runes.length ?? 0) > 200
+                          ? 'Use 200 characters or fewer.'
+                          : null,
                     ),
                     if (_error != null) ...[
                       const SizedBox(height: AppSpacing.small),

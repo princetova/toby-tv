@@ -60,36 +60,39 @@ void main() {
     );
   });
 
-  test('offline startup restores profile without a repository request', () async {
-    final repository = _FakeProfileRepository(
-      error: const AuthApiException(
-        code: 'NETWORK_ERROR',
-        message: 'Unexpected network request.',
-      ),
-    );
-    final cache = _MemoryOfflineSessionCache(
-      const OfflineSessionSnapshot(
-        firebaseUid: 'firebase-user-1',
-        user: user,
-        profile: ViewingProfile(id: 'profile-1', name: 'Toby Viewer'),
-      ),
-    );
-    final container = ProviderContainer(
-      overrides: [
-        authControllerProvider.overrideWith(_OfflineController.new),
-        viewingProfileRepositoryProvider.overrideWithValue(repository),
-        offlineSessionCacheProvider.overrideWithValue(cache),
-      ],
-    );
-    addTearDown(container.dispose);
+  test(
+    'offline startup restores profile without a repository request',
+    () async {
+      final repository = _FakeProfileRepository(
+        error: const AuthApiException(
+          code: 'NETWORK_ERROR',
+          message: 'Unexpected network request.',
+        ),
+      );
+      final cache = _MemoryOfflineSessionCache(
+        const OfflineSessionSnapshot(
+          firebaseUid: 'firebase-user-1',
+          user: user,
+          profile: ViewingProfile(id: 'profile-1', name: 'Toby Viewer'),
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          authControllerProvider.overrideWith(_OfflineController.new),
+          viewingProfileRepositoryProvider.overrideWithValue(repository),
+          offlineSessionCacheProvider.overrideWithValue(cache),
+        ],
+      );
+      addTearDown(container.dispose);
 
-    final profile = await container.read(
-      viewingProfileControllerProvider.future,
-    );
+      final profile = await container.read(
+        viewingProfileControllerProvider.future,
+      );
 
-    expect(profile.id, 'profile-1');
-    expect(repository.getCalls, 0);
-  });
+      expect(profile.id, 'profile-1');
+      expect(repository.getCalls, 0);
+    },
+  );
 }
 
 ProviderContainer _container(_FakeProfileRepository repository) {
@@ -144,8 +147,8 @@ class _FakeProfileRepository implements ViewingProfileRepository {
   }
 
   @override
-  Future<ViewingProfile> update({required String name}) async {
-    return existing = ViewingProfile(id: existing!.id, name: name);
+  Future<ViewingProfile> update({required String name, String? bio}) async {
+    return existing = ViewingProfile(id: existing!.id, name: name, bio: bio);
   }
 }
 

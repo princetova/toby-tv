@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../profile/presentation/widgets/profile_avatar.dart';
+import '../../profile/presentation/public_profile_screen.dart';
 import '../application/comment_controller.dart';
 import '../domain/comment_models.dart';
 
@@ -230,15 +231,24 @@ class _CommentTile extends ConsumerWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _CommentAvatar(author: comment.author),
+              _CommentAvatar(
+                author: comment.author,
+                onTap: comment.author.publicProfileId == null
+                    ? null
+                    : () => _openPublicProfile(context),
+                key: ValueKey('comment-author-avatar-${comment.id}'),
+              ),
               const SizedBox(width: AppSpacing.small),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      comment.author.displayName,
-                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    _CommentAuthorName(
+                      author: comment.author,
+                      onTap: comment.author.publicProfileId == null
+                          ? null
+                          : () => _openPublicProfile(context),
+                      key: ValueKey('comment-author-name-${comment.id}'),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -343,6 +353,16 @@ class _CommentTile extends ConsumerWidget {
     final body = await _bodyDialog(context, title: 'Reply');
     if (body == null) return;
     await _run(controller.reply(root, body), 'Your reply could not be posted.');
+  }
+
+  void _openPublicProfile(BuildContext context) {
+    final publicProfileId = comment.author.publicProfileId;
+    if (publicProfileId == null) return;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PublicProfileScreen(publicProfileId: publicProfileId),
+      ),
+    );
   }
 
   Future<void> _handleMenu(
@@ -483,16 +503,62 @@ class _Replies extends ConsumerWidget {
 }
 
 class _CommentAvatar extends StatelessWidget {
-  const _CommentAvatar({required this.author});
+  const _CommentAvatar({required this.author, this.onTap, super.key});
   final CommentAuthor author;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => ProfileAvatar(
-    name: author.displayName,
-    avatarRef: author.avatarRef,
-    size: 40,
-    showBorder: false,
+  Widget build(BuildContext context) => Semantics(
+    button: onTap != null,
+    label: onTap == null ? null : 'Open ${author.displayName} profile',
+    child: InkResponse(
+      onTap: onTap,
+      radius: 28,
+      child: SizedBox.square(
+        dimension: 48,
+        child: Center(
+          child: ProfileAvatar(
+            name: author.displayName,
+            avatarRef: author.avatarRef,
+            size: 40,
+            showBorder: false,
+          ),
+        ),
+      ),
+    ),
   );
+}
+
+class _CommentAuthorName extends StatelessWidget {
+  const _CommentAuthorName({
+    required this.author,
+    required this.onTap,
+    super.key,
+  });
+
+  final CommentAuthor author;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = Text(
+      author.displayName,
+      style: const TextStyle(fontWeight: FontWeight.w800),
+    );
+    if (onTap == null) return name;
+    return Semantics(
+      button: true,
+      label: 'Open ${author.displayName} profile',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Align(alignment: Alignment.centerLeft, child: name),
+        ),
+      ),
+    );
+  }
 }
 
 class _CommentsLoading extends StatelessWidget {

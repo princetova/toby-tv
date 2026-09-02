@@ -43,7 +43,8 @@ describe("CommentService", () => {
     expect(created.body).toBe("Great movie");
     expect(created.parentCommentId).toBeNull();
     expect(created.ownedByViewer).toBe(true);
-    expect(created.author).not.toHaveProperty("profileRef");
+    expect(created.author.publicProfileId).toBeTypeOf("string");
+    expect(created.author).not.toHaveProperty("profileId");
     expect(repository.comments).toHaveLength(1);
   });
 
@@ -167,6 +168,11 @@ describe("CommentService", () => {
 
     expect(deleted.body).toBe("Comment deleted");
     expect(deleted.deleted).toBe(true);
+    expect(deleted.author).toEqual({
+      publicProfileId: null,
+      displayName: "Former viewer",
+      avatarRef: null,
+    });
     expect(page.items[0]?.body).toBe("Comment deleted");
     expect(replies.items[0]?.body).toBe("Reply remains");
   });
@@ -525,8 +531,10 @@ class MemoryCommentRepository implements CommentRepository {
       parentCommentId: comment.parentCommentId,
       body: deleted ? "Comment deleted" : comment.body,
       author: {
-        displayName:
-          comment.profileId === this.profiles.get(viewerA.uid)
+        publicProfileId: deleted ? null : `${comment.profileId}-public`,
+        displayName: deleted
+          ? "Former viewer"
+          : comment.profileId === this.profiles.get(viewerA.uid)
             ? "Viewer A"
             : "Viewer B",
         avatarRef: null,

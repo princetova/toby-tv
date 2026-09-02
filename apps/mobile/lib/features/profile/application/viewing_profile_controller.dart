@@ -5,6 +5,7 @@ import '../../auth/domain/auth_models.dart';
 import '../../product/application/offline_session_cache.dart';
 import '../data/viewing_profile_repository.dart';
 import '../domain/viewing_profile.dart';
+import 'public_profile_controller.dart';
 
 final viewingProfileRepositoryProvider = Provider<ViewingProfileRepository>(
   (ref) => HttpViewingProfileRepository(
@@ -70,6 +71,13 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
   }
 
   Future<ViewingProfile> updateName(String name) async {
+    return updateProfile(name: name, bio: state.value?.bio);
+  }
+
+  Future<ViewingProfile> updateProfile({
+    required String name,
+    required String? bio,
+  }) async {
     final normalized = name.trim();
     if (normalized.isEmpty || normalized.runes.length > 80) {
       throw const AuthApiException(
@@ -77,10 +85,25 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
         message: 'Profile name must contain between 1 and 80 characters.',
       );
     }
-    final updated = await _repository.update(name: normalized);
+    final normalizedBio = bio?.trim();
+    if (normalizedBio != null && normalizedBio.runes.length > 200) {
+      throw const AuthApiException(
+        code: 'INVALID_PROFILE_BIO',
+        message: 'Profile bio must contain 200 characters or fewer.',
+      );
+    }
+    final updated = await _repository.update(
+      name: normalized,
+      bio: normalizedBio == null || normalizedBio.isEmpty
+          ? null
+          : normalizedBio,
+    );
     final auth = await ref.read(authControllerProvider.future);
     await _cacheProfile(auth, updated);
     state = AsyncData(updated);
+    if (updated.publicProfileId case final publicProfileId?) {
+      ref.invalidate(publicProfileProvider(publicProfileId));
+    }
     return updated;
   }
 
@@ -101,12 +124,12 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
   Future<void> _cacheProfile(AuthState auth, ViewingProfile profile) async {
     final firebaseUid = auth.firebaseUid;
     if (firebaseUid == null) return;
-    await _offlineCache.saveProfile(
-      firebaseUid: firebaseUid,
-      profile: profile,
-    );
+    await _offlineCache.saveProfile(firebaseUid: firebaseUid, profile: profile);
   }
 
-  bool _isNetworkFailure(AuthApiException error) =>
-      const {'NETWORK_ERROR', 'NETWORK_TIMEOUT', 'OFFLINE'}.contains(error.code);
+  bool _isNetworkFailure(AuthApiException error) => const {
+    'NETWORK_ERROR',
+    'NETWORK_TIMEOUT',
+    'OFFLINE',
+  }.contains(error.code);
 }

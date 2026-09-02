@@ -387,9 +387,14 @@ void main() {
       find.byKey(const ValueKey('profile-name-field')),
       'Updated Viewer',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey('profile-bio-field')),
+      'Film night regular.',
+    );
     await tester.tap(find.text('Save profile'));
     await tester.pumpAndSettle();
     expect(controller.updatedName, 'Updated Viewer');
+    expect(controller.updatedBio, 'Film night regular.');
     expect(find.byType(ManageProfileScreen), findsNothing);
 
     await tester.tap(find.text('More'));
@@ -613,6 +618,7 @@ class _FailingProfileController extends ViewingProfileController {
 
 class _ProfileController extends ViewingProfileController {
   String? updatedName;
+  String? updatedBio;
 
   @override
   Future<ViewingProfile> build() async => profile;
@@ -621,6 +627,22 @@ class _ProfileController extends ViewingProfileController {
   Future<ViewingProfile> updateName(String name) async {
     updatedName = name.trim();
     final updated = ViewingProfile(id: profile.id, name: name.trim());
+    state = AsyncData(updated);
+    return updated;
+  }
+
+  @override
+  Future<ViewingProfile> updateProfile({
+    required String name,
+    required String? bio,
+  }) async {
+    updatedName = name.trim();
+    updatedBio = bio?.trim();
+    final updated = ViewingProfile(
+      id: profile.id,
+      name: name.trim(),
+      bio: updatedBio,
+    );
     state = AsyncData(updated);
     return updated;
   }

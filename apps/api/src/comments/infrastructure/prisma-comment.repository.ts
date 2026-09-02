@@ -29,7 +29,9 @@ const commentSelect = (viewerProfileId: string) =>
     createdAt: true,
     updatedAt: true,
     profileId: true,
-    profile: { select: { id: true, name: true, avatarKey: true } },
+    profile: {
+      select: { publicId: true, name: true, avatarKey: true },
+    },
     likes: {
       where: { profileId: viewerProfileId },
       select: { profileId: true },
@@ -283,8 +285,9 @@ function mapComment(row: CommentRow, viewerProfileId: string): ViewerComment {
     parentCommentId: row.parentCommentId,
     body: deleted ? 'Comment deleted' : row.body,
     author: {
-      displayName: row.profile.name,
-      avatarRef: row.profile.avatarKey,
+      publicProfileId: deleted ? null : row.profile.publicId,
+      displayName: deleted ? 'Former viewer' : row.profile.name,
+      avatarRef: deleted ? null : row.profile.avatarKey,
     },
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

@@ -20,13 +20,19 @@ enum CommentReportReason {
 }
 
 class CommentAuthor {
-  const CommentAuthor({required this.displayName, this.avatarRef});
+  const CommentAuthor({
+    required this.displayName,
+    this.publicProfileId,
+    this.avatarRef,
+  });
 
   factory CommentAuthor.fromJson(Map<String, dynamic> json) => CommentAuthor(
+    publicProfileId: json['publicProfileId'] as String?,
     displayName: json['displayName'] as String,
     avatarRef: json['avatarRef'] as String?,
   );
 
+  final String? publicProfileId;
   final String displayName;
   final String? avatarRef;
 }

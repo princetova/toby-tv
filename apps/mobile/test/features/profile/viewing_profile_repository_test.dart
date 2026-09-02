@@ -93,7 +93,7 @@ void main() {
     final fixture = _Fixture((request, requestNumber) async {
       expect(request.method, 'PATCH');
       expect(request.headers['authorization'], 'Bearer cached-token');
-      expect(jsonDecode(request.body), {'name': 'Updated Viewer'});
+      expect(jsonDecode(request.body), {'name': 'Updated Viewer', 'bio': null});
       return _profileResponse(name: 'Updated Viewer');
     });
 
@@ -117,6 +117,23 @@ void main() {
     expect(profile.name, 'Updated Viewer');
     expect(fixture.requests, 2);
     expect(fixture.firebase.forceRefreshValues, [false, true]);
+  });
+
+  test('profile update sends the bounded public bio', () async {
+    final fixture = _Fixture((request, requestNumber) async {
+      expect(jsonDecode(request.body), {
+        'name': 'Updated Viewer',
+        'bio': 'Film night regular.',
+      });
+      return _profileResponse(name: 'Updated Viewer');
+    });
+
+    await fixture.repository.update(
+      name: 'Updated Viewer',
+      bio: 'Film night regular.',
+    );
+
+    expect(fixture.requests, 1);
   });
 }
 

@@ -6,7 +6,7 @@ import '../domain/viewing_profile.dart';
 abstract interface class ViewingProfileRepository {
   Future<ViewingProfile> get();
   Future<ViewingProfile> create({required String name});
-  Future<ViewingProfile> update({required String name});
+  Future<ViewingProfile> update({required String name, String? bio});
 }
 
 class HttpViewingProfileRepository implements ViewingProfileRepository {
@@ -37,9 +37,12 @@ class HttpViewingProfileRepository implements ViewingProfileRepository {
   }
 
   @override
-  Future<ViewingProfile> update({required String name}) async {
+  Future<ViewingProfile> update({required String name, String? bio}) async {
     final body = await _withTokenRefresh(
-      (token) => _client.patch('profile', {'name': name}, bearerToken: token),
+      (token) => _client.patch('profile', {
+        'name': name,
+        'bio': bio,
+      }, bearerToken: token),
     );
     return ViewingProfile.fromJson(body);
   }

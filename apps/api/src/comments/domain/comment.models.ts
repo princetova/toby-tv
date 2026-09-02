@@ -8,6 +8,7 @@ export type CommentReportReason =
   | 'OTHER';
 
 export interface CommentAuthor {
+  readonly publicProfileId: string | null;
   readonly displayName: string;
   readonly avatarRef: string | null;
 }

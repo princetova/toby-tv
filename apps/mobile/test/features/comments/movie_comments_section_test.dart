@@ -9,6 +9,9 @@ import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dar
 import 'package:toby_tv/features/comments/application/comment_controller.dart';
 import 'package:toby_tv/features/comments/domain/comment_models.dart';
 import 'package:toby_tv/features/comments/presentation/movie_comments_section.dart';
+import 'package:toby_tv/features/profile/application/public_profile_controller.dart';
+import 'package:toby_tv/features/profile/data/public_profile_repository.dart';
+import 'package:toby_tv/features/profile/domain/public_profile.dart';
 
 import '../catalogue/catalogue_test_repository.dart';
 import 'comment_test_repository.dart';
@@ -119,6 +122,64 @@ void main() {
     },
   );
 
+  testWidgets('comment avatar opens profile and Back preserves comment state', (
+    tester,
+  ) async {
+    final root = comment(
+      'root',
+      body: 'Open my profile',
+      publicProfileId: 'public-a',
+      authorName: 'Viewer A',
+    );
+    final comments = FakeCommentRepository(
+      onComments: (_, _) async => CommentPage(items: [root], totalCount: 1),
+    );
+    final profiles = _FakePublicProfileRepository();
+    await _pumpSection(tester, comments, publicProfiles: profiles);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('comment-author-avatar-root')));
+    await tester.pumpAndSettle();
+    expect(find.text('Viewer Profile'), findsOneWidget);
+    expect(profiles.calls, ['public-a']);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Open my profile'), findsOneWidget);
+    expect(comments.commentCalls, hasLength(1));
+  });
+
+  testWidgets('comment name and reply author both open the correct profile', (
+    tester,
+  ) async {
+    final root = comment('root', replyCount: 1, publicProfileId: 'public-a');
+    final reply = comment(
+      'reply',
+      parentCommentId: root.id,
+      publicProfileId: 'public-b',
+      authorName: 'Viewer B',
+    );
+    final comments = FakeCommentRepository(
+      onComments: (_, _) async => CommentPage(items: [root], totalCount: 1),
+      onReplies: (_, _) async => CommentPage(items: [reply]),
+    );
+    final profiles = _FakePublicProfileRepository();
+    await _pumpSection(tester, comments, publicProfiles: profiles);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('comment-author-name-root')));
+    await tester.pumpAndSettle();
+    expect(profiles.calls, ['public-a']);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('comment-replies-root')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('comment-author-name-reply')));
+    await tester.pumpAndSettle();
+    expect(profiles.calls, ['public-a', 'public-b']);
+  });
+
   testWidgets('Like responds optimistically and rapid taps mutate once', (
     tester,
   ) async {
@@ -183,10 +244,15 @@ void main() {
 
 Future<void> _pumpSection(
   WidgetTester tester,
-  FakeCommentRepository repository,
-) => tester.pumpWidget(
+  FakeCommentRepository repository, {
+  PublicProfileRepository? publicProfiles,
+}) => tester.pumpWidget(
   ProviderScope(
-    overrides: [commentRepositoryProvider.overrideWithValue(repository)],
+    overrides: [
+      commentRepositoryProvider.overrideWithValue(repository),
+      if (publicProfiles != null)
+        publicProfileRepositoryProvider.overrideWithValue(publicProfiles),
+    ],
     child: MaterialApp(
       theme: AppTheme.dark,
       home: const Scaffold(
@@ -197,3 +263,17 @@ Future<void> _pumpSection(
     ),
   ),
 );
+
+class _FakePublicProfileRepository implements PublicProfileRepository {
+  final calls = <String>[];
+
+  @override
+  Future<PublicProfile> get(String publicProfileId) async {
+    calls.add(publicProfileId);
+    return PublicProfile(
+      publicProfileId: publicProfileId,
+      displayName: publicProfileId == 'public-b' ? 'Viewer B' : 'Viewer A',
+      isViewer: false,
+    );
+  }
+}

@@ -1,23 +1,19 @@
 import 'package:toby_tv/features/comments/data/comment_repository.dart';
 import 'package:toby_tv/features/comments/domain/comment_models.dart';
 
-typedef CommentsHandler = Future<CommentPage> Function(
-  CommentSort sort,
-  String? cursor,
-);
-typedef RepliesHandler = Future<CommentPage> Function(
-  String commentId,
-  String? cursor,
-);
+typedef CommentsHandler =
+    Future<CommentPage> Function(CommentSort sort, String? cursor);
+typedef RepliesHandler =
+    Future<CommentPage> Function(String commentId, String? cursor);
 
 class FakeCommentRepository implements CommentRepository {
   FakeCommentRepository({
     CommentsHandler? onComments,
     RepliesHandler? onReplies,
-  }) : onComments = onComments ??
+  }) : onComments =
+           onComments ??
            ((_, _) async => const CommentPage(items: [], totalCount: 0)),
-       onReplies = onReplies ??
-           ((_, _) async => const CommentPage(items: []));
+       onReplies = onReplies ?? ((_, _) async => const CommentPage(items: []));
 
   CommentsHandler onComments;
   RepliesHandler onReplies;
@@ -119,6 +115,8 @@ MovieComment comment(
   bool edited = false,
   bool deleted = false,
   DateTime? createdAt,
+  String? publicProfileId,
+  String authorName = 'Toby Viewer',
 }) {
   final timestamp = createdAt ?? DateTime.utc(2026, 9, 1, 12);
   return MovieComment(
@@ -126,7 +124,10 @@ MovieComment comment(
     titleId: titleId,
     parentCommentId: parentCommentId,
     body: body ?? 'Comment $id',
-    author: const CommentAuthor(displayName: 'Toby Viewer'),
+    author: CommentAuthor(
+      publicProfileId: publicProfileId ?? 'public-$id',
+      displayName: authorName,
+    ),
     createdAt: timestamp,
     updatedAt: timestamp,
     edited: edited,
