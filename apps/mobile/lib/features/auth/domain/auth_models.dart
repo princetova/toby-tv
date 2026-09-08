@@ -1,4 +1,9 @@
-enum AuthStatus { unauthenticated, awaitingVerification, authenticated }
+enum AuthStatus {
+  unauthenticated,
+  awaitingVerification,
+  accountSetupRequired,
+  authenticated,
+}
 
 class AuthUser {
   const AuthUser({
@@ -35,6 +40,15 @@ class AuthState {
   const AuthState.awaitingVerification({required String email})
     : this._(status: AuthStatus.awaitingVerification, pendingEmail: email);
 
+  const AuthState.accountSetupRequired({
+    required String email,
+    required String firebaseUid,
+  }) : this._(
+         status: AuthStatus.accountSetupRequired,
+         pendingEmail: email,
+         firebaseUid: firebaseUid,
+       );
+
   const AuthState.authenticated(
     AuthUser user, {
     String? firebaseUid,
@@ -53,6 +67,7 @@ class AuthState {
   final bool isOffline;
 
   bool get isAuthenticated => status == AuthStatus.authenticated;
+  bool get requiresAccountSetup => status == AuthStatus.accountSetupRequired;
 }
 
 class AuthApiException implements Exception {

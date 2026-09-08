@@ -264,6 +264,7 @@ class _ProfileEntryAction extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     ProfileAvatar(
+                      identityKey: profile.id,
                       name: profile.name,
                       avatarRef: profile.avatarKey,
                       size: avatarSize,

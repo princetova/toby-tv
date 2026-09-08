@@ -9,12 +9,10 @@ import {
 
 export interface CreateProfileRequest {
   readonly name: string;
-  readonly avatarKey?: string;
 }
 
 export interface UpdateProfileRequest {
   readonly name?: string;
-  readonly avatarKey?: string | null;
   readonly bio?: string | null;
 }
 
@@ -44,10 +42,13 @@ export class ProfileService {
       return await this.repository.create({
         firebaseUid: identity.uid,
         name: input.name.trim(),
-        avatarKey: input.avatarKey ?? null,
+        avatarKey: null,
       });
     } catch (error) {
-      if (error instanceof Error && error.message === 'PROFILE_ALREADY_EXISTS') {
+      if (
+        error instanceof Error &&
+        error.message === 'PROFILE_ALREADY_EXISTS'
+      ) {
         throw new ApiHttpException(
           'VIEWING_PROFILE_ALREADY_EXISTS',
           'This account already has its viewing profile.',
@@ -96,7 +97,6 @@ export class ProfileService {
     const profile = await this.repository.update({
       firebaseUid: identity.uid,
       ...(input.name === undefined ? {} : { name: input.name.trim() }),
-      ...(input.avatarKey === undefined ? {} : { avatarKey: input.avatarKey }),
       ...(input.bio === undefined
         ? {}
         : { bio: input.bio === null ? null : input.bio.trim() || null }),

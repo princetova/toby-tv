@@ -1,5 +1,6 @@
 import 'package:toby_tv/features/comments/data/comment_repository.dart';
 import 'package:toby_tv/features/comments/domain/comment_models.dart';
+import 'package:toby_tv/features/social_media/domain/social_media_asset.dart';
 
 typedef CommentsHandler =
     Future<CommentPage> Function(CommentSort sort, String? cursor);
@@ -18,7 +19,19 @@ class FakeCommentRepository implements CommentRepository {
   CommentsHandler onComments;
   RepliesHandler onReplies;
   Future<MovieComment> Function(String titleId, String body)? onCreate;
+  Future<MovieComment> Function(
+    String titleId,
+    String body,
+    SocialMediaAsset? media,
+  )?
+  onCreateMedia;
   Future<MovieComment> Function(String commentId, String body)? onReply;
+  Future<MovieComment> Function(
+    String commentId,
+    String body,
+    SocialMediaAsset? media,
+  )?
+  onReplyMedia;
   Future<MovieComment> Function(String commentId, String body)? onEdit;
   Future<MovieComment> Function(String commentId)? onDelete;
   Future<MovieComment> Function(String commentId, bool liked)? onSetLiked;
@@ -27,7 +40,9 @@ class FakeCommentRepository implements CommentRepository {
   final List<(CommentSort, String?)> commentCalls = [];
   final List<(String, String?)> replyCalls = [];
   final List<(String, String)> createCalls = [];
+  final List<SocialMediaAsset?> createMediaCalls = [];
   final List<(String, String)> replyMutationCalls = [];
+  final List<SocialMediaAsset?> replyMediaCalls = [];
   final List<(String, String)> editCalls = [];
   final List<String> deleteCalls = [];
   final List<(String, bool)> likeCalls = [];
@@ -55,23 +70,41 @@ class FakeCommentRepository implements CommentRepository {
   }
 
   @override
-  Future<MovieComment> create(String titleId, String body) {
+  Future<MovieComment> create(
+    String titleId,
+    String body, {
+    SocialMediaAsset? media,
+  }) {
     createCalls.add((titleId, body));
+    createMediaCalls.add(media);
+    final mediaHandler = onCreateMedia;
+    if (mediaHandler != null) return mediaHandler(titleId, body, media);
     final handler = onCreate;
     if (handler == null) throw StateError('create not configured');
     return handler(titleId, body);
   }
 
   @override
-  Future<MovieComment> reply(String commentId, String body) {
+  Future<MovieComment> reply(
+    String commentId,
+    String body, {
+    SocialMediaAsset? media,
+  }) {
     replyMutationCalls.add((commentId, body));
+    replyMediaCalls.add(media);
+    final mediaHandler = onReplyMedia;
+    if (mediaHandler != null) return mediaHandler(commentId, body, media);
     final handler = onReply;
     if (handler == null) throw StateError('reply not configured');
     return handler(commentId, body);
   }
 
   @override
-  Future<MovieComment> edit(String commentId, String body) {
+  Future<MovieComment> edit(
+    String commentId,
+    String body, {
+    bool removeMedia = false,
+  }) {
     editCalls.add((commentId, body));
     final handler = onEdit;
     if (handler == null) throw StateError('edit not configured');
@@ -117,6 +150,7 @@ MovieComment comment(
   DateTime? createdAt,
   String? publicProfileId,
   String authorName = 'Toby Viewer',
+  SocialMediaAsset? media,
 }) {
   final timestamp = createdAt ?? DateTime.utc(2026, 9, 1, 12);
   return MovieComment(
@@ -124,6 +158,7 @@ MovieComment comment(
     titleId: titleId,
     parentCommentId: parentCommentId,
     body: body ?? 'Comment $id',
+    media: media,
     author: CommentAuthor(
       publicProfileId: publicProfileId ?? 'public-$id',
       displayName: authorName,

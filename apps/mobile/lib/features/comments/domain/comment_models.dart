@@ -1,3 +1,5 @@
+import '../../social_media/domain/social_media_asset.dart';
+
 enum CommentSort {
   newest('Newest', 'NEWEST'),
   top('Top', 'TOP');
@@ -52,6 +54,7 @@ class MovieComment {
     required this.likedByViewer,
     required this.ownedByViewer,
     this.parentCommentId,
+    this.media,
   });
 
   factory MovieComment.fromJson(Map<String, dynamic> json) => MovieComment(
@@ -59,6 +62,9 @@ class MovieComment {
     titleId: json['titleId'] as String,
     parentCommentId: json['parentCommentId'] as String?,
     body: json['body'] as String,
+    media: json['media'] == null
+        ? null
+        : SocialMediaAsset.fromJson(json['media'] as Map<String, dynamic>),
     author: CommentAuthor.fromJson(json['author'] as Map<String, dynamic>),
     createdAt: DateTime.parse(json['createdAt'] as String),
     updatedAt: DateTime.parse(json['updatedAt'] as String),
@@ -74,6 +80,7 @@ class MovieComment {
   final String titleId;
   final String? parentCommentId;
   final String body;
+  final SocialMediaAsset? media;
   final CommentAuthor author;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -93,11 +100,14 @@ class MovieComment {
     int? replyCount,
     bool? likedByViewer,
     bool? ownedByViewer,
+    SocialMediaAsset? media,
+    bool clearMedia = false,
   }) => MovieComment(
     id: id,
     titleId: titleId,
     parentCommentId: parentCommentId,
     body: body ?? this.body,
+    media: clearMedia ? null : media ?? this.media,
     author: author,
     createdAt: createdAt,
     updatedAt: updatedAt ?? this.updatedAt,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { FirebaseIdentity } from "../src/auth/domain/auth.models.js";
 import { AccessTokenGuard } from "../src/auth/presentation/access-token.guard.js";
@@ -19,6 +19,7 @@ import type {
 import { CommentController } from "../src/comments/presentation/comment.controller.js";
 import { ApiHttpException } from "../src/common/http/api-http.exception.js";
 import { NoStoreInterceptor } from "../src/common/http/no-store.interceptor.js";
+import { SocialMediaService } from "../src/social-media/application/social-media.service.js";
 
 const movieId = "10000000-0000-4000-8000-000000000001";
 const otherMovieId = "20000000-0000-4000-8000-000000000001";
@@ -34,6 +35,143 @@ const viewerB: FirebaseIdentity = {
 };
 
 describe("CommentService", () => {
+  it.each([
+    ["GIF", "TENOR"],
+    ["STICKER", "TOBY_TV"],
+  ] as const)("creates canonical %s-only comments", async (type, provider) => {
+    const repository = new MemoryCommentRepository();
+    const resolve = vi.fn().mockResolvedValue(media(type));
+    const service = new CommentService(
+      repository,
+      { resolve } as unknown as SocialMediaService,
+    );
+
+    const created = await service.create(viewerA, movieId, {
+      media: { type, provider, mediaId: `${type.toLowerCase()}-1` },
+    });
+
+    expect(created.body).toBe("");
+    expect(created.media).toEqual(media(type));
+    expect(resolve).toHaveBeenCalledWith({
+      type,
+      provider,
+      mediaId: `${type.toLowerCase()}-1`,
+    });
+  });
+
+  it("supports text plus media and reads persisted media without resolving again", async () => {
+    const repository = new MemoryCommentRepository();
+    const resolve = vi.fn().mockResolvedValue(media("GIF"));
+    const service = new CommentService(
+      repository,
+      { resolve } as unknown as SocialMediaService,
+    );
+    await service.create(viewerA, movieId, {
+      body: "Perfect reaction",
+      media: { type: "GIF", provider: "TENOR", mediaId: "gif-1" },
+    });
+
+    const page = await service.list(viewerA, movieId, {
+      limit: 20,
+      sort: "NEWEST",
+    });
+    expect(page.items[0]?.body).toBe("Perfect reaction");
+    expect(page.items[0]?.media?.mediaId).toBe("gif-1");
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports text plus a canonical sticker", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(
+      repository,
+      {
+        resolve: vi.fn().mockResolvedValue(media("STICKER")),
+      } as unknown as SocialMediaService,
+    );
+
+    const created = await service.create(viewerA, movieId, {
+      body: "Absolute cinema",
+      media: { type: "STICKER", provider: "TOBY_TV", mediaId: "sticker-1" },
+    });
+
+    expect(created.body).toBe("Absolute cinema");
+    expect(created.media?.type).toBe("STICKER");
+  });
+
+  it("rejects empty content and does not persist failed media resolution", async () => {
+    const repository = new MemoryCommentRepository();
+    const resolve = vi.fn().mockRejectedValue(
+      new ApiHttpException(
+        "SOCIAL_MEDIA_UNAVAILABLE",
+        "This media item is unavailable.",
+        404,
+      ),
+    );
+    const service = new CommentService(
+      repository,
+      { resolve } as unknown as SocialMediaService,
+    );
+
+    await expectCode(
+      service.create(viewerA, movieId, {}),
+      "COMMENT_BODY_INVALID",
+      400,
+    );
+    await expectCode(
+      service.create(viewerA, movieId, {
+        media: { type: "GIF", provider: "TENOR", mediaId: "invalid" },
+      }),
+      "SOCIAL_MEDIA_UNAVAILABLE",
+      404,
+    );
+    expect(repository.comments).toHaveLength(0);
+  });
+
+  it("creates media replies and delete tombstones redact persisted media", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(
+      repository,
+      {
+        resolve: vi.fn().mockResolvedValue(media("STICKER")),
+      } as unknown as SocialMediaService,
+    );
+    const root = await service.create(viewerA, movieId, "Root");
+    const reply = await service.reply(viewerB, root.id, {
+      media: { type: "STICKER", provider: "TOBY_TV", mediaId: "sticker-1" },
+    });
+    expect(reply.media?.type).toBe("STICKER");
+
+    const deleted = await service.remove(viewerB, reply.id);
+    expect(deleted.body).toBe("Comment deleted");
+    expect(deleted.media).toBeNull();
+  });
+
+  it("edits text while retaining media and can explicitly remove media", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(
+      repository,
+      {
+        resolve: vi.fn().mockResolvedValue(media("GIF")),
+      } as unknown as SocialMediaService,
+    );
+    const created = await service.create(viewerA, movieId, {
+      media: { type: "GIF", provider: "TENOR", mediaId: "gif-1" },
+    });
+
+    const retained = await service.edit(viewerA, created.id, {
+      body: "Added context",
+    });
+    expect(retained.body).toBe("Added context");
+    expect(retained.media?.mediaId).toBe("gif-1");
+
+    const removed = await service.edit(viewerA, created.id, {
+      body: "Text remains",
+      removeMedia: true,
+    });
+    expect(removed.body).toBe("Text remains");
+    expect(removed.media).toBeNull();
+  });
+
   it("creates a trimmed top-level comment for the resolved profile", async () => {
     const repository = new MemoryCommentRepository();
     const service = new CommentService(repository);
@@ -363,6 +501,7 @@ class MemoryCommentRepository implements CommentRepository {
       profileId: comment.profileId,
       parentCommentId: comment.parentCommentId,
       moderationState: comment.moderationState,
+      hasMedia: comment.media !== null,
     };
   }
 
@@ -404,6 +543,7 @@ class MemoryCommentRepository implements CommentRepository {
     readonly profileId: string;
     readonly parentCommentId: string | null;
     readonly body: string;
+    readonly media?: import("../src/comments/domain/comment.models.js").CommentMediaPresentation | null;
   }): Promise<ViewerComment> {
     const createdAt = new Date(Date.UTC(2026, 8, 1, 12, this.sequence));
     const comment: MutableComment = {
@@ -412,6 +552,7 @@ class MemoryCommentRepository implements CommentRepository {
       profileId: input.profileId,
       parentCommentId: input.parentCommentId,
       body: input.body,
+      media: input.media ?? null,
       moderationState: "VISIBLE",
       createdAt,
       updatedAt: createdAt,
@@ -426,6 +567,7 @@ class MemoryCommentRepository implements CommentRepository {
     readonly viewerProfileId: string;
     readonly body: string;
     readonly editedAt: Date;
+    readonly removeMedia: boolean;
   }): Promise<ViewerComment | null> {
     const comment = this.comments.find(
       (item) =>
@@ -437,6 +579,7 @@ class MemoryCommentRepository implements CommentRepository {
     comment.body = input.body;
     comment.updatedAt = input.editedAt;
     comment.edited = true;
+    if (input.removeMedia) comment.media = null;
     return this.map(comment, input.viewerProfileId);
   }
 
@@ -452,6 +595,7 @@ class MemoryCommentRepository implements CommentRepository {
     );
     if (!comment) return null;
     comment.body = "";
+    comment.media = null;
     comment.moderationState = "DELETED";
     comment.edited = false;
     return this.map(comment, input.viewerProfileId);
@@ -530,6 +674,7 @@ class MemoryCommentRepository implements CommentRepository {
       titleId: comment.titleId,
       parentCommentId: comment.parentCommentId,
       body: deleted ? "Comment deleted" : comment.body,
+      media: deleted ? null : comment.media,
       author: {
         publicProfileId: deleted ? null : `${comment.profileId}-public`,
         displayName: deleted
@@ -567,10 +712,24 @@ interface MutableComment {
   readonly profileId: string;
   readonly parentCommentId: string | null;
   body: string;
+  media: import("../src/comments/domain/comment.models.js").CommentMediaPresentation | null;
   moderationState: "VISIBLE" | "DELETED" | "MODERATED";
   readonly createdAt: Date;
   updatedAt: Date;
   edited: boolean;
+}
+
+function media(type: "GIF" | "STICKER") {
+  return {
+    type,
+    source: type === "GIF" ? ("TENOR" as const) : ("TOBY_TV" as const),
+    mediaId: type === "GIF" ? "gif-1" : "sticker-1",
+    previewRef: `https://cdn.example/${type.toLowerCase()}-preview`,
+    mediaRef: `https://cdn.example/${type.toLowerCase()}`,
+    width: 320,
+    height: 180,
+    altText: `${type} reaction`,
+  };
 }
 
 async function expectCode(

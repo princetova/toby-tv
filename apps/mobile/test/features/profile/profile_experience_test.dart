@@ -62,46 +62,43 @@ void main() {
     expect(find.text('More'), findsOneWidget);
   });
 
-  testWidgets('profile entry uses safe artwork and saved viewing-profile state', (
-    tester,
-  ) async {
-    const savedProfile = ViewingProfile(
-      id: 'profile-saved',
-      name: 'Amina Viewer',
-      avatarKey: 'https://media.example.test/amina-avatar.webp',
-    );
-    final controller = _StaticProfileController(savedProfile);
-    await tester.pumpWidget(
-      _harness(
-        controller,
-        onSignOut: () {},
-        catalogueController: _FeaturedCatalogueController(),
-      ),
-    );
-    await tester.pump();
-    await tester.pump();
-
-    expect(find.text('Amina Viewer'), findsOneWidget);
-    expect(
-      find.byKey(
-        const ValueKey(
-          'profile-avatar-network-https://media.example.test/amina-avatar.webp',
+  testWidgets(
+    'profile entry uses safe artwork and saved viewing-profile state',
+    (tester) async {
+      const savedProfile = ViewingProfile(
+        id: 'profile-saved',
+        name: 'Amina Viewer',
+        avatarKey: 'https://media.example.test/amina-avatar.webp',
+      );
+      final controller = _StaticProfileController(savedProfile);
+      await tester.pumpWidget(
+        _harness(
+          controller,
+          onSignOut: () {},
+          catalogueController: _FeaturedCatalogueController(),
         ),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('assets/images/auth/profile_education_cube.png'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      tester.getSize(find.byKey(const ValueKey('toby-wordmark'))).width,
-      104,
-    );
-    expect(find.text('Who’s watching?'), findsNothing);
-  });
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Amina Viewer'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('profile-avatar-image-profile-saved')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          const ValueKey('assets/images/auth/profile_education_cube.png'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.getSize(find.byKey(const ValueKey('toby-wordmark'))).width,
+        104,
+      );
+      expect(find.text('Who’s watching?'), findsNothing);
+    },
+  );
 
   testWidgets('profile entry is semantic and keyboard activatable', (
     tester,
@@ -407,6 +404,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Sign Out'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign Out'));
     expect(signedOut, isTrue);

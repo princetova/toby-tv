@@ -129,6 +129,10 @@ describe('ProfileService single-profile ownership', () => {
     const service = new ProfileService(repository);
     const created = await service.create(viewer('owner'), {
       name: 'Owner',
+    });
+    // Avatar references can only enter through the verified upload service.
+    await repository.update({
+      firebaseUid: 'owner',
       avatarKey: 'https://media.example/avatar.webp',
     });
     await service.update(viewer('owner'), { bio: 'Film night regular.' });
@@ -200,10 +204,7 @@ describe('ProfileService single-profile ownership', () => {
       service.create(unverified, { name: 'Owner' }),
     ).rejects.toMatchObject({ status: 403 });
     await expect(
-      service.getPublic(
-        unverified,
-        '00000000-0000-4000-8000-000000000001',
-      ),
+      service.getPublic(unverified, '00000000-0000-4000-8000-000000000001'),
     ).rejects.toMatchObject({ status: 403 });
     expect(repository.profiles.size).toBe(0);
   });

@@ -16,11 +16,6 @@ export class CreateViewingProfileDto {
   @MinLength(1)
   @MaxLength(80)
   name!: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  avatarKey?: string;
 }
 
 export class UpdateViewingProfileDto {
@@ -30,11 +25,6 @@ export class UpdateViewingProfileDto {
   @MinLength(1)
   @MaxLength(80)
   name?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  avatarKey?: string | null;
 
   @IsOptional()
   @IsString()

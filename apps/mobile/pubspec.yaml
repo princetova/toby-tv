@@ -30,6 +30,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/branding/toby_tv_monogram.png
     - assets/images/auth/
     - assets/images/splash/
     - assets/images/onboarding/

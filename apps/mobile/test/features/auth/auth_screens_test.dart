@@ -114,6 +114,7 @@ void main() {
           email: 'viewer@example.com',
           onSignedIn: () => signedIn = true,
           onVerificationRequired: (_) {},
+          onAccountSetupRequired: (_) {},
           onChangeEmail: () {},
           onForgotPassword: () {},
         ),
@@ -178,6 +179,7 @@ class _FakeAuthController extends AuthController {
   Future<LoginOutcome> login({
     required String email,
     required String password,
+    int? contextId,
   }) async {
     loginEmail = email;
     return LoginOutcome.authenticated;

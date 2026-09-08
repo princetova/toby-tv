@@ -1,0 +1,108 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:toby_tv/features/profile/presentation/widgets/profile_avatar.dart';
+
+class _ControlledImage extends ImageProvider<_ControlledImage> {
+  final ready = Completer<ImageInfo>();
+  @override
+  Future<_ControlledImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+  @override
+  ImageStreamCompleter loadImage(
+    _ControlledImage key,
+    ImageDecoderCallback decode,
+  ) => OneFrameImageStreamCompleter(ready.future);
+}
+
+Future<ui.Image> bitmap(WidgetTester tester, int width) async =>
+    (await tester.runAsync(() async {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawRect(
+        Rect.fromLTWH(0, 0, width.toDouble(), 1),
+        Paint()..color = Colors.blue,
+      );
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(width, 1);
+      picture.dispose();
+      return image;
+    }))!;
+
+void main() {
+  testWidgets(
+    'same-owner avatar retains decoded image until replacement is decoded, even on rename',
+    (tester) async {
+      final old = _ControlledImage(), next = _ControlledImage();
+      final oldImage = await bitmap(tester, 2),
+          nextImage = await bitmap(tester, 3);
+      Widget view(String uri, String name) => MaterialApp(
+        home: Center(
+          child: ProfileAvatar(
+            identityKey: 'owner-a',
+            name: name,
+            avatarRef: uri,
+            imageProvider: (_) => uri.endsWith('old') ? old : next,
+          ),
+        ),
+      );
+      await tester.pumpWidget(view('https://example.test/old', 'Old name'));
+      expect(
+        find.byKey(const ValueKey('profile-avatar-initials')),
+        findsNothing,
+      );
+      old.ready.complete(ImageInfo(image: oldImage));
+      await tester.pump();
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image!.width, 2);
+      await tester.pumpWidget(view('https://example.test/new', 'New name'));
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image!.width, 2);
+      expect(
+        find.byKey(const ValueKey('profile-avatar-initials')),
+        findsNothing,
+      );
+      next.ready.complete(ImageInfo(image: nextImage));
+      await tester.pumpAndSettle();
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image!.width, 3);
+      await tester.pumpWidget(const SizedBox());
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    },
+  );
+  testWidgets(
+    'another owner never sees the previous decoded avatar; removal uses initials',
+    (tester) async {
+      final old = _ControlledImage(), next = _ControlledImage();
+      final oldImage = await bitmap(tester, 2),
+          nextImage = await bitmap(tester, 3);
+      Widget view(String owner, String? uri) => MaterialApp(
+        home: Center(
+          child: ProfileAvatar(
+            identityKey: owner,
+            name: owner,
+            avatarRef: uri,
+            imageProvider: (_) => owner == 'A' ? old : next,
+          ),
+        ),
+      );
+      await tester.pumpWidget(view('A', 'https://example.test/a'));
+      old.ready.complete(ImageInfo(image: oldImage));
+      await tester.pump();
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image!.width, 2);
+      await tester.pumpWidget(view('B', 'https://example.test/b'));
+      expect(find.byType(RawImage), findsNothing);
+      next.ready.complete(ImageInfo(image: nextImage));
+      await tester.pump();
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image!.width, 3);
+      await tester.pumpWidget(view('B', null));
+      expect(
+        find.byKey(const ValueKey('profile-avatar-initials')),
+        findsOneWidget,
+      );
+      expect(find.text('B'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    },
+  );
+}

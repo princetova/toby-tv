@@ -1,11 +1,13 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../auth/domain/auth_models.dart';
 import '../application/viewing_profile_controller.dart';
+import '../data/profile_avatar_upload.dart';
 import '../domain/viewing_profile.dart';
 import 'widgets/profile_avatar.dart';
 
@@ -24,6 +26,9 @@ class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
   late final TextEditingController _nameController;
   late final TextEditingController _bioController;
   var _saving = false;
+  var _picking = false;
+  var _removePhoto = false;
+  Uint8List? _photo;
   String? _error;
 
   @override
@@ -41,12 +46,24 @@ class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
   }
 
   Future<void> _save() async {
-    if (!(_formKey.currentState?.validate() ?? false) || _saving) return;
+    if (!(_formKey.currentState?.validate() ?? false) || _saving || _picking) {
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
+      final controller = ref.read(viewingProfileControllerProvider.notifier);
+      if (_photo case final photo?) {
+        await controller.uploadAvatar(photo);
+        if (!mounted) return;
+        setState(() => _photo = null);
+      } else if (_removePhoto) {
+        await controller.removeAvatar();
+        if (!mounted) return;
+        setState(() => _removePhoto = false);
+      }
       await ref
           .read(viewingProfileControllerProvider.notifier)
           .updateProfile(name: _nameController.text, bio: _bioController.text);
@@ -68,8 +85,37 @@ class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
     }
   }
 
+  Future<void> _choosePhoto() async {
+    if (_picking || _saving) return;
+    setState(() {
+      _picking = true;
+      _error = null;
+    });
+    try {
+      final photo = await ref.read(profilePhotoPickerProvider).pick();
+      if (mounted && photo != null) {
+        setState(() {
+          _photo = photo;
+          _removePhoto = false;
+        });
+      }
+    } on AuthApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = 'This photo could not be opened. Try another image.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final current =
+        ref.watch(viewingProfileControllerProvider).value ?? widget.profile;
     return Scaffold(
       appBar: AppBar(title: const Text('Manage Profile')),
       body: SafeArea(
@@ -85,20 +131,53 @@ class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
                   children: [
                     const SizedBox(height: AppSpacing.medium),
                     Center(
-                      child: ProfileAvatar(
-                        name: _nameController.text,
-                        avatarRef: widget.profile.avatarKey,
-                        size: 132,
-                      ),
+                      child: _photo != null
+                          ? ClipOval(
+                              child: Image.memory(
+                                _photo!,
+                                width: 132,
+                                height: 132,
+                                fit: BoxFit.cover,
+                                semanticLabel: 'Selected profile photo preview',
+                              ),
+                            )
+                          : ProfileAvatar(
+                              identityKey: current.id,
+                              name: _nameController.text,
+                              avatarRef: _removePhoto
+                                  ? null
+                                  : current.avatarKey,
+                              size: 132,
+                            ),
                     ),
                     const SizedBox(height: AppSpacing.small),
-                    Text(
-                      'Avatar uploads will be available in a future milestone.',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: context.tobyColors.subduedText,
-                      ),
-                      textAlign: TextAlign.center,
+                    TextButton.icon(
+                      onPressed: _saving || _picking ? null : _choosePhoto,
+                      icon: const Icon(Icons.add_a_photo_outlined),
+                      label: const Text('Change photo'),
                     ),
+                    if (!_removePhoto &&
+                        (current.avatarKey != null || _photo != null))
+                      TextButton(
+                        onPressed: _saving || _picking
+                            ? null
+                            : () => setState(() {
+                                _photo = null;
+                                _removePhoto = true;
+                              }),
+                        child: const Text('Remove photo'),
+                      ),
+                    if (_picking || _saving) ...[
+                      const LinearProgressIndicator(),
+                      Text(
+                        _picking ? 'Preparing photo…' : 'Saving profile…',
+                        textAlign: TextAlign.center,
+                      ),
+                    ] else if (_photo != null || _removePhoto)
+                      const Text(
+                        'Save profile to confirm your photo change.',
+                        textAlign: TextAlign.center,
+                      ),
                     const SizedBox(height: AppSpacing.extraLarge),
                     TextFormField(
                       key: const ValueKey('profile-name-field'),

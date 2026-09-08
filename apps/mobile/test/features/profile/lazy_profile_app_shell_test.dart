@@ -149,6 +149,7 @@ void main() {
     expect(adminAccessRequests, 1);
     expect(find.byType(MoreSheet), findsOneWidget);
     expect(find.text('Manage Profile'), findsOneWidget);
+    expect(find.text('Messages'), findsOneWidget);
     expect(find.text('App Settings'), findsOneWidget);
     expect(find.text('Sign Out'), findsOneWidget);
     expect(find.text('Admin'), findsNothing);
@@ -225,7 +226,7 @@ void main() {
     expect(find.text('Admin'), findsNothing);
   });
 
-  testWidgets('closing More is safe and stale admin results are ignored', (
+  testWidgets('closing and reopening More safely shares the session check', (
     tester,
   ) async {
     final repository = _CountingDiscoveryRepository();
@@ -251,14 +252,11 @@ void main() {
     await tester.pumpAndSettle();
 
     await _openMore(tester);
-    expect(requests, hasLength(2));
-    requests[1].complete(false);
+    expect(requests, hasLength(1));
+    requests[0].complete(false);
     await tester.pumpAndSettle();
     expect(find.text('Admin'), findsNothing);
 
-    requests[0].complete(true);
-    await tester.pump();
-    expect(find.text('Admin'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
@@ -271,7 +269,11 @@ Widget _app({
   overrides: [
     discoveryRepositoryProvider.overrideWithValue(repository),
     localDownloadStoreProvider.overrideWithValue(store),
-    adminAccessProvider.overrideWith((ref) => adminAccess()),
+    adminAccessSessionProvider.overrideWithValue((
+      'fixture-account',
+      'fixture-identity',
+    )),
+    adminCapabilityLookupProvider.overrideWithValue(adminAccess),
   ],
   child: MaterialApp(
     theme: AppTheme.dark,

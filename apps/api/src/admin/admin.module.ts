@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 
 import { AuthModule } from '../auth/auth.module.js';
 import { AdminService } from './application/admin.service.js';
+import { CommentReportsService } from './application/comment-reports.service.js';
+import { CommentReportsController } from './presentation/comment-reports.controller.js';
 import { ArtworkService } from './application/artwork.service.js';
 import { MediaIngestionService } from './application/media-ingestion.service.js';
 import { MUX_INGESTION_GATEWAY } from './domain/media-ingestion.ports.js';
@@ -17,11 +19,13 @@ import { MuxWebhookController } from './presentation/mux-webhook.controller.js';
 @Module({
   imports: [AuthModule],
   controllers: [
+    CommentReportsController,
     AdminController,
     AdminMediaIngestionController,
     MuxWebhookController,
   ],
   providers: [
+    CommentReportsService,
     AdminService,
     ArtworkService,
     MediaIngestionService,

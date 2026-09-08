@@ -19,6 +19,7 @@ class FinishSignUpScreen extends ConsumerStatefulWidget {
     required this.draft,
     required this.onBack,
     required this.onVerificationRequired,
+    this.onAccountSetupCompleted,
     this.datePicker,
     this.onTermsOfUse,
     this.onPrivacyPolicy,
@@ -29,6 +30,7 @@ class FinishSignUpScreen extends ConsumerStatefulWidget {
   final CreateAccountDraft draft;
   final ValueChanged<CreateAccountDraft> onBack;
   final ValueChanged<String> onVerificationRequired;
+  final VoidCallback? onAccountSetupCompleted;
   final AccountDatePicker? datePicker;
   final VoidCallback? onTermsOfUse;
   final VoidCallback? onPrivacyPolicy;
@@ -113,16 +115,29 @@ class _FinishSignUpScreenState extends ConsumerState<FinishSignUpScreen> {
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }
-    final success = await ref
-        .read(authControllerProvider.notifier)
-        .register(
-          displayName: widget.draft.displayName,
-          email: _emailController.text,
-          password: _passwordController.text,
-          marketingOptIn: _marketingOptIn,
-        );
+    final success = widget.draft.completingAuthenticatedSetup
+        ? await ref
+              .read(authControllerProvider.notifier)
+              .completeAccountSetup(
+                displayName: widget.draft.displayName,
+                marketingOptIn: _marketingOptIn,
+              )
+        : await ref
+              .read(authControllerProvider.notifier)
+              .register(
+                displayName: widget.draft.displayName,
+                email: _emailController.text,
+                password: _passwordController.text,
+                marketingOptIn: _marketingOptIn,
+              );
     if (success && mounted) {
-      widget.onVerificationRequired(_emailController.text.trim().toLowerCase());
+      if (widget.draft.completingAuthenticatedSetup) {
+        widget.onAccountSetupCompleted?.call();
+      } else {
+        widget.onVerificationRequired(
+          _emailController.text.trim().toLowerCase(),
+        );
+      }
     }
   }
 
@@ -137,7 +152,9 @@ class _FinishSignUpScreenState extends ConsumerState<FinishSignUpScreen> {
         AuthPassword.normalizeNfc(_confirmationController.text) ==
             AuthPassword.normalizeNfc(_passwordController.text);
     return SignUpScaffold(
-      title: 'Finish sign up',
+      title: widget.draft.completingAuthenticatedSetup
+          ? 'Complete account setup'
+          : 'Finish sign up',
       onBack: () => widget.onBack(_currentDraft),
       child: Form(
         key: _formKey,
@@ -167,7 +184,8 @@ class _FinishSignUpScreenState extends ConsumerState<FinishSignUpScreen> {
               key: const ValueKey('finish-email'),
               controller: _emailController,
               label: 'Email address',
-              enabled: !auth.isLoading,
+              enabled:
+                  !auth.isLoading && !widget.draft.completingAuthenticatedSetup,
               validator: AuthValidators.email,
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
@@ -183,68 +201,70 @@ class _FinishSignUpScreenState extends ConsumerState<FinishSignUpScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: AppSpacing.medium),
-            AuthTextField(
-              key: const ValueKey('finish-password'),
-              controller: _passwordController,
-              label: 'Password',
-              enabled: !auth.isLoading,
-              validator: AuthValidators.password,
-              obscureText: _hidePassword,
-              textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.newPassword],
-              onToggleObscure: () =>
-                  setState(() => _hidePassword = !_hidePassword),
-            ),
-            const SizedBox(height: AppSpacing.small),
-            AuthTextField(
-              key: const ValueKey('finish-confirm-password'),
-              controller: _confirmationController,
-              label: 'Confirm password',
-              enabled: !auth.isLoading,
-              validator: (value) {
-                final passwordError = AuthValidators.password(value);
-                if (passwordError != null) {
-                  return passwordError;
-                }
-                return AuthPassword.normalizeNfc(value ?? '') ==
-                        AuthPassword.normalizeNfc(_passwordController.text)
-                    ? null
-                    : 'The passwords do not match.';
-              },
-              obscureText: _hideConfirmation,
-              textInputAction: TextInputAction.done,
-              autofillHints: const [AutofillHints.newPassword],
-              onToggleObscure: () =>
-                  setState(() => _hideConfirmation = !_hideConfirmation),
-              onFieldSubmitted: (_) => _submit(),
-            ),
-            const SizedBox(height: AppSpacing.small),
-            Semantics(
-              liveRegion: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _PasswordGuideLine(
-                    satisfied: passwordValid,
-                    text: length > 128
-                        ? '$length of 128 characters — shorten your password.'
-                        : '$length of 15 minimum characters entered.',
-                  ),
-                  const _PasswordGuideLine(
-                    satisfied: true,
-                    text: 'Spaces and memorable passphrases are allowed.',
-                  ),
-                  if (_confirmationController.text.isNotEmpty)
-                    _PasswordGuideLine(
-                      satisfied: confirmationMatches,
-                      text: confirmationMatches
-                          ? 'Passwords match.'
-                          : 'Passwords do not match yet.',
-                    ),
-                ],
+            if (!widget.draft.completingAuthenticatedSetup) ...[
+              const SizedBox(height: AppSpacing.medium),
+              AuthTextField(
+                key: const ValueKey('finish-password'),
+                controller: _passwordController,
+                label: 'Password',
+                enabled: !auth.isLoading,
+                validator: AuthValidators.password,
+                obscureText: _hidePassword,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.newPassword],
+                onToggleObscure: () =>
+                    setState(() => _hidePassword = !_hidePassword),
               ),
-            ),
+              const SizedBox(height: AppSpacing.small),
+              AuthTextField(
+                key: const ValueKey('finish-confirm-password'),
+                controller: _confirmationController,
+                label: 'Confirm password',
+                enabled: !auth.isLoading,
+                validator: (value) {
+                  final passwordError = AuthValidators.password(value);
+                  if (passwordError != null) {
+                    return passwordError;
+                  }
+                  return AuthPassword.normalizeNfc(value ?? '') ==
+                          AuthPassword.normalizeNfc(_passwordController.text)
+                      ? null
+                      : 'The passwords do not match.';
+                },
+                obscureText: _hideConfirmation,
+                textInputAction: TextInputAction.done,
+                autofillHints: const [AutofillHints.newPassword],
+                onToggleObscure: () =>
+                    setState(() => _hideConfirmation = !_hideConfirmation),
+                onFieldSubmitted: (_) => _submit(),
+              ),
+              const SizedBox(height: AppSpacing.small),
+              Semantics(
+                liveRegion: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _PasswordGuideLine(
+                      satisfied: passwordValid,
+                      text: length > 128
+                          ? '$length of 128 characters — shorten your password.'
+                          : '$length of 15 minimum characters entered.',
+                    ),
+                    const _PasswordGuideLine(
+                      satisfied: true,
+                      text: 'Spaces and memorable passphrases are allowed.',
+                    ),
+                    if (_confirmationController.text.isNotEmpty)
+                      _PasswordGuideLine(
+                        satisfied: confirmationMatches,
+                        text: confirmationMatches
+                            ? 'Passwords match.'
+                            : 'Passwords do not match yet.',
+                      ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.medium),
             _LegalAgreement(
               onTermsOfUse: widget.onTermsOfUse,
@@ -252,7 +272,9 @@ class _FinishSignUpScreenState extends ConsumerState<FinishSignUpScreen> {
             ),
             const SizedBox(height: AppSpacing.medium),
             TobyPrimaryButton(
-              label: 'Agree and continue',
+              label: widget.draft.completingAuthenticatedSetup
+                  ? 'Complete setup'
+                  : 'Agree and continue',
               fullWidth: true,
               treatment: TobyPrimaryButtonTreatment.flat,
               isLoading: auth.isLoading,

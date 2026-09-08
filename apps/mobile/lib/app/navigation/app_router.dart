@@ -130,17 +130,35 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         name: AppRoutes.createAccountName,
         path: AppRoutes.createAccountPath,
-        builder: (context, state) => AccountDetailsScreen(
-          draft: ref.read(createAccountDraftProvider),
-          onBack: (draft) {
-            ref.read(createAccountDraftProvider.notifier).saveDraft(draft);
-            context.goNamed(AppRoutes.onboardingName);
-          },
-          onContinue: (draft) {
-            ref.read(createAccountDraftProvider.notifier).saveDraft(draft);
-            context.goNamed(AppRoutes.finishSignUpName);
-          },
-        ),
+        builder: (context, state) {
+          final draft = ref.read(createAccountDraftProvider);
+          return AccountDetailsScreen(
+            draft: draft,
+            lockEmail: draft.completingAuthenticatedSetup,
+            onBack: (updatedDraft) {
+              if (updatedDraft.completingAuthenticatedSetup) {
+                ref.read(createAccountDraftProvider.notifier).reset();
+                unawaited(
+                  ref
+                      .read(authControllerProvider.notifier)
+                      .abandonAccountSetup(),
+                );
+                context.goNamed(AppRoutes.signInEmailName);
+                return;
+              }
+              ref
+                  .read(createAccountDraftProvider.notifier)
+                  .saveDraft(updatedDraft);
+              context.goNamed(AppRoutes.onboardingName);
+            },
+            onContinue: (updatedDraft) {
+              ref
+                  .read(createAccountDraftProvider.notifier)
+                  .saveDraft(updatedDraft);
+              context.goNamed(AppRoutes.finishSignUpName);
+            },
+          );
+        },
       ),
       GoRoute(
         name: AppRoutes.finishSignUpName,
@@ -160,6 +178,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 .read(createAccountDraftProvider.notifier)
                 .markRegistrationSubmitted();
             context.goNamed(AppRoutes.verifyEmailName, extra: email);
+          },
+          onAccountSetupCompleted: () {
+            ref.read(createAccountDraftProvider.notifier).reset();
+            context.goNamed(AppRoutes.foundationName);
           },
           onMarketingPreferenceChanged: ref
               .read(createAccountDraftProvider.notifier)
@@ -218,6 +240,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           onSignedIn: () => context.goNamed(AppRoutes.foundationName),
           onVerificationRequired: (email) =>
               context.goNamed(AppRoutes.verifyEmailName, extra: email),
+          onAccountSetupRequired: (email) {
+            ref
+                .read(createAccountDraftProvider.notifier)
+                .startAuthenticatedSetup(email);
+            context.goNamed(AppRoutes.createAccountName);
+          },
           onChangeEmail: () => context.goNamed(AppRoutes.signInEmailName),
           onForgotPassword: () =>
               context.goNamed(AppRoutes.passwordRecoveryName),

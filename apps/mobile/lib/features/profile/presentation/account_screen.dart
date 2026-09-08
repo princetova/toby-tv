@@ -38,6 +38,7 @@ class AccountScreen extends StatelessWidget {
                   const SizedBox(height: AppSpacing.medium),
                   Center(
                     child: ProfileAvatar(
+                      identityKey: profile.id,
                       name: profile.name,
                       avatarRef: profile.avatarKey,
                       size: 112,

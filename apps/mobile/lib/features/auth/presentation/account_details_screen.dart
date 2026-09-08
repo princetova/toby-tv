@@ -17,6 +17,7 @@ class AccountDetailsScreen extends StatefulWidget {
     required this.onBack,
     required this.onContinue,
     this.datePicker,
+    this.lockEmail = false,
     super.key,
   });
 
@@ -24,6 +25,7 @@ class AccountDetailsScreen extends StatefulWidget {
   final ValueChanged<CreateAccountDraft> onBack;
   final ValueChanged<CreateAccountDraft> onContinue;
   final AccountDatePicker? datePicker;
+  final bool lockEmail;
 
   @override
   State<AccountDetailsScreen> createState() => _AccountDetailsScreenState();
@@ -99,7 +101,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     return SignUpScaffold(
-      title: 'Sign up',
+      title: widget.lockEmail ? 'Complete account setup' : 'Sign up',
       onBack: () => widget.onBack(_currentDraft),
       child: Form(
         key: _formKey,
@@ -162,6 +164,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
               key: const ValueKey('account-email'),
               controller: _emailController,
               label: 'Email address',
+              enabled: !widget.lockEmail,
               validator: AuthValidators.email,
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.done,

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/domain/auth_models.dart';
-import '../../admin/application/admin_controller.dart';
+import '../../chat_requests/presentation/chat_requests_screen.dart';
 import '../../admin/presentation/admin_dashboard_screen.dart';
 import '../../catalogue/presentation/catalogue_browse_screen.dart';
 import '../../discovery/presentation/continue_watching_screen.dart';
@@ -10,7 +10,10 @@ import '../../discovery/presentation/home_screen.dart';
 import '../../discovery/presentation/my_list_screen.dart';
 import '../../discovery/presentation/search_screen.dart';
 import '../../downloads/application/local_download_manager.dart';
+import '../../messaging/presentation/messages_screen.dart';
+import '../../messaging/application/message_controller.dart';
 import '../../product/presentation/offline_banner.dart';
+import '../../profile_blocks/presentation/blocked_viewers_screen.dart';
 import '../domain/viewing_profile.dart';
 import 'account_screen.dart';
 import 'app_settings_screen.dart';
@@ -37,7 +40,8 @@ class ProfileAppShell extends ConsumerStatefulWidget {
   ConsumerState<ProfileAppShell> createState() => _ProfileAppShellState();
 }
 
-class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
+class _ProfileAppShellState extends ConsumerState<ProfileAppShell>
+    with WidgetsBindingObserver {
   var _index = 0;
   var _showCatalogueBrowse = false;
   var _openingMore = false;
@@ -46,7 +50,25 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     ref.read(localDownloadManagerProvider);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final realtime = ref.read(messageRealtimeProvider.notifier);
+    if (state == AppLifecycleState.resumed) {
+      realtime.resume();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      realtime.pause();
+    }
   }
 
   void _activateDestination(int index) {
@@ -62,7 +84,6 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
       if (_openingMore) return;
       _openingMore = true;
       try {
-        ref.invalidate(adminAccessProvider);
         final action = await showMoreSheet(context, resolveAdminAccess: true);
         if (!mounted || action == null) return;
         await _handleMoreAction(action);
@@ -117,6 +138,18 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
 
   Future<void> _handleMoreAction(MoreAction action) async {
     switch (action) {
+      case MoreAction.messages:
+        await Navigator.of(
+          context,
+        ).push<void>(MaterialPageRoute(builder: (_) => const MessagesScreen()));
+      case MoreAction.chatRequests:
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(builder: (_) => const ChatRequestsScreen()),
+        );
+      case MoreAction.blockedViewers:
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(builder: (_) => const BlockedViewersScreen()),
+        );
       case MoreAction.manageProfile:
         await Navigator.of(context).push<void>(
           MaterialPageRoute(
@@ -166,6 +199,7 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(messageRealtimeProvider);
     final screens = List<Widget>.generate(4, _buildDestination);
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,

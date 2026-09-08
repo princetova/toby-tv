@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/features/comments/application/comment_controller.dart';
 import 'package:toby_tv/features/comments/domain/comment_models.dart';
+import 'package:toby_tv/features/social_media/domain/social_media_asset.dart';
 
 import 'comment_test_repository.dart';
 
@@ -86,6 +87,28 @@ void main() {
         'existing',
       ]);
       expect(harness.state.totalCount, 2);
+    },
+  );
+
+  test(
+    'media-only post forwards identity and inserts canonical response once',
+    () async {
+      final selected = _gif('selected');
+      final canonical = _gif('canonical');
+      final repository = FakeCommentRepository()
+        ..onCreateMedia = (_, body, media) async {
+          expect(body, isEmpty);
+          expect(media, same(selected));
+          return comment('media', body: '', media: canonical);
+        };
+      final harness = await _harness(repository);
+
+      await harness.controller.post('', media: selected);
+
+      expect(harness.state.items.single.media?.mediaId, 'canonical');
+      expect(repository.createCalls, [(titleId, '')]);
+      expect(repository.createMediaCalls, [selected]);
+      expect(repository.commentCalls, hasLength(1));
     },
   );
 
@@ -326,6 +349,16 @@ void main() {
     },
   );
 }
+
+SocialMediaAsset _gif(String id) => SocialMediaAsset(
+  type: SocialMediaAssetType.gif,
+  source: SocialMediaSource.tenor,
+  mediaId: id,
+  previewRef: 'https://invalid.example.test/$id.gif',
+  mediaRef: 'https://invalid.example.test/$id-full.gif',
+  width: 320,
+  height: 180,
+);
 
 ProviderContainer _container(FakeCommentRepository repository) =>
     ProviderContainer(

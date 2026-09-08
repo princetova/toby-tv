@@ -89,11 +89,32 @@ class _ProfileLoadingScreenState extends State<ProfileLoadingScreen>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        ProfileAvatar(
-                          name: widget.profile?.name ?? 'TOBY',
-                          avatarRef: widget.profile?.avatarKey,
-                          size: 138,
-                        ),
+                        if (widget.profile == null)
+                          SizedBox(
+                            width: 220,
+                            height: 138,
+                            child: Image.asset(
+                              'assets/branding/toby_tv_monogram.png',
+                              key: const ValueKey('profile-loading-monogram'),
+                              fit: BoxFit.contain,
+                              semanticLabel: 'TOBY TV',
+                              errorBuilder: (context, error, stackTrace) =>
+                                  const Center(
+                                    child: Icon(
+                                      Icons.person_outline_rounded,
+                                      size: 64,
+                                      semanticLabel: 'Loading profile',
+                                    ),
+                                  ),
+                            ),
+                          )
+                        else
+                          ProfileAvatar(
+                            identityKey: widget.profile!.id,
+                            name: widget.profile!.name,
+                            avatarRef: widget.profile!.avatarKey,
+                            size: 138,
+                          ),
                         const SizedBox(height: AppSpacing.extraLarge),
                         Container(
                           width: 62,

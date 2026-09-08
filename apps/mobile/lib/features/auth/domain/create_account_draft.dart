@@ -6,6 +6,7 @@ class CreateAccountDraft {
     this.email = '',
     this.marketingOptIn = false,
     this.registrationSubmitted = false,
+    this.completingAuthenticatedSetup = false,
   });
 
   final String firstName;
@@ -14,6 +15,7 @@ class CreateAccountDraft {
   final String email;
   final bool marketingOptIn;
   final bool registrationSubmitted;
+  final bool completingAuthenticatedSetup;
 
   String get displayName => '${firstName.trim()} ${lastName.trim()}'.trim();
 
@@ -31,6 +33,7 @@ class CreateAccountDraft {
     String? email,
     bool? marketingOptIn,
     bool? registrationSubmitted,
+    bool? completingAuthenticatedSetup,
   }) {
     return CreateAccountDraft(
       firstName: firstName ?? this.firstName,
@@ -40,6 +43,8 @@ class CreateAccountDraft {
       marketingOptIn: marketingOptIn ?? this.marketingOptIn,
       registrationSubmitted:
           registrationSubmitted ?? this.registrationSubmitted,
+      completingAuthenticatedSetup:
+          completingAuthenticatedSetup ?? this.completingAuthenticatedSetup,
     );
   }
 }

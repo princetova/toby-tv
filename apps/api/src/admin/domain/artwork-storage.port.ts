@@ -10,6 +10,7 @@ export interface ArtworkUploadAuthorization {
 }
 
 export interface StoredArtworkObject {
+  readonly etag?: string;
   readonly storageKey: string;
   readonly contentType: string;
   readonly fileSizeBytes: number;
@@ -18,6 +19,7 @@ export interface StoredArtworkObject {
 
 export interface ArtworkStorage {
   createUploadAuthorization(input: {
+    enforceContentLength?: boolean;
     storageKey: string;
     mimeType: ArtworkMimeType;
     fileSizeBytes: number;

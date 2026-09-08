@@ -9,6 +9,8 @@ import '../domain/admin_models.dart';
 import 'admin_create_title_screen.dart';
 import 'admin_media_ingestion_panel.dart';
 import 'admin_title_editor_screen.dart';
+import 'comment_reports_screen.dart';
+import '../../notifications/presentation/announcement_dialog.dart';
 
 class AdminDashboardScreen extends ConsumerStatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -77,6 +79,22 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
         actions: [
+          if (dashboard.asData?.value.role == AdminRole.superAdmin)
+            IconButton(
+              key: const ValueKey('admin-publish-announcement'),
+              tooltip: 'Publish announcement',
+              onPressed: () => showAnnouncementDialog(context),
+              icon: const Icon(Icons.campaign_outlined),
+            ),
+          if (dashboard.asData?.value.role == AdminRole.superAdmin)
+            TextButton.icon(
+              key: const ValueKey('admin-reports-entry'),
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(builder: (_) => const CommentReportsScreen()),
+              ),
+              icon: const Icon(Icons.flag_outlined),
+              label: const Text('Reports'),
+            ),
           IconButton(
             tooltip: 'Refresh dashboard',
             onPressed: _reload,

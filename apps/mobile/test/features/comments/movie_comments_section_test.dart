@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
+import 'package:toby_tv/features/chat_requests/application/chat_request_controller.dart';
+import '../chat_requests/chat_request_test_repository.dart';
 import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dart';
 import 'package:toby_tv/features/comments/application/comment_controller.dart';
 import 'package:toby_tv/features/comments/domain/comment_models.dart';
@@ -12,6 +14,9 @@ import 'package:toby_tv/features/comments/presentation/movie_comments_section.da
 import 'package:toby_tv/features/profile/application/public_profile_controller.dart';
 import 'package:toby_tv/features/profile/data/public_profile_repository.dart';
 import 'package:toby_tv/features/profile/domain/public_profile.dart';
+import 'package:toby_tv/features/social_media/application/social_media_picker_controller.dart';
+import 'package:toby_tv/features/social_media/data/social_media_repository.dart';
+import 'package:toby_tv/features/social_media/domain/social_media_asset.dart';
 
 import '../catalogue/catalogue_test_repository.dart';
 import 'comment_test_repository.dart';
@@ -85,6 +90,170 @@ void main() {
     await tester.pumpAndSettle();
     expect(repository.commentCalls.last.$1, CommentSort.top);
   });
+
+  testWidgets('shared picker supports GIF-only post and removable preview', (
+    tester,
+  ) async {
+    final selected = _gif('selected');
+    final repository = FakeCommentRepository()
+      ..onCreateMedia = (_, body, media) async => comment(
+        'media-comment',
+        body: body,
+        media: media,
+        ownedByViewer: true,
+      );
+    final social = _FakeSocialMediaRepository(gifs: [selected]);
+    await _pumpSection(tester, repository, socialMedia: social);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('comment-add-media')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('social-media-selected')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('comment-selected-media')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('remove-comment-media')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('comment-selected-media')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('comment-add-media')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('social-media-selected')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('post-comment')));
+    await tester.pumpAndSettle();
+
+    expect(repository.createCalls, [(titleId, '')]);
+    expect(repository.createMediaCalls.single?.mediaId, 'selected');
+    expect(
+      find.byKey(const ValueKey('comment-media-selected')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('failed media post preserves the selected draft for retry', (
+    tester,
+  ) async {
+    final repository = FakeCommentRepository()
+      ..onCreateMedia = (_, _, _) => Future.error(StateError('rejected'));
+    await _pumpSection(
+      tester,
+      repository,
+      socialMedia: _FakeSocialMediaRepository(gifs: [_gif('retry')]),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('comment-add-media')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('social-media-retry')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('post-comment')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('comment-selected-media')),
+      findsOneWidget,
+    );
+    expect(repository.createCalls, hasLength(1));
+  });
+
+  testWidgets('account/profile switch clears an unsubmitted media draft', (
+    tester,
+  ) async {
+    final comments = FakeCommentRepository();
+    final social = _FakeSocialMediaRepository(gifs: [_gif('private-draft')]);
+    final container = ProviderContainer(
+      overrides: [
+        commentRepositoryProvider.overrideWithValue(comments),
+        socialMediaRepositoryProvider.overrideWithValue(social),
+        chatRequestsOwnerProvider.overrideWithValue('fixture-owner'),
+        chatRequestRepositoryProvider.overrideWithValue(FakeChatRequests()),
+        commentDraftOwnerProvider.overrideWith(
+          (ref) => ref.watch(_testOwnerProvider),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const Scaffold(
+            body: SingleChildScrollView(
+              child: MovieCommentsSection(titleId: titleId),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('comment-add-media')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('social-media-private-draft')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('comment-selected-media')),
+      findsOneWidget,
+    );
+
+    container.read(_testOwnerProvider.notifier).update('owner-b');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('comment-selected-media')), findsNothing);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('comment-composer')))
+          .controller
+          ?.text,
+      isEmpty,
+    );
+  });
+
+  testWidgets(
+    'reply composer posts sticker media and closes without lifecycle errors',
+    (tester) async {
+      final root = comment('root', body: 'Root comment');
+      final selected = _sticker('peak');
+      final repository =
+          FakeCommentRepository(
+              onComments: (_, _) async =>
+                  CommentPage(items: [root], totalCount: 1),
+            )
+            ..onReplyMedia = (_, body, media) async => comment(
+              'sticker-reply',
+              parentCommentId: root.id,
+              body: body,
+              media: media,
+            );
+      await _pumpSection(
+        tester,
+        repository,
+        socialMedia: _FakeSocialMediaRepository(stickerItems: [selected]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('comment-reply-root')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('reply-add-media')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Stickers'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('social-media-peak')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('comment-body-save')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('comment-body-dialog')), findsNothing);
+      expect(repository.replyMutationCalls, [(root.id, '')]);
+      expect(repository.replyMediaCalls.single?.mediaId, 'peak');
+      expect(find.byKey(const ValueKey('comment-media-peak')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'reply closes its composer and appears once without a lifecycle exception',
@@ -246,12 +415,17 @@ Future<void> _pumpSection(
   WidgetTester tester,
   FakeCommentRepository repository, {
   PublicProfileRepository? publicProfiles,
+  SocialMediaRepository? socialMedia,
 }) => tester.pumpWidget(
   ProviderScope(
     overrides: [
       commentRepositoryProvider.overrideWithValue(repository),
+      chatRequestsOwnerProvider.overrideWithValue('fixture-owner'),
+      chatRequestRepositoryProvider.overrideWithValue(FakeChatRequests()),
       if (publicProfiles != null)
         publicProfileRepositoryProvider.overrideWithValue(publicProfiles),
+      if (socialMedia != null)
+        socialMediaRepositoryProvider.overrideWithValue(socialMedia),
     ],
     child: MaterialApp(
       theme: AppTheme.dark,
@@ -263,6 +437,78 @@ Future<void> _pumpSection(
     ),
   ),
 );
+
+SocialMediaAsset _gif(String id) => SocialMediaAsset(
+  type: SocialMediaAssetType.gif,
+  source: SocialMediaSource.tenor,
+  mediaId: id,
+  previewRef: 'https://invalid.example.test/$id.gif',
+  mediaRef: 'https://invalid.example.test/$id-full.gif',
+  width: 320,
+  height: 180,
+);
+
+SocialMediaAsset _sticker(String id) => SocialMediaAsset(
+  type: SocialMediaAssetType.sticker,
+  source: SocialMediaSource.tobyTv,
+  mediaId: id,
+  previewRef: 'https://invalid.example.test/$id.webp',
+  mediaRef: 'https://invalid.example.test/$id.webp',
+  width: 512,
+  height: 512,
+);
+
+class _FakeSocialMediaRepository implements SocialMediaRepository {
+  _FakeSocialMediaRepository({
+    this.gifs = const [],
+    this.stickerItems = const [],
+  });
+
+  final List<SocialMediaAsset> gifs;
+  final List<SocialMediaAsset> stickerItems;
+
+  @override
+  Future<SocialMediaPage<SocialMediaAsset>> trendingGifs({
+    String? cursor,
+  }) async => SocialMediaPage(items: gifs);
+
+  @override
+  Future<SocialMediaPage<SocialMediaAsset>> searchGifs(
+    String query, {
+    String? cursor,
+  }) async => SocialMediaPage(items: gifs);
+
+  @override
+  Future<SocialMediaPage<StickerPack>> stickerPacks({String? cursor}) async =>
+      SocialMediaPage(
+        items: stickerItems.isEmpty
+            ? const []
+            : const [
+                StickerPack(
+                  id: 'movie-night',
+                  name: 'Movie Night',
+                  stickerCount: 1,
+                ),
+              ],
+      );
+
+  @override
+  Future<SocialMediaPage<SocialMediaAsset>> stickers(
+    String packId, {
+    String? cursor,
+  }) async => SocialMediaPage(items: stickerItems);
+}
+
+final _testOwnerProvider = NotifierProvider<_TestOwner, String?>(
+  _TestOwner.new,
+);
+
+class _TestOwner extends Notifier<String?> {
+  @override
+  String? build() => 'owner-a';
+
+  void update(String value) => state = value;
+}
 
 class _FakePublicProfileRepository implements PublicProfileRepository {
   final calls = <String>[];

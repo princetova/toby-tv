@@ -57,6 +57,7 @@ void main() {
           email: 'viewer@example.com',
           onSignedIn: () {},
           onVerificationRequired: (_) {},
+          onAccountSetupRequired: (_) {},
           onChangeEmail: () {},
           onForgotPassword: () {},
         ),

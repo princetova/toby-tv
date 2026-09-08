@@ -27,7 +27,13 @@ final authControllerProvider = AsyncNotifierProvider<AuthController, AuthState>(
   AuthController.new,
 );
 
-enum LoginOutcome { authenticated, verificationRequired, failed }
+enum LoginOutcome {
+  authenticated,
+  verificationRequired,
+  accountSetupRequired,
+  superseded,
+  failed,
+}
 
 class AuthController extends AsyncNotifier<AuthState> {
   late final AuthRepository _repository;
@@ -36,6 +42,12 @@ class AuthController extends AsyncNotifier<AuthState> {
   late final ConnectivityStatusGateway _connectivity;
   var _usingOfflineSession = false;
   var _revalidating = false;
+  var _signInGeneration = 0;
+  var _signInContextGeneration = 0;
+  int? _activeSignInContext;
+  String? _activeSignInEmail;
+  Object? _signInError;
+  Future<void> _signInQueue = Future<void>.value();
 
   @override
   Future<AuthState> build() async {
@@ -78,6 +90,7 @@ class AuthController extends AsyncNotifier<AuthState> {
     required String password,
     required bool marketingOptIn,
   }) async {
+    _invalidateSignInPresentation();
     state = const AsyncLoading();
     var createdNewFirebaseUser = false;
     var profileSynchronized = false;
@@ -165,16 +178,55 @@ class AuthController extends AsyncNotifier<AuthState> {
   Future<LoginOutcome> login({
     required String email,
     required String password,
+    int? contextId,
   }) async {
+    final normalizedEmail = _normalizeEmail(email);
+    final effectiveContext = contextId ?? beginSignInContext(normalizedEmail);
+    if (!_ownsSignInContext(effectiveContext, normalizedEmail)) {
+      return LoginOutcome.superseded;
+    }
+    final generation = ++_signInGeneration;
+    _signInError = null;
     state = const AsyncLoading();
+    final result = _signInQueue.then(
+      (_) => _performLogin(
+        email: email,
+        normalizedEmail: normalizedEmail,
+        password: password,
+        contextId: effectiveContext,
+        generation: generation,
+      ),
+    );
+    _signInQueue = result.then<void>((_) {}, onError: (_) {});
+    return result;
+  }
+
+  Future<LoginOutcome> _performLogin({
+    required String email,
+    required String normalizedEmail,
+    required String password,
+    required int contextId,
+    required int generation,
+  }) async {
+    FirebaseAuthIdentity? identity;
     try {
+      if (!_isCurrentSignIn(contextId, normalizedEmail, generation)) {
+        return LoginOutcome.superseded;
+      }
       if (!await _isOnline()) {
         throw const AuthApiException(
           code: 'OFFLINE',
           message: "You're offline. Connect to the internet to sign in.",
         );
       }
-      final identity = await _firebase.signIn(email: email, password: password);
+      if (!_isCurrentSignIn(contextId, normalizedEmail, generation)) {
+        return LoginOutcome.superseded;
+      }
+      identity = await _firebase.signIn(email: email, password: password);
+      if (!_isCurrentSignIn(contextId, normalizedEmail, generation)) {
+        await _safeFirebaseSignOut();
+        return LoginOutcome.superseded;
+      }
       if (!identity.emailVerified) {
         state = AsyncData(
           AuthState.awaitingVerification(email: identity.email),
@@ -182,12 +234,39 @@ class AuthController extends AsyncNotifier<AuthState> {
         return LoginOutcome.verificationRequired;
       }
       final user = await _loadCurrentUserWithTokenRefresh();
+      if (!_isCurrentSignIn(contextId, normalizedEmail, generation)) {
+        await _safeFirebaseSignOut();
+        return LoginOutcome.superseded;
+      }
       await _offlineCache.saveIdentity(firebaseUid: identity.uid, user: user);
+      if (!_isCurrentSignIn(contextId, normalizedEmail, generation)) {
+        await _offlineCache.clear();
+        await _safeFirebaseSignOut();
+        return LoginOutcome.superseded;
+      }
+      _signInError = null;
       state = AsyncData(
         AuthState.authenticated(user, firebaseUid: identity.uid),
       );
       return LoginOutcome.authenticated;
     } catch (error, stackTrace) {
+      if (!_isCurrentSignIn(contextId, normalizedEmail, generation)) {
+        if (identity != null) await _safeFirebaseSignOut();
+        return LoginOutcome.superseded;
+      }
+      if (identity != null &&
+          identity.emailVerified &&
+          error is AuthApiException &&
+          error.code == 'PROFILE_NOT_FOUND') {
+        _signInError = null;
+        state = AsyncData(
+          AuthState.accountSetupRequired(
+            email: identity.email.trim().toLowerCase(),
+            firebaseUid: identity.uid,
+          ),
+        );
+        return LoginOutcome.accountSetupRequired;
+      }
       if (_isAuthenticationRejection(error)) {
         await _safeFirebaseSignOut();
       }
@@ -197,9 +276,115 @@ class AuthController extends AsyncNotifier<AuthState> {
               message: "You're offline. Connect to the internet to sign in.",
             )
           : error;
+      _signInError = visibleError;
       state = AsyncError(visibleError, stackTrace);
       return LoginOutcome.failed;
     }
+  }
+
+  int beginSignInContext(String email) {
+    final contextId = ++_signInContextGeneration;
+    _activeSignInContext = contextId;
+    _activeSignInEmail = _normalizeEmail(email);
+    _signInError = null;
+    _signInGeneration++;
+    return contextId;
+  }
+
+  void activateSignInContext(int contextId, String email) {
+    if (!_ownsSignInContext(contextId, _normalizeEmail(email))) return;
+    final current = switch (state) {
+      AsyncData(:final value) => value,
+      _ => null,
+    };
+    if (state.isLoading ||
+        state.hasError ||
+        current?.requiresAccountSetup == true) {
+      state = const AsyncData(AuthState.unauthenticated());
+    }
+  }
+
+  void cancelSignInContext(int contextId) {
+    if (_activeSignInContext != contextId) return;
+    _signInGeneration++;
+    _activeSignInContext = null;
+    _activeSignInEmail = null;
+    _signInError = null;
+    final contextGeneration = _signInContextGeneration;
+    Future<void>.microtask(() {
+      if (ref.mounted &&
+          _activeSignInContext == null &&
+          _signInContextGeneration == contextGeneration &&
+          (state.isLoading || state.hasError)) {
+        state = const AsyncData(AuthState.unauthenticated());
+      }
+    });
+  }
+
+  Object? signInErrorFor(String email, int contextId) {
+    return _ownsSignInContext(contextId, _normalizeEmail(email))
+        ? _signInError
+        : null;
+  }
+
+  void clearCredentialSignInError(int contextId) {
+    if (_activeSignInContext != contextId ||
+        !_isCredentialError(_signInError)) {
+      return;
+    }
+    _signInError = null;
+    if (state.hasError) {
+      state = const AsyncData(AuthState.unauthenticated());
+    }
+  }
+
+  Future<bool> completeAccountSetup({
+    required String displayName,
+    required bool marketingOptIn,
+  }) async {
+    final setup = switch (state) {
+      AsyncData(:final value) when value.requiresAccountSetup => value,
+      _ => null,
+    };
+    if (setup == null) return false;
+    final generation = ++_signInGeneration;
+    state = const AsyncLoading();
+    try {
+      final identity = await _firebase.reloadCurrentUser();
+      if (identity == null ||
+          !identity.emailVerified ||
+          identity.uid != setup.firebaseUid ||
+          _normalizeEmail(identity.email) !=
+              _normalizeEmail(setup.pendingEmail ?? '')) {
+        throw const AuthApiException(
+          code: 'ACCOUNT_SETUP_SESSION_INVALID',
+          message: 'Sign in again to complete account setup.',
+        );
+      }
+      final user = await _syncProfileWithTokenRefresh(
+        displayName: displayName,
+        marketingOptIn: marketingOptIn,
+      );
+      if (generation != _signInGeneration) return false;
+      await _offlineCache.saveIdentity(firebaseUid: identity.uid, user: user);
+      if (generation != _signInGeneration) return false;
+      _invalidateSignInPresentation();
+      state = AsyncData(
+        AuthState.authenticated(user, firebaseUid: identity.uid),
+      );
+      return true;
+    } catch (error, stackTrace) {
+      if (generation == _signInGeneration) {
+        state = AsyncError(error, stackTrace);
+      }
+      return false;
+    }
+  }
+
+  Future<void> abandonAccountSetup() async {
+    _invalidateSignInPresentation();
+    await _safeFirebaseSignOut();
+    state = const AsyncData(AuthState.unauthenticated());
   }
 
   Future<bool> sendPasswordResetEmail(String email) async {
@@ -213,6 +398,7 @@ class AuthController extends AsyncNotifier<AuthState> {
   }
 
   Future<void> signOut() async {
+    _invalidateSignInPresentation();
     state = const AsyncLoading();
     _usingOfflineSession = false;
     await _offlineCache.clear();
@@ -238,6 +424,28 @@ class AuthController extends AsyncNotifier<AuthState> {
       }
       final refreshedToken = await _firebase.getIdToken(forceRefresh: true);
       return _repository.getCurrentUser(refreshedToken);
+    }
+  }
+
+  Future<AuthUser> _syncProfileWithTokenRefresh({
+    required String displayName,
+    required bool marketingOptIn,
+  }) async {
+    final token = await _firebase.getIdToken();
+    try {
+      return await _repository.syncProfile(
+        idToken: token,
+        displayName: displayName,
+        marketingOptIn: marketingOptIn,
+      );
+    } on AuthApiException catch (error) {
+      if (error.statusCode != 401) rethrow;
+      final refreshedToken = await _firebase.getIdToken(forceRefresh: true);
+      return _repository.syncProfile(
+        idToken: refreshedToken,
+        displayName: displayName,
+        marketingOptIn: marketingOptIn,
+      );
     }
   }
 
@@ -340,5 +548,23 @@ class AuthController extends AsyncNotifier<AuthState> {
           'AUTH_TOKEN_SIGNATURE_INVALID',
           'AUTH_ADMIN_CONFIGURATION_ERROR',
         }.contains(error.code);
+  }
+
+  bool _ownsSignInContext(int contextId, String email) =>
+      _activeSignInContext == contextId && _activeSignInEmail == email;
+
+  bool _isCurrentSignIn(int contextId, String email, int generation) =>
+      _ownsSignInContext(contextId, email) && _signInGeneration == generation;
+
+  bool _isCredentialError(Object? error) =>
+      error is AuthApiException && error.code == 'INVALID_CREDENTIALS';
+
+  String _normalizeEmail(String email) => email.trim().toLowerCase();
+
+  void _invalidateSignInPresentation() {
+    _signInGeneration++;
+    _activeSignInContext = null;
+    _activeSignInEmail = null;
+    _signInError = null;
   }
 }

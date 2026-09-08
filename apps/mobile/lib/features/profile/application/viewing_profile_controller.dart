@@ -1,8 +1,13 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_controller.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../product/application/offline_session_cache.dart';
+import '../../product/application/connectivity_status.dart';
+import '../data/profile_avatar_upload.dart';
 import '../data/viewing_profile_repository.dart';
 import '../domain/viewing_profile.dart';
 import 'public_profile_controller.dart';
@@ -20,16 +25,61 @@ final viewingProfileControllerProvider =
     );
 
 class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
-  late final ViewingProfileRepository _repository;
-  late final OfflineSessionCache _offlineCache;
+  late ViewingProfileRepository _repository;
+  late OfflineSessionCache _offlineCache;
+  Future<void>? _refreshing;
+  Future<ViewingProfile>? _avatarMutation;
+  var _generation = 0;
 
   @override
   Future<ViewingProfile> build() async {
     _repository = ref.read(viewingProfileRepositoryProvider);
     _offlineCache = ref.read(offlineSessionCacheProvider);
+    ref.onDispose(() => _generation++);
+    ref.listen(authControllerProvider, (previous, next) {
+      final before = previous?.value;
+      final after = next.value;
+      if (before == null || after == null) return;
+      if (!_sameOwner(before, after)) {
+        _generation++;
+        ref.invalidateSelf();
+      } else if (before.isOffline && !after.isOffline) {
+        unawaited(refreshPresentation());
+      }
+    });
+    ref.listen(onlineStatusProvider, (previous, next) {
+      if (previous?.value == false && next.value == true) {
+        if (ref.read(authControllerProvider).value?.isOffline == true) {
+          // Profile Entry can reconnect before the shell's offline banner mounts.
+          unawaited(
+            ref.read(authControllerProvider.notifier).revalidateOnlineSession(),
+          );
+        } else {
+          unawaited(refreshPresentation());
+        }
+      }
+    });
     final auth = await ref.read(authControllerProvider.future);
+    if (auth.user == null) {
+      throw const AuthApiException(
+        code: 'AUTH_REQUIRED',
+        message: 'Sign in to view your profile.',
+      );
+    }
     if (auth.isOffline) {
       return _readCachedProfile(auth);
+    }
+    final cached = await _offlineCache.read();
+    if (auth.firebaseUid != null &&
+        cached?.firebaseUid == auth.firebaseUid &&
+        cached?.user.id == auth.user?.id &&
+        cached?.profile != null) {
+      unawaited(
+        Future<void>(() async {
+          if (ref.mounted) await refreshPresentation();
+        }),
+      );
+      return cached!.profile!;
     }
     try {
       final profile = await _repository.get();
@@ -66,6 +116,7 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
   }
 
   Future<void> retry() async {
+    if (state.hasValue) return refreshPresentation();
     ref.invalidateSelf();
     await future;
   }
@@ -92,14 +143,39 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
         message: 'Profile bio must contain 200 characters or fewer.',
       );
     }
+    final auth = await ref.read(authControllerProvider.future);
+    _requireOnline(auth);
+    _generation++;
     final updated = await _repository.update(
       name: normalized,
       bio: normalizedBio == null || normalizedBio.isEmpty
           ? null
           : normalizedBio,
     );
-    final auth = await ref.read(authControllerProvider.future);
+    return _acceptUpdate(auth, updated);
+  }
+
+  Future<ViewingProfile> _acceptUpdate(
+    AuthState auth,
+    ViewingProfile updated,
+  ) async {
+    if (!ref.mounted ||
+        !_sameOwner(auth, ref.read(authControllerProvider).value) ||
+        (state.value != null && state.value!.id != updated.id)) {
+      throw const AuthApiException(
+        code: 'PROFILE_CHANGED',
+        message: 'Your session changed. Open your profile again.',
+      );
+    }
+    _generation++;
     await _cacheProfile(auth, updated);
+    if (!ref.mounted ||
+        !_sameOwner(auth, ref.read(authControllerProvider).value)) {
+      throw const AuthApiException(
+        code: 'PROFILE_CHANGED',
+        message: 'Your session changed. Open your profile again.',
+      );
+    }
     state = AsyncData(updated);
     if (updated.publicProfileId case final publicProfileId?) {
       ref.invalidate(publicProfileProvider(publicProfileId));
@@ -107,10 +183,97 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
     return updated;
   }
 
+  Future<ViewingProfile> uploadAvatar(Uint8List bytes) => _changeAvatar(
+    () => ref.read(profileAvatarRepositoryProvider).upload(bytes),
+  );
+
+  Future<ViewingProfile> removeAvatar() =>
+      _changeAvatar(() => ref.read(profileAvatarRepositoryProvider).remove());
+
+  Future<ViewingProfile> _changeAvatar(
+    Future<ViewingProfile> Function() action,
+  ) {
+    return _avatarMutation ??= (() async {
+      try {
+        final auth = await ref.read(authControllerProvider.future);
+        _requireOnline(auth);
+        _generation++;
+        return await _acceptUpdate(auth, await action());
+      } finally {
+        _avatarMutation = null;
+      }
+    })();
+  }
+
+  Future<void> refreshPresentation() {
+    if (_refreshing case final pending?) return pending;
+    final pending = _refreshPresentation();
+    _refreshing = pending;
+    return pending.whenComplete(() {
+      if (identical(_refreshing, pending)) _refreshing = null;
+    });
+  }
+
+  Future<void> _refreshPresentation() async {
+    final generation = _generation;
+    try {
+      final auth = ref.read(authControllerProvider).value;
+      if (auth == null ||
+          auth.user == null ||
+          auth.isOffline ||
+          _avatarMutation != null) {
+        return;
+      }
+      final updated = await _repository.get();
+      if (!ref.mounted ||
+          generation != _generation ||
+          !_sameOwner(auth, ref.read(authControllerProvider).value)) {
+        return;
+      }
+      await _cacheProfile(auth, updated);
+      if (!ref.mounted || generation != _generation) return;
+      final previous = state.value;
+      state = AsyncData(updated);
+      if (updated.publicProfileId case final id?) {
+        if (previous?.name != updated.name ||
+            previous?.avatarKey != updated.avatarKey ||
+            previous?.bio != updated.bio) {
+          ref.invalidate(publicProfileProvider(id));
+        }
+      }
+    } on AuthApiException catch (error, stack) {
+      if (!ref.mounted || generation != _generation) return;
+      // Connectivity failures do not invalidate an existing offline identity.
+      // Explicit server rejection must not indefinitely preserve stale identity.
+      if (!state.hasValue || const [401, 403, 404].contains(error.statusCode)) {
+        state = AsyncError(error, stack);
+      }
+    } catch (error, stack) {
+      if (ref.mounted && generation == _generation && !state.hasValue) {
+        state = AsyncError(error, stack);
+      }
+    }
+  }
+
+  void _requireOnline(AuthState auth) {
+    if (auth.user == null || auth.isOffline) {
+      throw const AuthApiException(
+        code: 'OFFLINE',
+        message: 'Connect to the internet to update your profile.',
+      );
+    }
+  }
+
+  bool _sameOwner(AuthState first, AuthState? second) =>
+      second != null &&
+      first.user?.id == second.user?.id &&
+      first.firebaseUid == second.firebaseUid;
+
   Future<ViewingProfile> _readCachedProfile(AuthState auth) async {
     final cached = await _offlineCache.read();
     if (auth.firebaseUid == null ||
         cached?.firebaseUid != auth.firebaseUid ||
+        cached?.user.id != auth.user?.id ||
         cached?.profile == null) {
       throw const AuthApiException(
         code: 'OFFLINE_PROFILE_UNAVAILABLE',

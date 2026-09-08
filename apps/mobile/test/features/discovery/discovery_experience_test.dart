@@ -14,6 +14,9 @@ import 'package:toby_tv/features/discovery/presentation/home_screen.dart';
 import 'package:toby_tv/features/discovery/presentation/my_list_screen.dart';
 import 'package:toby_tv/features/discovery/presentation/search_screen.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
+import 'package:toby_tv/features/notifications/application/notification_controller.dart';
+import 'package:toby_tv/features/notifications/data/notification_repository.dart';
+import 'package:toby_tv/features/notifications/domain/notification_models.dart';
 
 import '../catalogue/catalogue_test_repository.dart';
 import 'discovery_test_repository.dart';
@@ -395,6 +398,9 @@ Widget _app(
 }) => ProviderScope(
   overrides: [
     discoveryRepositoryProvider.overrideWithValue(repository),
+    notificationRepositoryProvider.overrideWithValue(
+      const _EmptyNotificationRepository(),
+    ),
     if (catalogueRepository != null)
       catalogueRepositoryProvider.overrideWithValue(catalogueRepository),
   ],
@@ -411,3 +417,23 @@ Widget _app(
 );
 
 void _noop() {}
+
+class _EmptyNotificationRepository implements NotificationRepository {
+  const _EmptyNotificationRepository();
+
+  @override
+  Future<NotificationPage> list({String? cursor}) async =>
+      const NotificationPage(items: []);
+
+  @override
+  Future<int> unreadCount() async => 0;
+
+  @override
+  Future<void> markRead(String id) async {}
+
+  @override
+  Future<void> markAllRead() async {}
+
+  @override
+  Future<void> publishAnnouncement(String title, String message) async {}
+}

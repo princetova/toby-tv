@@ -5,6 +5,8 @@ import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../profile/presentation/widgets/profile_avatar.dart';
 import '../../profile/presentation/public_profile_screen.dart';
+import '../../social_media/domain/social_media_asset.dart';
+import '../../social_media/presentation/social_media_picker.dart';
 import '../application/comment_controller.dart';
 import '../domain/comment_models.dart';
 
@@ -21,6 +23,7 @@ class MovieCommentsSection extends ConsumerStatefulWidget {
 class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
   final _composer = TextEditingController();
   var _posting = false;
+  SocialMediaAsset? _selectedMedia;
 
   @override
   void dispose() {
@@ -30,12 +33,18 @@ class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
 
   Future<void> _post() async {
     final body = _composer.text.trim();
-    if (body.isEmpty || _posting) return;
+    if ((body.isEmpty && _selectedMedia == null) || _posting) return;
+    final media = _selectedMedia;
     setState(() => _posting = true);
     try {
-      await ref.read(movieCommentsProvider(widget.titleId).notifier).post(body);
+      await ref
+          .read(movieCommentsProvider(widget.titleId).notifier)
+          .post(body, media: media);
       _composer.clear();
-      if (mounted) FocusScope.of(context).unfocus();
+      if (mounted) {
+        setState(() => _selectedMedia = null);
+        FocusScope.of(context).unfocus();
+      }
     } catch (_) {
       if (mounted) _message('Your comment could not be posted. Try again.');
     } finally {
@@ -49,6 +58,12 @@ class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(commentDraftOwnerProvider, (previous, next) {
+      if (previous != null && previous != next && mounted) {
+        _composer.clear();
+        setState(() => _selectedMedia = null);
+      }
+    });
     final comments = ref.watch(movieCommentsProvider(widget.titleId));
     return Semantics(
       container: true,
@@ -89,13 +104,38 @@ class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
                   border: OutlineInputBorder(),
                 ),
               ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  key: const ValueKey('post-comment'),
-                  onPressed: _posting ? null : _post,
-                  child: Text(_posting ? 'Posting…' : 'Post'),
+              if (_selectedMedia != null)
+                _SelectedCommentMedia(
+                  key: const ValueKey('comment-selected-media'),
+                  asset: _selectedMedia!,
+                  onRemove: _posting
+                      ? null
+                      : () => setState(() => _selectedMedia = null),
                 ),
+              Row(
+                children: [
+                  TextButton.icon(
+                    key: const ValueKey('comment-add-media'),
+                    onPressed: _posting
+                        ? null
+                        : () async {
+                            final selected = await showSocialMediaPicker(
+                              context,
+                            );
+                            if (selected != null && mounted) {
+                              setState(() => _selectedMedia = selected);
+                            }
+                          },
+                    icon: const Icon(Icons.gif_box_outlined),
+                    label: const Text('GIF or sticker'),
+                  ),
+                  const Spacer(),
+                  FilledButton(
+                    key: const ValueKey('post-comment'),
+                    onPressed: _posting ? null : _post,
+                    child: Text(_posting ? 'Posting…' : 'Post'),
+                  ),
+                ],
               ),
               if (state.refreshFailed)
                 _InlineFailure(
@@ -294,6 +334,11 @@ class _CommentTile extends ConsumerWidget {
               color: comment.deleted ? context.tobyColors.secondaryText : null,
             ),
           ),
+          if (comment.media != null && !comment.deleted) ...[
+            if (comment.body.isNotEmpty)
+              const SizedBox(height: AppSpacing.small),
+            _CommentMedia(asset: comment.media!),
+          ],
           if (!comment.deleted) ...[
             const SizedBox(height: 4),
             Wrap(
@@ -350,9 +395,12 @@ class _CommentTile extends ConsumerWidget {
     BuildContext context,
     MovieCommentsController controller,
   ) async {
-    final body = await _bodyDialog(context, title: 'Reply');
-    if (body == null) return;
-    await _run(controller.reply(root, body), 'Your reply could not be posted.');
+    await _commentDialog(
+      context,
+      title: 'Reply',
+      allowMediaPicker: true,
+      onSubmit: (body, media, _) => controller.reply(root, body, media: media),
+    );
   }
 
   void _openPublicProfile(BuildContext context) {
@@ -372,17 +420,14 @@ class _CommentTile extends ConsumerWidget {
   ) async {
     switch (action) {
       case _CommentMenuAction.edit:
-        final body = await _bodyDialog(
+        await _commentDialog(
           context,
           title: 'Edit comment',
           initialValue: comment.body,
+          initialMedia: comment.media,
+          onSubmit: (body, _, removeMedia) =>
+              controller.edit(comment, body, removeMedia: removeMedia),
         );
-        if (body != null) {
-          await _run(
-            controller.edit(comment, body),
-            'Your comment could not be edited.',
-          );
-        }
       case _CommentMenuAction.delete:
         final confirmed = await showDialog<bool>(
           context: context,
@@ -620,20 +665,48 @@ class _InlineFailure extends StatelessWidget {
 
 enum _CommentMenuAction { edit, delete, report }
 
-Future<String?> _bodyDialog(
+Future<void> _commentDialog(
   BuildContext context, {
   required String title,
   String initialValue = '',
-}) => showDialog<String>(
+  SocialMediaAsset? initialMedia,
+  bool allowMediaPicker = false,
+  required Future<void> Function(
+    String body,
+    SocialMediaAsset? media,
+    bool removeMedia,
+  )
+  onSubmit,
+}) => showDialog<void>(
   context: context,
-  builder: (_) => _CommentBodyDialog(title: title, initialValue: initialValue),
+  builder: (_) => _CommentBodyDialog(
+    title: title,
+    initialValue: initialValue,
+    initialMedia: initialMedia,
+    allowMediaPicker: allowMediaPicker,
+    onSubmit: onSubmit,
+  ),
 );
 
 class _CommentBodyDialog extends StatefulWidget {
-  const _CommentBodyDialog({required this.title, required this.initialValue});
+  const _CommentBodyDialog({
+    required this.title,
+    required this.initialValue,
+    required this.initialMedia,
+    required this.allowMediaPicker,
+    required this.onSubmit,
+  });
 
   final String title;
   final String initialValue;
+  final SocialMediaAsset? initialMedia;
+  final bool allowMediaPicker;
+  final Future<void> Function(
+    String body,
+    SocialMediaAsset? media,
+    bool removeMedia,
+  )
+  onSubmit;
 
   @override
   State<_CommentBodyDialog> createState() => _CommentBodyDialogState();
@@ -642,12 +715,16 @@ class _CommentBodyDialog extends StatefulWidget {
 class _CommentBodyDialogState extends State<_CommentBodyDialog> {
   late final TextEditingController _controller;
   late final FocusNode _focusNode;
+  SocialMediaAsset? _media;
+  var _submitting = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialValue);
     _focusNode = FocusNode();
+    _media = widget.initialMedia;
   }
 
   @override
@@ -661,32 +738,138 @@ class _CommentBodyDialogState extends State<_CommentBodyDialog> {
   Widget build(BuildContext context) => AlertDialog(
     key: const ValueKey('comment-body-dialog'),
     title: Text(widget.title),
-    content: TextField(
-      key: const ValueKey('comment-body-field'),
-      controller: _controller,
-      focusNode: _focusNode,
-      autofocus: true,
-      minLines: 2,
-      maxLines: 6,
-      maxLength: 2000,
-      decoration: const InputDecoration(border: OutlineInputBorder()),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const ValueKey('comment-body-field'),
+            controller: _controller,
+            focusNode: _focusNode,
+            autofocus: true,
+            minLines: 2,
+            maxLines: 6,
+            maxLength: 2000,
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+          ),
+          if (_media != null)
+            _SelectedCommentMedia(
+              key: const ValueKey('reply-selected-media'),
+              asset: _media!,
+              onRemove: _submitting
+                  ? null
+                  : () => setState(() => _media = null),
+            ),
+          if (widget.allowMediaPicker)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('reply-add-media'),
+                onPressed: _submitting
+                    ? null
+                    : () async {
+                        final selected = await showSocialMediaPicker(context);
+                        if (selected != null && mounted) {
+                          setState(() => _media = selected);
+                        }
+                      },
+                icon: const Icon(Icons.gif_box_outlined),
+                label: const Text('GIF or sticker'),
+              ),
+            ),
+          if (_error != null)
+            Text(
+              _error!,
+              key: const ValueKey('comment-submit-error'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+        ],
+      ),
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: _submitting ? null : () => Navigator.pop(context),
         child: const Text('Cancel'),
       ),
       FilledButton(
         key: const ValueKey('comment-body-save'),
-        onPressed: () {
-          final value = _controller.text.trim();
-          if (value.isEmpty) return;
-          _focusNode.unfocus();
-          Navigator.pop(context, value);
-        },
-        child: const Text('Save'),
+        onPressed: _submitting
+            ? null
+            : () async {
+                final value = _controller.text.trim();
+                if (value.isEmpty && _media == null) return;
+                _focusNode.unfocus();
+                setState(() {
+                  _submitting = true;
+                  _error = null;
+                });
+                try {
+                  await widget.onSubmit(
+                    value,
+                    _media,
+                    widget.initialMedia != null && _media == null,
+                  );
+                  if (context.mounted) Navigator.pop(context);
+                } catch (_) {
+                  if (mounted) {
+                    setState(() {
+                      _submitting = false;
+                      _error =
+                          'Could not save. Check your connection and try again.';
+                    });
+                  }
+                }
+              },
+        child: Text(_submitting ? 'Saving…' : 'Save'),
       ),
     ],
+  );
+}
+
+class _SelectedCommentMedia extends StatelessWidget {
+  const _SelectedCommentMedia({
+    required this.asset,
+    required this.onRemove,
+    super.key,
+  });
+
+  final SocialMediaAsset asset;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: Stack(
+      children: [
+        _CommentMedia(asset: asset),
+        Positioned(
+          right: 0,
+          top: 0,
+          child: IconButton.filledTonal(
+            key: const ValueKey('remove-comment-media'),
+            tooltip: 'Remove media',
+            onPressed: onRemove,
+            icon: const Icon(Icons.close),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _CommentMedia extends StatelessWidget {
+  const _CommentMedia({required this.asset});
+
+  final SocialMediaAsset asset;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    key: ValueKey('comment-media-${asset.mediaId}'),
+    constraints: BoxConstraints(
+      maxWidth: asset.type == SocialMediaAssetType.sticker ? 180 : 320,
+      maxHeight: asset.type == SocialMediaAssetType.sticker ? 180 : 260,
+    ),
+    child: SocialMediaPreview(asset: asset),
   );
 }
 

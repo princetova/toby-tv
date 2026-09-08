@@ -5,10 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/auth/domain/auth_models.dart';
+import 'package:toby_tv/features/chat_requests/application/chat_request_controller.dart';
+import '../chat_requests/chat_request_test_repository.dart';
 import 'package:toby_tv/features/profile/application/public_profile_controller.dart';
 import 'package:toby_tv/features/profile/data/public_profile_repository.dart';
 import 'package:toby_tv/features/profile/domain/public_profile.dart';
 import 'package:toby_tv/features/profile/presentation/public_profile_screen.dart';
+import 'package:toby_tv/features/profile_blocks/application/profile_block_controller.dart';
 
 void main() {
   testWidgets('renders a safe public profile and self state', (tester) async {
@@ -138,7 +141,12 @@ Future<void> _pump(
   String publicProfileId,
 ) => tester.pumpWidget(
   ProviderScope(
-    overrides: [publicProfileRepositoryProvider.overrideWithValue(repository)],
+    overrides: [
+      publicProfileRepositoryProvider.overrideWithValue(repository),
+      chatRequestsOwnerProvider.overrideWithValue('fixture-owner'),
+      chatRequestRepositoryProvider.overrideWithValue(FakeChatRequests()),
+      profileBlocksOwnerProvider.overrideWithValue(null),
+    ],
     child: MaterialApp(
       theme: AppTheme.dark,
       home: PublicProfileScreen(publicProfileId: publicProfileId),

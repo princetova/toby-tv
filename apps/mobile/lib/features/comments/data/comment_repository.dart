@@ -2,6 +2,7 @@ import '../../auth/data/auth_api_client.dart';
 import '../../auth/data/firebase_auth_gateway.dart';
 import '../../auth/domain/auth_models.dart';
 import '../domain/comment_models.dart';
+import '../../social_media/domain/social_media_asset.dart';
 
 abstract interface class CommentRepository {
   Future<CommentPage> comments(
@@ -15,9 +16,21 @@ abstract interface class CommentRepository {
     String? cursor,
     int limit = 10,
   });
-  Future<MovieComment> create(String titleId, String body);
-  Future<MovieComment> reply(String commentId, String body);
-  Future<MovieComment> edit(String commentId, String body);
+  Future<MovieComment> create(
+    String titleId,
+    String body, {
+    SocialMediaAsset? media,
+  });
+  Future<MovieComment> reply(
+    String commentId,
+    String body, {
+    SocialMediaAsset? media,
+  });
+  Future<MovieComment> edit(
+    String commentId,
+    String body, {
+    bool removeMedia = false,
+  });
   Future<MovieComment> delete(String commentId);
   Future<MovieComment> setLiked(String commentId, {required bool liked});
   Future<void> report(String commentId, CommentReportReason reason);
@@ -70,11 +83,15 @@ class HttpCommentRepository implements CommentRepository {
   );
 
   @override
-  Future<MovieComment> create(String titleId, String body) => _authorized(
+  Future<MovieComment> create(
+    String titleId,
+    String body, {
+    SocialMediaAsset? media,
+  }) => _authorized(
     (token) async => MovieComment.fromJson(
       await _client.post(
         'catalogue/movies/$titleId/comments',
-        {'body': body},
+        _content(body, media),
         bearerToken: token,
         acceptedStatuses: const {200, 201},
       ),
@@ -82,11 +99,15 @@ class HttpCommentRepository implements CommentRepository {
   );
 
   @override
-  Future<MovieComment> reply(String commentId, String body) => _authorized(
+  Future<MovieComment> reply(
+    String commentId,
+    String body, {
+    SocialMediaAsset? media,
+  }) => _authorized(
     (token) async => MovieComment.fromJson(
       await _client.post(
         'comments/$commentId/replies',
-        {'body': body},
+        _content(body, media),
         bearerToken: token,
         acceptedStatuses: const {200, 201},
       ),
@@ -94,10 +115,15 @@ class HttpCommentRepository implements CommentRepository {
   );
 
   @override
-  Future<MovieComment> edit(String commentId, String body) => _authorized(
+  Future<MovieComment> edit(
+    String commentId,
+    String body, {
+    bool removeMedia = false,
+  }) => _authorized(
     (token) async => MovieComment.fromJson(
       await _client.patch('comments/$commentId', {
         'body': body,
+        if (removeMedia) 'removeMedia': true,
       }, bearerToken: token),
     ),
   );
@@ -157,4 +183,16 @@ class HttpCommentRepository implements CommentRepository {
     nextCursor: response['nextCursor'] as String?,
     totalCount: includeTotal ? response['totalCount'] as int? ?? 0 : null,
   );
+
+  Map<String, dynamic> _content(String body, SocialMediaAsset? media) => {
+    if (body.trim().isNotEmpty) 'body': body,
+    if (media != null)
+      'media': {
+        'type': media.type == SocialMediaAssetType.gif ? 'GIF' : 'STICKER',
+        'provider': media.source == SocialMediaSource.tenor
+            ? 'TENOR'
+            : 'TOBY_TV',
+        'mediaId': media.mediaId,
+      },
+  };
 }

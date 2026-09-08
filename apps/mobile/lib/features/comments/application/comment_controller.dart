@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_controller.dart';
+import '../../profile/application/viewing_profile_controller.dart';
 import '../data/comment_repository.dart';
 import '../domain/comment_models.dart';
+import '../../social_media/domain/social_media_asset.dart';
 
 final commentRepositoryProvider = Provider<CommentRepository>(
   (ref) => HttpCommentRepository(
@@ -12,6 +14,19 @@ final commentRepositoryProvider = Provider<CommentRepository>(
     ref.watch(firebaseAuthGatewayProvider),
   ),
 );
+
+final commentDraftOwnerProvider = Provider<String?>((ref) {
+  final account = ref.watch(
+    authControllerProvider.select(
+      (state) =>
+          state.value?.isAuthenticated == true ? state.value?.user?.id : null,
+    ),
+  );
+  final profile = ref.watch(
+    viewingProfileControllerProvider.select((state) => state.value?.id),
+  );
+  return account == null || profile == null ? null : '$account:$profile';
+});
 
 final movieCommentsProvider = AsyncNotifierProvider.autoDispose
     .family<MovieCommentsController, MovieCommentsState, String>(
@@ -201,19 +216,19 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
     }
   }
 
-  Future<void> post(String body) {
+  Future<void> post(String body, {SocialMediaAsset? media}) {
     final active = _activePost;
     if (active != null) return active;
     late final Future<void> operation;
-    operation = _post(body).whenComplete(() {
+    operation = _post(body, media).whenComplete(() {
       if (identical(_activePost, operation)) _activePost = null;
     });
     _activePost = operation;
     return operation;
   }
 
-  Future<void> _post(String body) async {
-    final confirmed = await _repository.create(titleId, body);
+  Future<void> _post(String body, SocialMediaAsset? media) async {
+    final confirmed = await _repository.create(titleId, body, media: media);
     final current = state.value;
     if (current == null) return;
     state = AsyncData(
@@ -224,41 +239,42 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
     );
   }
 
-  Future<void> reply(MovieComment root, String body) => _mutation(
-    'reply:${root.id}',
-    () async {
-      final confirmed = await _repository.reply(root.id, body);
-      final current = state.value;
-      if (current == null) return;
-      final currentRoot = current.items.firstWhere(
-        (item) => item.id == root.id,
-        orElse: () => root,
-      );
-      final thread = current.threads[root.id] ?? const CommentThreadState();
-      final alreadyKnown = thread.items.any((item) => item.id == confirmed.id);
-      state = AsyncData(
-        current.copyWith(
-          items: _ordered(
-            current.sort,
-            _replace(
-              current.items,
-              currentRoot.copyWith(
-                replyCount: currentRoot.replyCount + (alreadyKnown ? 0 : 1),
-              ),
+  Future<void> reply(
+    MovieComment root,
+    String body, {
+    SocialMediaAsset? media,
+  }) => _mutation('reply:${root.id}', () async {
+    final confirmed = await _repository.reply(root.id, body, media: media);
+    final current = state.value;
+    if (current == null) return;
+    final currentRoot = current.items.firstWhere(
+      (item) => item.id == root.id,
+      orElse: () => root,
+    );
+    final thread = current.threads[root.id] ?? const CommentThreadState();
+    final alreadyKnown = thread.items.any((item) => item.id == confirmed.id);
+    state = AsyncData(
+      current.copyWith(
+        items: _ordered(
+          current.sort,
+          _replace(
+            current.items,
+            currentRoot.copyWith(
+              replyCount: currentRoot.replyCount + (alreadyKnown ? 0 : 1),
             ),
           ),
-          threads: {
-            ...current.threads,
-            root.id: thread.copyWith(
-              items: _merge([confirmed], thread.items),
-              isLoading: false,
-              failed: false,
-            ),
-          },
         ),
-      );
-    },
-  );
+        threads: {
+          ...current.threads,
+          root.id: thread.copyWith(
+            items: _merge([confirmed], thread.items),
+            isLoading: false,
+            failed: false,
+          ),
+        },
+      ),
+    );
+  });
 
   Future<void> toggleLike(MovieComment comment) {
     final key = 'like:${comment.id}';
@@ -304,9 +320,15 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
     }
   }
 
-  Future<void> edit(MovieComment comment, String body) => _mutation(
+  Future<void> edit(
+    MovieComment comment,
+    String body, {
+    bool removeMedia = false,
+  }) => _mutation(
     'edit:${comment.id}',
-    () async => _applyConfirmed(await _repository.edit(comment.id, body)),
+    () async => _applyConfirmed(
+      await _repository.edit(comment.id, body, removeMedia: removeMedia),
+    ),
   );
 
   Future<void> delete(MovieComment comment) => _mutation(

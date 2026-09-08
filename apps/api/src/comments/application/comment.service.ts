@@ -1,8 +1,11 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 
 import type { FirebaseIdentity } from "../../auth/domain/auth.models.js";
 import { ApiHttpException } from "../../common/http/api-http.exception.js";
+import { SocialMediaService } from "../../social-media/application/social-media.service.js";
 import type {
+  CommentMediaInput,
+  CommentMediaPresentation,
   CommentReportReason,
   CommentSort,
   CommentTarget,
@@ -18,6 +21,13 @@ export interface CommentPageRequest {
   readonly cursor?: string;
 }
 
+type CommentContentInput =
+  | string
+  | { readonly body?: string; readonly media?: CommentMediaInput };
+type CommentEditInput =
+  | string
+  | { readonly body?: string; readonly removeMedia?: boolean };
+
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -26,6 +36,7 @@ export class CommentService {
   constructor(
     @Inject(COMMENT_REPOSITORY)
     private readonly repository: CommentRepository,
+    @Optional() private readonly socialMedia?: SocialMediaService,
   ) {}
 
   async list(
@@ -86,38 +97,61 @@ export class CommentService {
     };
   }
 
-  async create(identity: FirebaseIdentity, titleId: string, body: string) {
+  async create(
+    identity: FirebaseIdentity,
+    titleId: string,
+    input: CommentContentInput,
+  ) {
     const viewer = await this.viewer(identity);
     await this.assertVisibleMovie(titleId);
+    const content = await this.content(input);
     return this.repository.create({
       titleId,
       profileId: viewer.profileId,
       parentCommentId: null,
-      body: this.body(body),
+      body: content.body,
+      media: content.media,
     });
   }
 
-  async reply(identity: FirebaseIdentity, commentId: string, body: string) {
+  async reply(
+    identity: FirebaseIdentity,
+    commentId: string,
+    input: CommentContentInput,
+  ) {
     const viewer = await this.viewer(identity);
     const target = await this.target(commentId);
     if (target.moderationState !== "VISIBLE") this.commentUnavailable();
+    const content = await this.content(input);
     return this.repository.create({
       titleId: target.titleId,
       profileId: viewer.profileId,
       parentCommentId: target.parentCommentId ?? target.id,
-      body: this.body(body),
+      body: content.body,
+      media: content.media,
+      notificationRecipientProfileId: target.profileId,
     });
   }
 
-  async edit(identity: FirebaseIdentity, commentId: string, body: string) {
+  async edit(
+    identity: FirebaseIdentity,
+    commentId: string,
+    input: CommentEditInput,
+  ) {
     const viewer = await this.viewer(identity);
     const target = await this.target(commentId);
     this.assertOwner(target, viewer);
     if (target.moderationState !== "VISIBLE") this.commentUnavailable();
+    const edit = typeof input === "string" ? { body: input } : input;
+    const removeMedia = edit.removeMedia === true;
     const updated = await this.repository.update({
       commentId,
       viewerProfileId: viewer.profileId,
-      body: this.body(body),
+      body: this.body(
+        edit.body ?? "",
+        Boolean(target.hasMedia) && !removeMedia,
+      ),
+      removeMedia,
       editedAt: new Date(),
     });
     if (!updated) this.commentUnavailable();
@@ -144,6 +178,8 @@ export class CommentService {
       commentId,
       viewerProfileId: viewer.profileId,
       liked,
+      titleId: target.titleId,
+      notificationRecipientProfileId: target.profileId,
     });
     if (!updated) this.commentUnavailable();
     return updated;
@@ -229,12 +265,38 @@ export class CommentService {
     }
   }
 
-  private body(value: string): string {
+  private async content(input: CommentContentInput): Promise<{
+    body: string;
+    media: CommentMediaPresentation | null;
+  }> {
+    const value = typeof input === "string" ? { body: input } : input;
+    const media = value.media ? await this.resolveMedia(value.media) : null;
+    return { body: this.body(value.body ?? "", media !== null), media };
+  }
+
+  private async resolveMedia(
+    media: CommentMediaInput,
+  ): Promise<CommentMediaPresentation> {
+    if (!this.socialMedia) {
+      throw new ApiHttpException(
+        "SOCIAL_MEDIA_UNAVAILABLE",
+        "This media item is unavailable.",
+        404,
+      );
+    }
+    return this.socialMedia.resolve({
+      type: media.type,
+      provider: media.provider,
+      mediaId: media.mediaId,
+    });
+  }
+
+  private body(value: string, allowEmpty = false): string {
     const body = value.trim();
-    if (body.length === 0 || body.length > 2000) {
+    if ((!allowEmpty && body.length === 0) || body.length > 2000) {
       throw new ApiHttpException(
         "COMMENT_BODY_INVALID",
-        "Enter a comment between 1 and 2000 characters.",
+        "Add text or one media item. Text can be up to 2000 characters.",
         400,
       );
     }

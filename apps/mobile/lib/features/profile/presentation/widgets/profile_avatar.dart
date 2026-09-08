@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../../../../design_system/tokens/app_colors.dart';
 
-class ProfileAvatar extends StatelessWidget {
+class ProfileAvatar extends StatefulWidget {
   const ProfileAvatar({
     required this.name,
     this.avatarRef,
     this.size = 132,
     this.showBorder = true,
+    this.identityKey,
+    this.imageProvider,
     super.key,
   });
 
@@ -15,9 +17,33 @@ class ProfileAvatar extends StatelessWidget {
   final String? avatarRef;
   final double size;
   final bool showBorder;
+  final String? identityKey;
+  @visibleForTesting
+  final ImageProvider<Object> Function(Uri)? imageProvider;
+
+  @override
+  State<ProfileAvatar> createState() => _ProfileAvatarState();
+}
+
+class _ProfileAvatarState extends State<ProfileAvatar> {
+  bool _hasDecodedFrame = false;
+
+  @override
+  void didUpdateWidget(ProfileAvatar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((oldWidget.identityKey ?? oldWidget.name) !=
+            (widget.identityKey ?? widget.name) ||
+        widget.avatarRef == null) {
+      _hasDecodedFrame = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final name = widget.name;
+    final size = widget.size;
+    final showBorder = widget.showBorder;
+    final avatarRef = widget.avatarRef;
     final initial = name.trim().isEmpty
         ? 'T'
         : name.trim().characters.first.toUpperCase();
@@ -65,15 +91,34 @@ class ProfileAvatar extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: avatarUri == null
             ? initials
-            : Image.network(
-                avatarUri.toString(),
-                key: ValueKey('profile-avatar-network-${avatarUri.toString()}'),
+            : Image(
+                image:
+                    widget.imageProvider?.call(avatarUri) ??
+                    NetworkImage(avatarUri.toString()),
+                key: ValueKey(
+                  'profile-avatar-image-${widget.identityKey ?? name}',
+                ),
                 fit: BoxFit.cover,
                 filterQuality: FilterQuality.high,
                 gaplessPlayback: true,
-                loadingBuilder: (context, child, progress) =>
-                    progress == null ? child : initials,
-                errorBuilder: (_, _, _) => initials,
+                frameBuilder: (context, child, frame, synchronous) {
+                  if (frame != null) _hasDecodedFrame = true;
+                  // Keep a decoded same-owner frame until its replacement is ready.
+                  if (_hasDecodedFrame) return child;
+                  return const Center(
+                    child: SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        semanticsLabel: 'Loading profile picture',
+                      ),
+                    ),
+                  );
+                },
+                errorBuilder: (_, _, _) {
+                  _hasDecodedFrame = false;
+                  return initials;
+                },
               ),
       ),
     );

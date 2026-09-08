@@ -24,6 +24,49 @@ class AuthApiClient {
   final http.Client client;
   final Uri _baseUri;
 
+  Future<http.StreamedResponse> openEventStream(
+    String path, {
+    required String bearerToken,
+  }) async {
+    try {
+      final request = http.Request('GET', _baseUri.resolve(path));
+      request.headers.addAll({
+        'accept': 'text/event-stream',
+        'authorization': 'Bearer $bearerToken',
+        'cache-control': 'no-cache',
+      });
+      final response = await client
+          .send(request)
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) {
+        final raw = await response.stream.bytesToString();
+        final decoded = raw.isEmpty
+            ? <String, dynamic>{}
+            : jsonDecode(raw) as Map<String, dynamic>;
+        throw _toApiException(decoded, response.statusCode);
+      }
+      return response;
+    } on AuthApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const AuthApiException(
+        code: 'NETWORK_TIMEOUT',
+        message:
+            'The realtime connection took too long. Check your connection.',
+      );
+    } on FormatException {
+      throw const AuthApiException(
+        code: 'INVALID_RESPONSE',
+        message: 'TOBY TV received an unexpected server response.',
+      );
+    } catch (_) {
+      throw const AuthApiException(
+        code: 'NETWORK_ERROR',
+        message: 'Unable to connect to TOBY TV realtime updates.',
+      );
+    }
+  }
+
   Future<Map<String, dynamic>> post(
     String path,
     Map<String, dynamic> body, {

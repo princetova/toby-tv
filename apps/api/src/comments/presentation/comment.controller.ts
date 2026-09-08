@@ -18,7 +18,8 @@ import { CurrentFirebaseUser } from '../../auth/presentation/current-firebase-us
 import { NoStoreInterceptor } from '../../common/http/no-store.interceptor.js';
 import { CommentService } from '../application/comment.service.js';
 import {
-  CommentBodyDto,
+  CommentContentDto,
+  CommentEditDto,
   CommentParamsDto,
   CommentReportDto,
   MovieCommentParamsDto,
@@ -46,9 +47,9 @@ export class CommentController {
   create(
     @CurrentFirebaseUser() identity: FirebaseIdentity,
     @Param() params: MovieCommentParamsDto,
-    @Body() body: CommentBodyDto,
+    @Body() body: CommentContentDto,
   ) {
-    return this.comments.create(identity, params.titleId, body.body);
+    return this.comments.create(identity, params.titleId, body);
   }
 
   @Get('comments/:commentId/replies')
@@ -65,9 +66,9 @@ export class CommentController {
   reply(
     @CurrentFirebaseUser() identity: FirebaseIdentity,
     @Param() params: CommentParamsDto,
-    @Body() body: CommentBodyDto,
+    @Body() body: CommentContentDto,
   ) {
-    return this.comments.reply(identity, params.commentId, body.body);
+    return this.comments.reply(identity, params.commentId, body);
   }
 
   @Patch('comments/:commentId')
@@ -75,9 +76,9 @@ export class CommentController {
   edit(
     @CurrentFirebaseUser() identity: FirebaseIdentity,
     @Param() params: CommentParamsDto,
-    @Body() body: CommentBodyDto,
+    @Body() body: CommentEditDto,
   ) {
-    return this.comments.edit(identity, params.commentId, body.body);
+    return this.comments.edit(identity, params.commentId, body);
   }
 
   @Delete('comments/:commentId')

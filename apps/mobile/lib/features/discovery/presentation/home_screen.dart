@@ -8,6 +8,7 @@ import '../../catalogue/presentation/catalogue_browse_screen.dart';
 import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
 import '../../catalogue/presentation/widgets/catalogue_home_widgets.dart';
 import '../../profile/domain/viewing_profile.dart';
+import '../../notifications/presentation/notification_bell.dart';
 import '../application/discovery_controller.dart';
 import '../domain/discovery_models.dart';
 import 'discovery_navigation.dart';
@@ -205,6 +206,8 @@ class _HomeContent extends ConsumerWidget {
                 fontWeight: FontWeight.w900,
               ),
             ),
+            const Spacer(),
+            HomeNotificationBell(profileId: profile.id),
           ],
         ),
         const SizedBox(height: AppSpacing.medium),

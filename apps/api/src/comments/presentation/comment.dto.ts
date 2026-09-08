@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -9,6 +10,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
 const trimmed = ({ value }: { value: unknown }) =>
@@ -51,12 +53,45 @@ export class ReplyPageDto extends CommentPageDto {
   override limit = 10;
 }
 
-export class CommentBodyDto {
+export class CommentMediaDto {
+  @Transform(upperCase)
+  @IsIn(['GIF', 'STICKER'])
+  type!: 'GIF' | 'STICKER';
+
+  @Transform(upperCase)
+  @IsIn(['TENOR', 'TOBY_TV'])
+  provider!: 'TENOR' | 'TOBY_TV';
+
   @Transform(trimmed)
   @IsString()
   @MinLength(1)
+  @MaxLength(128)
+  mediaId!: string;
+}
+
+export class CommentContentDto {
+  @IsOptional()
+  @Transform(trimmed)
+  @IsString()
   @MaxLength(2000)
-  body!: string;
+  body?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CommentMediaDto)
+  media?: CommentMediaDto;
+}
+
+export class CommentEditDto {
+  @IsOptional()
+  @Transform(trimmed)
+  @IsString()
+  @MaxLength(2000)
+  body?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  removeMedia = false;
 }
 
 export class CommentReportDto {

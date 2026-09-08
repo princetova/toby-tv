@@ -18,6 +18,7 @@ export interface ViewerComment {
   readonly titleId: string;
   readonly parentCommentId: string | null;
   readonly body: string;
+  readonly media: CommentMediaPresentation | null;
   readonly author: CommentAuthor;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -27,6 +28,23 @@ export interface ViewerComment {
   readonly replyCount: number;
   readonly likedByViewer: boolean;
   readonly ownedByViewer: boolean;
+}
+
+export interface CommentMediaInput {
+  readonly type: "GIF" | "STICKER";
+  readonly provider: "TENOR" | "TOBY_TV";
+  readonly mediaId: string;
+}
+
+export interface CommentMediaPresentation {
+  readonly type: "GIF" | "STICKER";
+  readonly source: "TENOR" | "TOBY_TV";
+  readonly mediaId: string;
+  readonly previewRef: string;
+  readonly mediaRef: string;
+  readonly width: number;
+  readonly height: number;
+  readonly altText?: string;
 }
 
 export interface CommentPage {
@@ -45,4 +63,5 @@ export interface CommentTarget {
   readonly profileId: string;
   readonly parentCommentId: string | null;
   readonly moderationState: CommentModerationState;
+  readonly hasMedia?: boolean;
 }

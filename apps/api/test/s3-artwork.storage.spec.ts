@@ -1,9 +1,48 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { S3ArtworkStorage } from '../src/admin/infrastructure/s3-artwork.storage.js';
 import type { AppConfig } from '../src/config/app-config.js';
 
 describe('S3 artwork upload authorization', () => {
+  it('avatar signing binds size without requiring a forbidden browser header', async () => {
+    const storage = new S3ArtworkStorage(config());
+    const authorization = await storage.createUploadAuthorization({
+      storageKey: 'profile-avatars/pending/fixture.png',
+      mimeType: 'image/png',
+      fileSizeBytes: 1000,
+      expiresAt: new Date(Date.now() + 180000),
+      enforceContentLength: true,
+    });
+    expect(
+      new URL(authorization.uploadUrl).searchParams.get('X-Amz-SignedHeaders'),
+    ).toContain('content-length');
+    expect(
+      new URL(authorization.uploadUrl).searchParams.get('X-Amz-SignedHeaders'),
+    ).toContain('content-type');
+    expect(authorization.requiredHeaders).toEqual({
+      'content-type': 'image/png',
+    });
+  });
+
+  it('copies the inspected ETag and sanitizes provider errors', async () => {
+    const storage = new S3ArtworkStorage(config());
+    const send = vi.fn().mockResolvedValue({});
+    Object.assign(storage, { client: { send } });
+    await storage.copyVerifiedImage(
+      'profile-avatars/pending/source.png',
+      'profile-avatars/final.png',
+      'fixture-etag',
+    );
+    expect(send.mock.calls[0]![0].input).toMatchObject({
+      Key: 'profile-avatars/final.png',
+      CopySourceIfMatch: 'fixture-etag',
+      MetadataDirective: 'COPY',
+    });
+    send.mockRejectedValue(new Error('private-provider-detail'));
+    await expect(
+      storage.copyVerifiedImage('source', 'destination', 'etag'),
+    ).rejects.toMatchObject({ status: 422 });
+  });
   it('requires only Content-Type as a browser upload header', async () => {
     const storage = new S3ArtworkStorage(config());
 

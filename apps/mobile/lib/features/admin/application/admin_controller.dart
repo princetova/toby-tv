@@ -33,17 +33,82 @@ final adminArtworkUploadClientProvider = Provider<AdminArtworkUploadClient>((
   return HttpAdminArtworkUploadClient();
 });
 
-final adminAccessProvider = FutureProvider.autoDispose<bool>((ref) async {
-  try {
-    await ref.watch(adminRepositoryProvider).dashboard();
+final adminAccessSessionProvider = Provider<(String, String)?>((ref) {
+  final auth = ref.watch(authControllerProvider).asData?.value;
+  if (auth?.isAuthenticated != true ||
+      auth?.user == null ||
+      auth?.firebaseUid == null) {
+    return null;
+  }
+  return (auth!.user!.id, auth.firebaseUid!);
+});
+
+final adminCapabilityLookupProvider = Provider<Future<bool> Function()>(
+  (ref) => () async {
+    if (ref.read(authControllerProvider).value?.isOffline != false) {
+      throw const AuthApiException(
+        code: 'OFFLINE',
+        message: 'Connect to check admin access.',
+      );
+    }
+    await ref.read(adminRepositoryProvider).dashboard();
     return true;
-  } on AuthApiException catch (error) {
-    if (error.code == 'FORBIDDEN' || error.code == 'UNAUTHORIZED') return false;
-    return false;
-  } catch (_) {
+  },
+);
+
+// Session-only presentation hint, never permission to perform an Admin operation.
+final adminAccessProvider = NotifierProvider<AdminAccessController, bool>(
+  AdminAccessController.new,
+);
+
+class AdminAccessController extends Notifier<bool> {
+  Future<void>? _pending;
+  var _generation = 0;
+  @override
+  bool build() {
+    ref.watch(adminAccessSessionProvider);
+    _generation++;
+    _pending = null;
+    ref.onDispose(() => _generation++);
     return false;
   }
-}, retry: (_, _) => null);
+
+  Future<void> revalidate() {
+    if (_pending != null) return _pending!;
+    late final Future<void> operation;
+    operation = _check().whenComplete(() {
+      if (identical(_pending, operation)) _pending = null;
+    });
+    return _pending = operation;
+  }
+
+  Future<void> _check() async {
+    final session = ref.read(adminAccessSessionProvider);
+    if (session == null) {
+      state = false;
+      return;
+    }
+    final generation = _generation;
+    bool current() =>
+        ref.mounted &&
+        generation == _generation &&
+        ref.read(adminAccessSessionProvider) == session;
+    try {
+      final allowed = await ref.read(adminCapabilityLookupProvider)();
+      if (current()) state = allowed;
+    } on AuthApiException catch (error) {
+      if (current() &&
+          (error.statusCode == 401 ||
+              error.statusCode == 403 ||
+              const ['FORBIDDEN', 'UNAUTHORIZED'].contains(error.code))) {
+        state = false;
+      }
+      // Network failure is not proof of revocation. Every Admin API still checks access.
+    } catch (_) {
+      // Keep only this session's last confirmed presentation during transient failure.
+    }
+  }
+}
 
 final adminDashboardProvider = FutureProvider.autoDispose<AdminDashboard>(
   (ref) => ref.watch(adminRepositoryProvider).dashboard(),

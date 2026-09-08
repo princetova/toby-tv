@@ -46,5 +46,12 @@ class CreateAccountDraftController extends Notifier<CreateAccountDraft> {
     state = state.copyWith(registrationSubmitted: true);
   }
 
+  void startAuthenticatedSetup(String email) {
+    state = CreateAccountDraft(
+      email: email.trim().toLowerCase(),
+      completingAuthenticatedSetup: true,
+    );
+  }
+
   void reset() => state = const CreateAccountDraft();
 }

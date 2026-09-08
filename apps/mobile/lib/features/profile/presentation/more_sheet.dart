@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,9 +6,13 @@ import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../admin/application/admin_controller.dart';
+import '../../messaging/application/message_controller.dart';
 
 enum MoreAction {
   manageProfile,
+  messages,
+  chatRequests,
+  blockedViewers,
   admin,
   comingSoon,
   appSettings,
@@ -31,7 +36,7 @@ Future<MoreAction?> showMoreSheet(
   );
 }
 
-class MoreSheet extends ConsumerWidget {
+class MoreSheet extends ConsumerStatefulWidget {
   const MoreSheet({
     this.showAdmin = false,
     this.resolveAdminAccess = false,
@@ -42,10 +47,30 @@ class MoreSheet extends ConsumerWidget {
   final bool resolveAdminAccess;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final resolvedAdminAccess = resolveAdminAccess
-        ? ref.watch(adminAccessProvider).asData?.value ?? false
-        : showAdmin;
+  ConsumerState<MoreSheet> createState() => _MoreSheetState();
+}
+
+class _MoreSheetState extends ConsumerState<MoreSheet> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.resolveAdminAccess) {
+      scheduleMicrotask(() {
+        if (mounted) {
+          unawaited(ref.read(adminAccessProvider.notifier).revalidate());
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final resolvedAdminAccess = widget.resolveAdminAccess
+        ? ref.watch(adminAccessProvider)
+        : widget.showAdmin;
+    final messageUnreadCount = ref.watch(
+      messageRealtimeProvider.select((state) => state.totalUnreadCount),
+    );
     return ConstrainedBox(
       key: const ValueKey('more-sheet'),
       constraints: BoxConstraints(
@@ -88,6 +113,22 @@ class MoreSheet extends ConsumerWidget {
                     icon: Icons.admin_panel_settings_outlined,
                     label: 'Admin',
                   ),
+                _MoreRow(
+                  action: MoreAction.messages,
+                  icon: Icons.chat_bubble_outline_rounded,
+                  label: 'Messages',
+                  badgeCount: messageUnreadCount,
+                ),
+                const _MoreRow(
+                  action: MoreAction.chatRequests,
+                  icon: Icons.person_add_alt_outlined,
+                  label: 'Chat Requests',
+                ),
+                const _MoreRow(
+                  action: MoreAction.blockedViewers,
+                  icon: Icons.block_outlined,
+                  label: 'Blocked Viewers',
+                ),
                 const _MoreRow(
                   action: MoreAction.comingSoon,
                   icon: Icons.upcoming_outlined,
@@ -127,11 +168,13 @@ class _MoreRow extends StatelessWidget {
     required this.action,
     required this.icon,
     required this.label,
+    this.badgeCount = 0,
   });
 
   final MoreAction action;
   final IconData icon;
   final String label;
+  final int badgeCount;
 
   @override
   Widget build(BuildContext context) {
@@ -152,6 +195,26 @@ class _MoreRow extends StatelessWidget {
           fontWeight: FontWeight.w600,
         ),
       ),
+      trailing: badgeCount > 0
+          ? Container(
+              key: ValueKey('more-messages-unread-badge'),
+              width: badgeCount > 99 ? 38 : 24,
+              height: 24,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                color: Colors.redAccent,
+                borderRadius: BorderRadius.all(Radius.circular(12)),
+              ),
+              child: Text(
+                badgeCount > 99 ? '99+' : '$badgeCount',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            )
+          : null,
       onTap: () => Navigator.of(context).pop(action),
     );
   }

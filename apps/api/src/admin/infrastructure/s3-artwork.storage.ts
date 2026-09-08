@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  CopyObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -41,6 +42,7 @@ export class S3ArtworkStorage implements ArtworkStorage {
   }
 
   async createUploadAuthorization(input: {
+    enforceContentLength?: boolean;
     storageKey: string;
     mimeType: ArtworkMimeType;
     fileSizeBytes: number;
@@ -51,12 +53,20 @@ export class S3ArtworkStorage implements ArtworkStorage {
       Bucket: this.config.artworkStorage.bucket,
       Key: input.storageKey,
       ContentType: input.mimeType,
+      ...(input.enforceContentLength
+        ? { ContentLength: input.fileSizeBytes }
+        : {}),
     });
     const expiresIn = Math.max(
       1,
       Math.floor((input.expiresAt.getTime() - Date.now()) / 1000),
     );
-    const uploadUrl = await getSignedUrl(client, command, { expiresIn });
+    const uploadUrl = await getSignedUrl(client, command, {
+      expiresIn,
+      ...(input.enforceContentLength
+        ? { signableHeaders: new Set(['content-type', 'content-length']) }
+        : {}),
+    });
     return {
       storageKey: input.storageKey,
       uploadUrl,
@@ -83,12 +93,14 @@ export class S3ArtworkStorage implements ArtworkStorage {
           Bucket: this.config.artworkStorage.bucket,
           Key: storageKey,
           Range: `bytes=0-${inspectionBytes - 1}`,
+          IfMatch: head.ETag,
         }),
       );
       const bytes = object.Body
         ? await object.Body.transformToByteArray()
         : new Uint8Array();
       return {
+        etag: head.ETag,
         storageKey,
         contentType,
         fileSizeBytes: contentLength,
@@ -110,6 +122,30 @@ export class S3ArtworkStorage implements ArtworkStorage {
       .map((segment) => encodeURIComponent(segment))
       .join('/');
     return `${base}/${encodedPath}?v=${version}`;
+  }
+
+  async copyVerifiedImage(
+    source: string,
+    destination: string,
+    etag: string,
+  ): Promise<void> {
+    try {
+      await this.configuredClient().send(
+        new CopyObjectCommand({
+          Bucket: this.config.artworkStorage.bucket,
+          Key: destination,
+          CopySource: `${this.config.artworkStorage.bucket}/${source.split('/').map(encodeURIComponent).join('/')}`,
+          CopySourceIfMatch: etag,
+          MetadataDirective: 'COPY',
+        }),
+      );
+    } catch {
+      throw new ApiHttpException(
+        'AVATAR_VERIFICATION_FAILED',
+        'The photo could not be confirmed. Try uploading it again.',
+        422,
+      );
+    }
   }
 
   private configuredClient(): S3Client {
