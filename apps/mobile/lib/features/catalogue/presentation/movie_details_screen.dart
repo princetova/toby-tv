@@ -10,11 +10,15 @@ import '../domain/catalogue_models.dart';
 import '../../discovery/data/discovery_repository.dart';
 import '../../discovery/presentation/widgets/my_list_action_button.dart';
 import '../../comments/presentation/movie_comments_section.dart';
+import '../../micro_reviews/presentation/movie_micro_review_section.dart';
 import '../../downloads/application/local_download_manager.dart';
 import '../../downloads/data/download_session_repository.dart';
 import '../../downloads/domain/download_session.dart';
 import '../../downloads/domain/local_download.dart';
 import '../../playback/application/playback_session_controller.dart';
+import '../../share_cards/application/movie_share_service.dart';
+import '../../share_cards/domain/movie_share_card_models.dart';
+import '../../share_cards/presentation/movie_share_button.dart';
 import 'movie_player_screen.dart';
 import 'widgets/catalogue_detail_layout.dart';
 import 'widgets/catalogue_artwork.dart';
@@ -28,6 +32,7 @@ class MovieDetailsScreen extends ConsumerWidget {
     this.discoveryRepository,
     this.myListRepository,
     this.downloadRepository,
+    this.shareAction = shareMovie,
     super.key,
   });
   final String slug;
@@ -36,6 +41,7 @@ class MovieDetailsScreen extends ConsumerWidget {
   final DiscoveryRepository? discoveryRepository;
   final DiscoveryRepository? myListRepository;
   final DownloadSessionRepository? downloadRepository;
+  final MovieShareAction shareAction;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -100,6 +106,16 @@ class MovieDetailsScreen extends ConsumerWidget {
                   loadPlaybackSessionForQuality: (quality) => ref
                       .read(playbackSessionRepositoryProvider)
                       .create(titleId: value.id, quality: quality),
+                  loadPlaybackSessionForConfiguration:
+                      (quality, subtitleTrackId) => ref
+                          .read(playbackSessionRepositoryProvider)
+                          .create(
+                            titleId: value.id,
+                            quality: quality,
+                            subtitleTrackId: subtitleTrackId,
+                          ),
+                  shareTitle: value,
+                  shareAction: shareAction,
                   driverFactory: driverFactory,
                   loadProgress: discoveryRepository == null
                       ? null
@@ -124,6 +140,11 @@ class MovieDetailsScreen extends ConsumerWidget {
     );
     final myListEnabled =
         discoveryRepository != null || myListRepository != null;
+    final shareButton = MovieShareButton(
+      title: value,
+      variant: MovieShareVariant.recommend,
+      shareAction: shareAction,
+    );
     return CatalogueArtworkRefreshScope(
       onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
       child: CatalogueDetailLayout(
@@ -137,6 +158,8 @@ class MovieDetailsScreen extends ConsumerWidget {
                   Expanded(child: playAction),
                   const SizedBox(width: 12),
                   Expanded(child: downloadAction),
+                  const SizedBox(width: 12),
+                  Expanded(child: shareButton),
                   if (myListEnabled) ...[
                     const SizedBox(width: 12),
                     Expanded(child: MyListActionButton(title: value)),
@@ -149,6 +172,8 @@ class MovieDetailsScreen extends ConsumerWidget {
                 playAction,
                 const SizedBox(height: 12),
                 downloadAction,
+                const SizedBox(height: 12),
+                shareButton,
                 if (myListEnabled) ...[
                   const SizedBox(height: 12),
                   MyListActionButton(title: value),
@@ -164,6 +189,7 @@ class MovieDetailsScreen extends ConsumerWidget {
               onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
             ),
           if (value.attributionText != null) _ContentInformation(title: value),
+          if (authoritative) MovieMicroReviewSection(titleId: value.id),
           if (authoritative) MovieCommentsSection(titleId: value.id),
         ],
       ),

@@ -16,11 +16,15 @@ import type {
   ArtworkUploadAuthorization,
   StoredArtworkObject,
 } from '../domain/artwork-storage.port.js';
+import type {
+  CaptionMimeType,
+  CaptionStorage,
+} from '../domain/caption-storage.port.js';
 
 const inspectionBytes = 128 * 1024;
 
 @Injectable()
-export class S3ArtworkStorage implements ArtworkStorage {
+export class S3ArtworkStorage implements ArtworkStorage, CaptionStorage {
   private readonly client: S3Client | null;
 
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {
@@ -44,7 +48,7 @@ export class S3ArtworkStorage implements ArtworkStorage {
   async createUploadAuthorization(input: {
     enforceContentLength?: boolean;
     storageKey: string;
-    mimeType: ArtworkMimeType;
+    mimeType: ArtworkMimeType | CaptionMimeType;
     fileSizeBytes: number;
     expiresAt: Date;
   }): Promise<ArtworkUploadAuthorization> {
@@ -113,6 +117,24 @@ export class S3ArtworkStorage implements ArtworkStorage {
         422,
       );
     }
+  }
+
+  async createReadAuthorization(
+    storageKey: string,
+    expiresAt: Date,
+  ): Promise<string> {
+    const expiresIn = Math.max(
+      1,
+      Math.floor((expiresAt.getTime() - Date.now()) / 1000),
+    );
+    return getSignedUrl(
+      this.configuredClient(),
+      new GetObjectCommand({
+        Bucket: this.config.artworkStorage.bucket,
+        Key: storageKey,
+      }),
+      { expiresIn },
+    );
   }
 
   publicReference(storageKey: string, version: number): string {

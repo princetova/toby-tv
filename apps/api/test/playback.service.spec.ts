@@ -47,6 +47,7 @@ const baseConfig = {
 class OwnerBoundRepository implements PlaybackRepository {
   lastInput?: FindPlayableContentInput;
   available = true;
+  subtitleTracks: PlayableContent['subtitleTracks'] = [];
 
   async findPlayableContent(
     input: FindPlayableContentInput,
@@ -59,6 +60,8 @@ class OwnerBoundRepository implements PlaybackRepository {
       episodeId: input.episodeId,
       provider: 'MUX',
       protectedPlaybackId,
+      mediaAssetId: titleId,
+      subtitleTracks: this.subtitleTracks,
     };
   }
 }
@@ -133,7 +136,7 @@ describe('PlaybackService authorization', () => {
     });
   });
 
-  it('returns only the temporary viewer URL and expiry', async () => {
+  it('returns the temporary viewer URL plus only safe ready-track presentation', async () => {
     const signer = new MemorySigner();
     const service = new PlaybackService(
       new OwnerBoundRepository(),
@@ -148,6 +151,8 @@ describe('PlaybackService authorization', () => {
     expect(result).toEqual({
       playbackUrl: 'https://stream.mux.com/signed.m3u8?token=viewer-token',
       expiresAt: '2026-08-09T12:05:00.000Z',
+      mediaAssetId: titleId,
+      subtitleTracks: [],
     });
     expect(JSON.stringify(result)).not.toContain(
       baseConfig.mux.signingPrivateKeyBase64,
@@ -251,6 +256,34 @@ describe('RS256 Mux playback signer', () => {
     expect(JSON.stringify(artwork)).not.toContain(
       baseConfig.mux.signingPrivateKeyBase64,
     );
+  });
+
+  it('authorizes a selected track only when it belongs to the exact media asset', async () => {
+    const repository = new OwnerBoundRepository();
+    repository.subtitleTracks = [
+      {
+        id: '50000000-0000-4000-8000-000000000001',
+        mediaAssetId: titleId,
+        languageCode: 'fr',
+        displayLabel: 'French',
+      },
+    ];
+    const signer = new MemorySigner();
+    const service = new PlaybackService(repository, signer, baseConfig);
+
+    const result = await service.createSession(identity, {
+      titleId,
+      subtitleTrackId: '50000000-0000-4000-8000-000000000001',
+    });
+    expect(signer.lastInput?.defaultSubtitleLanguageCode).toBe('fr');
+    expect(result.subtitleTracks).toHaveLength(1);
+
+    await expect(
+      service.createSession(identity, {
+        titleId,
+        subtitleTrackId: '50000000-0000-4000-8000-000000000099',
+      }),
+    ).rejects.toMatchObject({ code: 'PLAYBACK_UNAVAILABLE', status: 404 });
   });
 
   it('creates a short-lived static MP4 URL with the video audience', async () => {

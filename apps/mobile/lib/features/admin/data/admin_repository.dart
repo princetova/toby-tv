@@ -34,6 +34,18 @@ abstract interface class AdminRepository {
     String storageKey,
   );
   Future<void> removeArtwork(String titleId, AdminArtworkType type);
+  Future<List<AdminCaptionTrack>> captions(String titleId);
+  Future<AdminCaptionUploadSession> createCaptionUploadSession(
+    String titleId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  );
+  Future<AdminCaptionTrack> completeCaptionUpload(
+    String titleId,
+    String captionTrackId,
+  );
 }
 
 class HttpAdminRepository implements AdminRepository {
@@ -257,4 +269,49 @@ class HttpAdminRepository implements AdminRepository {
       acceptedStatuses: const {200, 204},
     );
   }
+
+  @override
+  Future<List<AdminCaptionTrack>> captions(String titleId) async {
+    final response = await _client.get(
+      'admin/catalogue/$titleId/captions',
+      bearerToken: await _token(),
+    );
+    return (response['tracks'] as List<dynamic>? ?? const [])
+        .map((item) => AdminCaptionTrack.fromJson(item as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<AdminCaptionUploadSession> createCaptionUploadSession(
+    String titleId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  ) async => AdminCaptionUploadSession.fromJson(
+    await _client.post(
+      'admin/catalogue/$titleId/captions/upload-session',
+      {
+        'languageCode': language.code,
+        'fileName': fileName,
+        'mimeType': mimeType,
+        'fileSizeBytes': fileSizeBytes,
+      },
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
+
+  @override
+  Future<AdminCaptionTrack> completeCaptionUpload(
+    String titleId,
+    String captionTrackId,
+  ) async => AdminCaptionTrack.fromJson(
+    await _client.post(
+      'admin/catalogue/$titleId/captions/$captionTrackId/complete',
+      const {},
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
 }

@@ -9,6 +9,7 @@ class OfflinePlaybackSnapshot {
     this.position = Duration.zero,
     this.duration = Duration.zero,
     this.aspectRatio = 16 / 9,
+    this.captionText = '',
     this.error,
   });
 
@@ -18,6 +19,7 @@ class OfflinePlaybackSnapshot {
   final Duration position;
   final Duration duration;
   final double aspectRatio;
+  final String captionText;
   final String? error;
 }
 

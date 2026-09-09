@@ -713,6 +713,35 @@ export class MediaIngestionService {
     job: InternalJob,
     event: MuxWebhookEnvelope,
   ): Promise<void> {
+    if (event.type.startsWith('video.asset.track.')) {
+      const data = event.data ?? {};
+      const muxTrackId = this.stringValue(data.id);
+      const passthrough = this.stringValue(data.passthrough);
+      const status =
+        event.type === 'video.asset.track.ready'
+          ? 'READY'
+          : event.type === 'video.asset.track.errored' ||
+              event.type === 'video.asset.track.deleted'
+            ? 'ERRORED'
+            : 'PREPARING';
+      if (muxTrackId || passthrough) {
+        await tx.captionTrack.updateMany({
+          where: {
+            mediaIngestionJobId: job.id,
+            OR: [
+              ...(muxTrackId ? [{ muxTrackId }] : []),
+              ...(passthrough ? [{ id: passthrough }] : []),
+            ],
+          },
+          data: {
+            ...(muxTrackId ? { muxTrackId } : {}),
+            status,
+          },
+        });
+      }
+      return;
+    }
+
     // Mux documents that webhook events can arrive out of order. Once an
     // ingestion is terminal, never let an older/different event regress it or
     // attach media after an administrator has cancelled/retried the job.
@@ -847,6 +876,33 @@ export class MediaIngestionService {
       muxAssetId: true,
     } satisfies Prisma.MediaIngestionJobSelect;
 
+    if (event.type.startsWith('video.asset.track.')) {
+      const captionPassthrough = this.stringValue(data.passthrough);
+      if (captionPassthrough && this.uuid(captionPassthrough)) {
+        const caption = await tx.captionTrack.findUnique({
+          where: { id: captionPassthrough },
+          select: { mediaIngestionJob: { select } },
+        });
+        if (caption?.mediaIngestionJob) return caption.mediaIngestionJob;
+      }
+      const muxTrackId = this.stringValue(data.id);
+      if (muxTrackId) {
+        const caption = await tx.captionTrack.findUnique({
+          where: { muxTrackId },
+          select: { mediaIngestionJob: { select } },
+        });
+        if (caption?.mediaIngestionJob) return caption.mediaIngestionJob;
+      }
+      const muxAssetId = this.stringValue(data.asset_id);
+      if (muxAssetId) {
+        return tx.mediaIngestionJob.findUnique({
+          where: { muxAssetId },
+          select,
+        });
+      }
+      return null;
+    }
+
     const passthrough = this.webhookPassthrough(data);
     if (passthrough && this.uuid(passthrough)) {
       const job = await tx.mediaIngestionJob.findUnique({
@@ -902,7 +958,9 @@ export class MediaIngestionService {
       return false;
     }
 
-    const assetId = event.type.startsWith("video.asset.")
+    const assetId = event.type.startsWith('video.asset.track.')
+      ? this.stringValue(data.asset_id)
+      : event.type.startsWith("video.asset.")
       ? this.stringValue(data.id)
       : this.stringValue(data.asset_id);
     if (job.muxAssetId && assetId && job.muxAssetId !== assetId) {

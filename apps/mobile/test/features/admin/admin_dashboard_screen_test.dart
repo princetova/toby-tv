@@ -15,12 +15,16 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: MoreSheet())),
+      const ProviderScope(
+        child: MaterialApp(home: Scaffold(body: MoreSheet())),
+      ),
     );
     expect(find.text('Admin'), findsNothing);
 
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: MoreSheet(showAdmin: true))),
+      const ProviderScope(
+        child: MaterialApp(home: Scaffold(body: MoreSheet(showAdmin: true))),
+      ),
     );
     expect(find.text('Admin'), findsOneWidget);
   });
@@ -351,4 +355,22 @@ class _FakeAdminRepository implements AdminRepository {
   @override
   Future<void> removeArtwork(String titleId, AdminArtworkType type) =>
       throw UnimplementedError();
+
+  @override
+  Future<List<AdminCaptionTrack>> captions(String titleId) async => const [];
+
+  @override
+  Future<AdminCaptionUploadSession> createCaptionUploadSession(
+    String titleId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<AdminCaptionTrack> completeCaptionUpload(
+    String titleId,
+    String captionTrackId,
+  ) => throw UnimplementedError();
 }

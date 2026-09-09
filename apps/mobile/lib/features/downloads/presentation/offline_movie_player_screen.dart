@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../playback/presentation/streaming_player_chrome.dart';
+import '../../product/application/local_preferences.dart';
 import 'offline_playback_driver.dart';
 import 'offline_playback_factory.dart';
 
@@ -12,10 +13,12 @@ class OfflineMoviePlayerScreen extends StatefulWidget {
   const OfflineMoviePlayerScreen({
     required this.title,
     required this.localPath,
+    required this.mediaAssetId,
     this.fileExists,
     this.driverFactory = createOfflinePlaybackDriver,
     this.subtitleTracks = const [],
     this.onSubtitleTrackChanged,
+    this.subtitleStyleStore,
     this.systemUiController = const SystemPlayerSystemUiController(),
     this.controlsHideDelay = const Duration(milliseconds: 2500),
     super.key,
@@ -26,11 +29,13 @@ class OfflineMoviePlayerScreen extends StatefulWidget {
 
   final String title;
   final String localPath;
+  final String mediaAssetId;
   final Future<bool> Function()? fileExists;
   final OfflinePlaybackDriverFactory driverFactory;
   final List<PlayerSubtitleTrack> subtitleTracks;
   final Future<void> Function(PlayerSubtitleTrack? track)?
   onSubtitleTrackChanged;
+  final LocalPreferenceStore? subtitleStyleStore;
   final PlayerSystemUiController systemUiController;
   final Duration controlsHideDelay;
 
@@ -228,11 +233,14 @@ class _OfflineMoviePlayerScreenState extends State<OfflineMoviePlayerScreen> {
                 position: snapshot.position,
                 duration: snapshot.duration,
                 aspectRatio: snapshot.aspectRatio,
+                mediaAssetId: widget.mediaAssetId,
+                captionText: snapshot.captionText,
                 playbackSpeed: _playbackSpeed,
                 controlsHideDelay: widget.controlsHideDelay,
                 subtitleTracks: widget.subtitleTracks,
                 selectedSubtitleId: _selectedSubtitleId,
                 onSubtitleSelected: (id) => unawaited(_selectSubtitle(id)),
+                subtitleStyleStore: widget.subtitleStyleStore,
                 onBack: _exitPlayer,
                 onPlayPause: () => unawaited(_togglePlay()),
                 onSeek: (position) => unawaited(_driver?.seekTo(position)),

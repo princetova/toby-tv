@@ -4,6 +4,7 @@ import '../../auth/application/auth_controller.dart';
 import '../../auth/domain/auth_models.dart';
 import '../data/admin_media_upload.dart';
 import '../data/admin_artwork_upload.dart';
+import '../data/admin_caption_upload.dart';
 import '../data/admin_repository.dart';
 import '../domain/admin_models.dart';
 
@@ -31,6 +32,16 @@ final adminArtworkUploadClientProvider = Provider<AdminArtworkUploadClient>((
   ref,
 ) {
   return HttpAdminArtworkUploadClient();
+});
+
+final adminCaptionPickerProvider = Provider<AdminCaptionPicker>((ref) {
+  return FilePickerAdminCaptionPicker();
+});
+
+final adminCaptionUploadClientProvider = Provider<AdminCaptionUploadClient>((
+  ref,
+) {
+  return HttpAdminCaptionUploadClient();
 });
 
 final adminAccessSessionProvider = Provider<(String, String)?>((ref) {

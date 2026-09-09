@@ -4,11 +4,22 @@ export interface PlayableContent {
   readonly episodeId: string | null;
   readonly provider: "MUX";
   readonly protectedPlaybackId: string;
+  readonly mediaAssetId: string;
+  readonly subtitleTracks: readonly PlaybackSubtitleTrack[];
+}
+
+export interface PlaybackSubtitleTrack {
+  readonly id: string;
+  readonly mediaAssetId: string;
+  readonly languageCode: string;
+  readonly displayLabel: string;
 }
 
 export interface PlaybackSession {
   readonly playbackUrl: string;
   readonly expiresAt: string;
+  readonly mediaAssetId?: string;
+  readonly subtitleTracks?: readonly PlaybackSubtitleTrack[];
 }
 
 export interface MuxDownloadSession {
@@ -38,6 +49,7 @@ export interface SignMuxPlaybackInput {
   readonly now: Date;
   readonly ttlSeconds: number;
   readonly maxResolution?: MuxMaxResolution;
+  readonly defaultSubtitleLanguageCode?: string;
 }
 
 export type SignMuxArtworkInput = SignMuxPlaybackInput;

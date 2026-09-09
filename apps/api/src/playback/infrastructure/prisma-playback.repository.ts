@@ -56,12 +56,42 @@ export class PrismaPlaybackRepository implements PlaybackRepository {
       select: { id: true, protectedPlaybackRef: true },
     });
     if (!title?.protectedPlaybackRef) return null;
+    const mediaAsset = await this.prisma.mediaIngestionJob.findFirst({
+      where: {
+        titleId: title.id,
+        state: 'READY',
+        muxAssetId: { not: null },
+        protectedPlaybackRef: title.protectedPlaybackRef,
+      },
+      orderBy: [{ readyAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        captionTracks: {
+          where: { status: 'READY' },
+          orderBy: [{ languageCode: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            languageCode: true,
+            displayLabel: true,
+          },
+        },
+      },
+    });
+    const mediaAssetId = mediaAsset?.id ?? title.id;
     return {
       profileId,
       titleId: title.id,
       episodeId: null,
       provider: 'MUX',
       protectedPlaybackId: title.protectedPlaybackRef,
+      mediaAssetId,
+      subtitleTracks:
+        mediaAsset?.captionTracks.map((track) => ({
+          id: track.id,
+          mediaAssetId,
+          languageCode: track.languageCode,
+          displayLabel: track.displayLabel,
+        })) ?? [],
     };
   }
 
@@ -97,6 +127,8 @@ export class PrismaPlaybackRepository implements PlaybackRepository {
       episodeId: episode.id,
       provider: 'MUX',
       protectedPlaybackId: episode.protectedPlaybackRef,
+      mediaAssetId: episode.id,
+      subtitleTracks: [],
     };
   }
 }

@@ -5,6 +5,11 @@ import 'package:flutter/services.dart';
 
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
+import '../../product/application/local_preferences.dart';
+import '../application/subtitle_style_controller.dart';
+import '../domain/subtitle_track.dart';
+
+export '../domain/subtitle_track.dart';
 
 abstract interface class PlayerSystemUiController {
   Future<void> enterLandscapeImmersive();
@@ -39,19 +44,6 @@ class PlayerQualityOption {
   final String label;
 }
 
-@immutable
-class PlayerSubtitleTrack {
-  const PlayerSubtitleTrack({
-    required this.id,
-    required this.label,
-    this.languageCode,
-  });
-
-  final String id;
-  final String label;
-  final String? languageCode;
-}
-
 enum PlayerDisplayMode {
   fit('Fit'),
   fill('Fill'),
@@ -76,6 +68,8 @@ class StreamingPlayerChrome extends StatefulWidget {
     required this.position,
     required this.duration,
     required this.aspectRatio,
+    required this.mediaAssetId,
+    required this.captionText,
     required this.playbackSpeed,
     required this.onBack,
     required this.onPlayPause,
@@ -88,6 +82,8 @@ class StreamingPlayerChrome extends StatefulWidget {
     this.subtitleTracks = const [],
     this.selectedSubtitleId,
     this.onSubtitleSelected,
+    this.subtitleStyleStore,
+    this.topBarAction,
     this.controlsHideDelay = const Duration(milliseconds: 2500),
     this.swipeSeekThreshold = 24,
     super.key,
@@ -110,6 +106,8 @@ class StreamingPlayerChrome extends StatefulWidget {
   final Duration position;
   final Duration duration;
   final double aspectRatio;
+  final String mediaAssetId;
+  final String captionText;
   final double playbackSpeed;
   final VoidCallback onBack;
   final VoidCallback onPlayPause;
@@ -122,6 +120,8 @@ class StreamingPlayerChrome extends StatefulWidget {
   final List<PlayerSubtitleTrack> subtitleTracks;
   final String? selectedSubtitleId;
   final ValueChanged<String?>? onSubtitleSelected;
+  final LocalPreferenceStore? subtitleStyleStore;
+  final Widget? topBarAction;
   final Duration controlsHideDelay;
   final double swipeSeekThreshold;
 
@@ -141,14 +141,31 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
   var _dragDistance = 0.0;
   String? _seekOverlay;
   var _displayMode = PlayerDisplayMode.fill;
+  late SubtitleStyleController _subtitleStyleController;
 
   bool get _completed =>
       widget.duration > Duration.zero &&
       widget.position.inMilliseconds / widget.duration.inMilliseconds >= 0.9;
 
+  List<PlayerSubtitleTrack> get _availableSubtitleTracks =>
+      subtitleTracksForMediaAsset(widget.subtitleTracks, widget.mediaAssetId);
+
+  PlayerSubtitleTrack? get _selectedSubtitleTrack {
+    final selectedId = widget.selectedSubtitleId;
+    if (selectedId == null) return null;
+    for (final track in _availableSubtitleTracks) {
+      if (track.id == selectedId) return track;
+    }
+    return null;
+  }
+
   @override
   void initState() {
     super.initState();
+    _subtitleStyleController = SubtitleStyleController(
+      widget.subtitleStyleStore ?? SharedPreferenceStore(),
+    );
+    unawaited(_subtitleStyleController.load());
     _updateAutoHide();
   }
 
@@ -275,7 +292,7 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
 
   Future<void> _showSettings() async {
     _recordInteraction();
-    await showModalBottomSheet<void>(
+    final action = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: const Color(0xFF111827),
       showDragHandle: true,
@@ -344,15 +361,131 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
                   )
                   .toList(),
             ),
+            const _SheetHeading('Subtitle Style'),
+            AnimatedBuilder(
+              animation: _subtitleStyleController,
+              builder: (context, _) => ListTile(
+                key: ValueKey('${widget.keyPrefix}-subtitle-style'),
+                leading: const Icon(Icons.subtitles_outlined),
+                title: const Text('Customize subtitles'),
+                subtitle: Text(
+                  '${_subtitleStyleController.value.textColor.label} • '
+                  '${_subtitleStyleController.value.textSize.label}',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.pop(sheetContext, 'subtitle-style'),
+              ),
+            ),
           ],
         ),
       ),
     );
+    if (action == 'subtitle-style' && mounted) {
+      await _showSubtitleStyle();
+    }
     if (mounted) _recordInteraction();
+  }
+
+  Future<void> _showSubtitleStyle() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF111827),
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: AnimatedBuilder(
+          animation: _subtitleStyleController,
+          builder: (context, _) {
+            final style = _subtitleStyleController.value;
+            return ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: AppSpacing.medium),
+              children: [
+                const _SheetHeading('Subtitle Style'),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.medium,
+                    vertical: AppSpacing.small,
+                  ),
+                  child: AspectRatio(
+                    aspectRatio: 16 / 5,
+                    child: ColoredBox(
+                      color: Colors.black,
+                      child: SubtitleCaption(
+                        key: ValueKey(
+                          '${widget.keyPrefix}-subtitle-style-preview',
+                        ),
+                        text: 'This is how your subtitles will look.',
+                        style: style,
+                        bottomPadding: AppSpacing.medium,
+                      ),
+                    ),
+                  ),
+                ),
+                const _SheetHeading('Text color'),
+                _SubtitleChoiceRow<SubtitleTextColor>(
+                  keyPrefix: '${widget.keyPrefix}-subtitle-color',
+                  values: SubtitleTextColor.values,
+                  selected: style.textColor,
+                  label: (value) => value.label,
+                  onSelected: (value) =>
+                      unawaited(_subtitleStyleController.setTextColor(value)),
+                ),
+                const _SheetHeading('Text size'),
+                _SubtitleChoiceRow<SubtitleTextSize>(
+                  keyPrefix: '${widget.keyPrefix}-subtitle-size',
+                  values: SubtitleTextSize.values,
+                  selected: style.textSize,
+                  label: (value) => value.label,
+                  onSelected: (value) =>
+                      unawaited(_subtitleStyleController.setTextSize(value)),
+                ),
+                const _SheetHeading('Background opacity'),
+                _SubtitleChoiceRow<SubtitleBackgroundOpacity>(
+                  keyPrefix: '${widget.keyPrefix}-subtitle-background',
+                  values: SubtitleBackgroundOpacity.values,
+                  selected: style.backgroundOpacity,
+                  label: (value) => value.label,
+                  onSelected: (value) => unawaited(
+                    _subtitleStyleController.setBackgroundOpacity(value),
+                  ),
+                ),
+                const _SheetHeading('Drop shadow'),
+                _SubtitleChoiceRow<SubtitleShadow>(
+                  keyPrefix: '${widget.keyPrefix}-subtitle-shadow',
+                  values: SubtitleShadow.values,
+                  selected: style.shadow,
+                  label: (value) => value.label,
+                  onSelected: (value) =>
+                      unawaited(_subtitleStyleController.setShadow(value)),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.medium,
+                    AppSpacing.small,
+                    AppSpacing.medium,
+                    0,
+                  ),
+                  child: OutlinedButton.icon(
+                    key: ValueKey('${widget.keyPrefix}-subtitle-style-reset'),
+                    onPressed: () =>
+                        unawaited(_subtitleStyleController.reset()),
+                    icon: const Icon(Icons.restart_alt_rounded),
+                    label: const Text('Reset to default'),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _showCaptions() async {
     _recordInteraction();
+    final tracks = _availableSubtitleTracks;
+    final selectedTrack = _selectedSubtitleTrack;
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF111827),
@@ -366,7 +499,7 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
             ListTile(
               key: ValueKey('${widget.keyPrefix}-captions-off'),
               leading: Icon(
-                widget.selectedSubtitleId == null
+                selectedTrack == null
                     ? Icons.radio_button_checked_rounded
                     : Icons.radio_button_off_rounded,
               ),
@@ -376,7 +509,7 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
                 Navigator.pop(sheetContext);
               },
             ),
-            if (widget.subtitleTracks.isEmpty)
+            if (tracks.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(
                   horizontal: AppSpacing.medium,
@@ -388,18 +521,16 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
                 ),
               )
             else
-              ...widget.subtitleTracks.map(
+              ...tracks.map(
                 (track) => ListTile(
                   key: ValueKey('${widget.keyPrefix}-captions-${track.id}'),
                   leading: Icon(
-                    track.id == widget.selectedSubtitleId
+                    track.id == selectedTrack?.id
                         ? Icons.radio_button_checked_rounded
                         : Icons.radio_button_off_rounded,
                   ),
                   title: Text(track.label),
-                  subtitle: track.languageCode == null
-                      ? null
-                      : Text(track.languageCode!),
+                  subtitle: Text(track.languageCode),
                   onTap: () {
                     widget.onSubtitleSelected?.call(track.id);
                     Navigator.pop(sheetContext);
@@ -487,6 +618,22 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
                   ),
                 ),
               ),
+            if (_selectedSubtitleTrack != null &&
+                widget.captionText.trim().isNotEmpty)
+              AnimatedBuilder(
+                animation: _subtitleStyleController,
+                builder: (context, _) => SubtitleCaption(
+                  key: ValueKey('${widget.keyPrefix}-subtitle-caption'),
+                  text: widget.captionText,
+                  style: _subtitleStyleController.value,
+                  bottomPadding: _controlsVisible ? 92 : 24,
+                  textDirection:
+                      _selectedSubtitleTrack!.language ==
+                          SubtitleLanguage.arabic
+                      ? TextDirection.rtl
+                      : null,
+                ),
+              ),
             AnimatedOpacity(
               key: ValueKey('${widget.keyPrefix}-controls'),
               opacity: _controlsVisible && widget.initialized ? 1 : 0,
@@ -515,6 +662,7 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
                   },
                   onSettings: _showSettings,
                   onCaptions: _showCaptions,
+                  topBarAction: widget.topBarAction,
                   onInteraction: _recordInteraction,
                 ),
               ),
@@ -529,7 +677,104 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
   void dispose() {
     _controlsTimer?.cancel();
     _seekOverlayTimer?.cancel();
+    _subtitleStyleController.dispose();
     super.dispose();
+  }
+}
+
+class _SubtitleChoiceRow<T> extends StatelessWidget {
+  const _SubtitleChoiceRow({
+    required this.keyPrefix,
+    required this.values,
+    required this.selected,
+    required this.label,
+    required this.onSelected,
+  });
+
+  final String keyPrefix;
+  final List<T> values;
+  final T selected;
+  final String Function(T value) label;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.medium),
+    child: Wrap(
+      spacing: AppSpacing.small,
+      runSpacing: AppSpacing.small,
+      children: values
+          .map(
+            (value) => ChoiceChip(
+              key: ValueKey('$keyPrefix-${_enumName(value)}'),
+              label: Text(label(value)),
+              selected: value == selected,
+              onSelected: (_) => onSelected(value),
+            ),
+          )
+          .toList(),
+    ),
+  );
+}
+
+class SubtitleCaption extends StatelessWidget {
+  const SubtitleCaption({
+    required this.text,
+    required this.style,
+    required this.bottomPadding,
+    this.textDirection,
+    super.key,
+  });
+
+  final String text;
+  final SubtitleStyleState style;
+  final double bottomPadding;
+  final TextDirection? textDirection;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final baseSize = (size.width * 0.045).clamp(20.0, 36.0);
+    final fontSize = baseSize * style.textSize.scale;
+    return SafeArea(
+      minimum: EdgeInsets.fromLTRB(
+        AppSpacing.medium,
+        AppSpacing.small,
+        AppSpacing.medium,
+        bottomPadding,
+      ),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(
+              alpha: style.backgroundOpacity.opacity,
+            ),
+            borderRadius: BorderRadius.circular(2),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.extraSmall,
+              vertical: 2,
+            ),
+            child: Text(
+              text,
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              textDirection: textDirection,
+              style: TextStyle(
+                color: style.textColor.color,
+                fontSize: fontSize,
+                height: 1.2,
+                fontWeight: FontWeight.w600,
+                shadows: style.shadow.shadows,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -609,6 +854,7 @@ class _ControlLayer extends StatelessWidget {
     required this.onSettings,
     required this.onCaptions,
     required this.onInteraction,
+    this.topBarAction,
   });
 
   final String keyPrefix;
@@ -628,6 +874,7 @@ class _ControlLayer extends StatelessWidget {
   final VoidCallback onSettings;
   final VoidCallback onCaptions;
   final VoidCallback onInteraction;
+  final Widget? topBarAction;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -663,6 +910,7 @@ class _ControlLayer extends StatelessWidget {
                   ),
                 ),
               ),
+              ?topBarAction,
               IconButton(
                 key: ValueKey('$keyPrefix-captions'),
                 tooltip: 'Subtitles and captions',
@@ -774,6 +1022,81 @@ class _SheetHeading extends StatelessWidget {
     ),
   );
 }
+
+extension on SubtitleTextColor {
+  String get label => switch (this) {
+    SubtitleTextColor.white => 'White',
+    SubtitleTextColor.yellow => 'Yellow',
+    SubtitleTextColor.cyan => 'Cyan',
+    SubtitleTextColor.lightGreen => 'Light Green',
+  };
+
+  Color get color => switch (this) {
+    SubtitleTextColor.white => Colors.white,
+    SubtitleTextColor.yellow => const Color(0xFFFFEB3B),
+    SubtitleTextColor.cyan => const Color(0xFF80DEEA),
+    SubtitleTextColor.lightGreen => const Color(0xFFB9F6CA),
+  };
+}
+
+extension on SubtitleTextSize {
+  String get label => switch (this) {
+    SubtitleTextSize.small => 'Small',
+    SubtitleTextSize.medium => 'Medium',
+    SubtitleTextSize.large => 'Large',
+    SubtitleTextSize.extraLarge => 'Extra Large',
+  };
+
+  double get scale => switch (this) {
+    SubtitleTextSize.small => 0.8,
+    SubtitleTextSize.medium => 1,
+    SubtitleTextSize.large => 1.25,
+    SubtitleTextSize.extraLarge => 1.5,
+  };
+}
+
+extension on SubtitleBackgroundOpacity {
+  String get label => switch (this) {
+    SubtitleBackgroundOpacity.none => '0%',
+    SubtitleBackgroundOpacity.light => '25%',
+    SubtitleBackgroundOpacity.medium => '50%',
+    SubtitleBackgroundOpacity.strong => '75%',
+    SubtitleBackgroundOpacity.solid => '100%',
+  };
+
+  double get opacity => switch (this) {
+    SubtitleBackgroundOpacity.none => 0,
+    SubtitleBackgroundOpacity.light => 0.25,
+    SubtitleBackgroundOpacity.medium => 0.5,
+    SubtitleBackgroundOpacity.strong => 0.75,
+    SubtitleBackgroundOpacity.solid => 1,
+  };
+}
+
+extension on SubtitleShadow {
+  String get label => switch (this) {
+    SubtitleShadow.off => 'Off',
+    SubtitleShadow.light => 'Light',
+    SubtitleShadow.medium => 'Medium',
+    SubtitleShadow.strong => 'Strong',
+  };
+
+  List<Shadow> get shadows => switch (this) {
+    SubtitleShadow.off => const [],
+    SubtitleShadow.light => const [
+      Shadow(color: Color(0x99000000), blurRadius: 2, offset: Offset(1, 1)),
+    ],
+    SubtitleShadow.medium => const [
+      Shadow(color: Color(0xCC000000), blurRadius: 4, offset: Offset(1, 2)),
+    ],
+    SubtitleShadow.strong => const [
+      Shadow(color: Colors.black, blurRadius: 5, offset: Offset(1, 2)),
+      Shadow(color: Color(0xCC000000), blurRadius: 2, offset: Offset(-1, -1)),
+    ],
+  };
+}
+
+String _enumName(Object? value) => value is Enum ? value.name : '$value';
 
 String _formatDuration(Duration value) {
   final hours = value.inHours;

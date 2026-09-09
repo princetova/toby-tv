@@ -41,6 +41,23 @@ export interface MuxAssetStatus {
   }[];
 }
 
+export type MuxTextTrackState = 'preparing' | 'ready' | 'errored';
+
+export interface MuxTextTrack {
+  readonly id: string;
+  readonly state: MuxTextTrackState;
+  readonly languageCode: string;
+  readonly name: string;
+  readonly passthrough: string | null;
+}
+
+export interface CreateMuxTextTrackInput {
+  readonly sourceUrl: string;
+  readonly languageCode: string;
+  readonly name: string;
+  readonly passthrough: string;
+}
+
 export interface MuxIngestionGateway {
   createDirectUpload(
     input: CreateMuxDirectUploadInput,
@@ -51,6 +68,13 @@ export interface MuxIngestionGateway {
   getDirectUpload(uploadId: string): Promise<MuxDirectUploadStatus>;
 
   getAsset(assetId: string): Promise<MuxAssetStatus>;
+
+  createTextTrack(
+    assetId: string,
+    input: CreateMuxTextTrackInput,
+  ): Promise<MuxTextTrack>;
+
+  getTextTracks(assetId: string): Promise<readonly MuxTextTrack[]>;
 
   createStaticRendition(
     assetId: string,

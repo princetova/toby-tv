@@ -9,6 +9,7 @@ abstract interface class PlaybackSessionRepository {
     required String titleId,
     String? episodeId,
     PlaybackQuality quality = PlaybackQuality.auto,
+    String? subtitleTrackId,
   });
 }
 
@@ -23,11 +24,13 @@ class HttpPlaybackSessionRepository implements PlaybackSessionRepository {
     required String titleId,
     String? episodeId,
     PlaybackQuality quality = PlaybackQuality.auto,
+    String? subtitleTrackId,
   }) async {
     final body = {
       'titleId': titleId,
       'episodeId': ?episodeId,
       'quality': quality.apiValue,
+      'subtitleTrackId': ?subtitleTrackId,
     };
     int? responseStatus;
     late final Map<String, dynamic> response;

@@ -489,6 +489,63 @@ void main() {
   );
 
   testWidgets(
+    'selecting a real session caption reauthorizes HLS and preserves playback',
+    (tester) async {
+      final first = FakeMoviePlaybackDriver(
+        initialPosition: const Duration(seconds: 91),
+      );
+      final second = FakeMoviePlaybackDriver(initialPosition: Duration.zero);
+      final selections = <String?>[];
+      var driverIndex = 0;
+      PlaybackSession session() => PlaybackSession(
+        playbackUri: Uri.parse(
+          'https://stream.mux.com/signed-id.m3u8?token=temporary',
+        ),
+        expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+        mediaAssetId: 'asset-a',
+        subtitleTracks: const [
+          PlayerSubtitleTrack(
+            id: 'caption-fr',
+            mediaAssetId: 'asset-a',
+            language: SubtitleLanguage.french,
+            label: 'French',
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: MoviePlayerScreen(
+            title: 'Big Buck Bunny',
+            titleId: bigBuckBunny.id,
+            loadPlaybackSession: () async => session(),
+            loadPlaybackSessionForConfiguration: (quality, trackId) async {
+              selections.add(trackId);
+              return session();
+            },
+            driverFactory: (_) => driverIndex++ == 0 ? first : second,
+            systemUiController: _FakeSystemUi(),
+            controlsHideDelay: const Duration(minutes: 1),
+          ),
+        ),
+      );
+      await _pumpUi(tester);
+
+      await tester.tap(find.byKey(const ValueKey('movie-player-captions')));
+      await _pumpUi(tester);
+      expect(find.text('French'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('movie-player-captions-caption-fr')),
+      );
+      await _pumpUi(tester);
+
+      expect(selections, [null, 'caption-fr']);
+      expect(second.lastSeek, const Duration(seconds: 91));
+      expect(second.playCalls, 1);
+    },
+  );
+
+  testWidgets(
     'toolbar Back pops once without waiting for progress save and restores UI after dismissal',
     (tester) async {
       final events = <String>[];
@@ -593,6 +650,7 @@ class FakePlaybackSessionRepository implements PlaybackSessionRepository {
     required String titleId,
     String? episodeId,
     PlaybackQuality quality = PlaybackQuality.auto,
+    String? subtitleTrackId,
   }) async {
     return _session();
   }

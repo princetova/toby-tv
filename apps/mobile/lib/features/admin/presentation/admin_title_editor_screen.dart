@@ -6,6 +6,7 @@ import '../../../design_system/tokens/app_spacing.dart';
 import '../application/admin_controller.dart';
 import '../domain/admin_models.dart';
 import 'admin_artwork_panel.dart';
+import 'admin_captions_panel.dart';
 
 class AdminTitleEditorScreen extends ConsumerStatefulWidget {
   const AdminTitleEditorScreen({
@@ -176,6 +177,11 @@ class _AdminTitleEditorScreenState
                   title: title,
                   editable: widget.role != AdminRole.rightsReviewer,
                   onChanged: _reload,
+                ),
+                const SizedBox(height: AppSpacing.extraLarge),
+                AdminCaptionsPanel(
+                  titleId: title.id,
+                  editable: widget.role != AdminRole.rightsReviewer,
                 ),
                 const SizedBox(height: AppSpacing.extraLarge),
                 Text(
@@ -352,15 +358,15 @@ class _AdminTitleEditorScreenState
   }
 
   String _actionLabel(String action) => switch (action) {
-  'submit-review' => 'Submit for review',
-  'approve' => 'Approve rights',
-  'reject' => 'Reject rights',
-  'publish' => 'Publish title',
-  'unpublish' => 'Unpublish title',
-  'archive' => 'Archive title',
-  'restore' => 'Restore title',
-  _ => action,
-};
+    'submit-review' => 'Submit for review',
+    'approve' => 'Approve rights',
+    'reject' => 'Reject rights',
+    'publish' => 'Publish title',
+    'unpublish' => 'Unpublish title',
+    'archive' => 'Archive title',
+    'restore' => 'Restore title',
+    _ => action,
+  };
 }
 
 class _MetadataPanel extends StatefulWidget {
@@ -566,31 +572,31 @@ class _RightsPanel extends StatelessWidget {
                   child: const Text('Reject'),
                 ),
               ],
-             if (canPublish && title.state == 'APPROVED')
-  FilledButton(
-    onPressed: () => onLifecycle('publish', const {}),
-    child: const Text('Publish'),
-  ),
+              if (canPublish && title.state == 'APPROVED')
+                FilledButton(
+                  onPressed: () => onLifecycle('publish', const {}),
+                  child: const Text('Publish'),
+                ),
 
-if (canPublish && title.state == 'PUBLISHED')
-  OutlinedButton(
-    onPressed: () => onLifecycle('unpublish', const {}),
-    child: const Text('Unpublish'),
-  ),
+              if (canPublish && title.state == 'PUBLISHED')
+                OutlinedButton(
+                  onPressed: () => onLifecycle('unpublish', const {}),
+                  child: const Text('Unpublish'),
+                ),
 
-if (canPublish && title.state == 'ARCHIVED')
-  FilledButton(
-    onPressed: () => onLifecycle('restore', const {}),
-    child: const Text('Restore'),
-  ),
+              if (canPublish && title.state == 'ARCHIVED')
+                FilledButton(
+                  onPressed: () => onLifecycle('restore', const {}),
+                  child: const Text('Restore'),
+                ),
 
-if (canPublish &&
-    title.state != 'PUBLISHED' &&
-    title.state != 'ARCHIVED')
-  TextButton(
-    onPressed: () => onLifecycle('archive', const {}),
-    child: const Text('Archive'),
-  ),
+              if (canPublish &&
+                  title.state != 'PUBLISHED' &&
+                  title.state != 'ARCHIVED')
+                TextButton(
+                  onPressed: () => onLifecycle('archive', const {}),
+                  child: const Text('Archive'),
+                ),
             ],
           ),
         ],

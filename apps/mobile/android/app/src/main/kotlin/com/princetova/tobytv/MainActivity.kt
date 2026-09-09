@@ -1,11 +1,15 @@
 package com.princetova.tobytv
 
 import android.content.ContentValues
+import android.content.ClipData
+import android.content.Intent
 import android.os.Build
 import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -54,6 +58,46 @@ class MainActivity : FlutterActivity() {
             } catch (_: Exception) {
                 pendingUri?.let { contentResolver.delete(it, null, null) }
                 result.error("SAVE_FAILED", "The photo could not be saved.", null)
+            }
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "toby_tv/share",
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "shareImage") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val path = call.argument<String>("path")
+            val mimeType = call.argument<String>("mimeType")
+            val text = call.argument<String>("text")
+            if (path.isNullOrBlank() || mimeType != "image/png" || text.isNullOrBlank()) {
+                result.error("INVALID_SHARE", "The share card is invalid.", null)
+                return@setMethodCallHandler
+            }
+            try {
+                val file = File(path).canonicalFile
+                val cacheRoot = cacheDir.canonicalFile
+                if (!file.exists() || !file.isFile || !file.path.startsWith(cacheRoot.path + File.separator)) {
+                    result.error("INVALID_SHARE", "The share card is unavailable.", null)
+                    return@setMethodCallHandler
+                }
+                val uri = FileProvider.getUriForFile(
+                    this,
+                    "$packageName.share-files",
+                    file,
+                )
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = mimeType
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_TEXT, text)
+                    clipData = ClipData.newUri(contentResolver, "TOBY TV share card", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(intent, "Share with"))
+                result.success(null)
+            } catch (_: Exception) {
+                result.error("SHARE_FAILED", "The Android share sheet could not be opened.", null)
             }
         }
     }

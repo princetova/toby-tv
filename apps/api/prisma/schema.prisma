@@ -50,6 +50,19 @@ enum MediaIngestionState {
   CANCELLED
 }
 
+enum CaptionTrackStatus {
+  UPLOADING
+  PREPARING
+  READY
+  ERRORED
+}
+
+enum CaptionTrackSource {
+  UPLOADED
+  GENERATED
+  TRANSLATED
+}
+
 enum PlaybackProvider {
   MUX
 }
@@ -156,6 +169,8 @@ model ViewingProfile {
   sentImageUploads          PrivateMessageImageUpload[]      @relation("PrivateImageUploadSender")
   receivedImageUploads      PrivateMessageImageUpload[]      @relation("PrivateImageUploadRecipient")
   conversationState         PrivateConversationParticipant[]
+  microReviewSelections     MovieMicroReviewSelection[]
+  blindBoxPicks             BlindBoxPick[]
 
   @@map("viewing_profiles")
 }
@@ -350,37 +365,39 @@ model ProfileAvatarUpload {
 }
 
 model CatalogueTitle {
-  id                   String                @id @default(uuid()) @db.Uuid
-  kind                 CatalogueKind
-  title                String                @db.VarChar(200)
-  slug                 String                @unique @db.VarChar(220)
-  synopsis             String                @db.Text
-  releaseYear          Int                   @map("release_year") @db.SmallInt
-  maturityRating       String                @map("maturity_rating") @db.VarChar(16)
-  runtimeMinutes       Int?                  @map("runtime_minutes") @db.SmallInt
-  posterRef            String?               @map("poster_ref") @db.VarChar(500)
-  backdropRef          String?               @map("backdrop_ref") @db.VarChar(500)
-  playbackProvider     PlaybackProvider?     @map("playback_provider")
-  playbackRef          String?               @map("playback_ref") @db.VarChar(255)
-  protectedPlaybackRef String?               @map("protected_playback_ref") @db.VarChar(255)
-  licenceName          String?               @map("licence_name") @db.VarChar(160)
-  attributionText      String?               @map("attribution_text") @db.Text
-  rightsSourceUrl      String?               @map("rights_source_url") @db.VarChar(500)
-  publicationState     PublicationState      @default(DRAFT) @map("publication_state")
-  availableFrom        DateTime?             @map("available_from") @db.Timestamptz(3)
-  availableUntil       DateTime?             @map("available_until") @db.Timestamptz(3)
-  publishedAt          DateTime?             @map("published_at") @db.Timestamptz(3)
-  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
-  genres               CatalogueTitleGenre[]
-  seasons              CatalogueSeason[]
-  myListEntries        MyListEntry[]
-  watchProgress        WatchProgress[]
-  rightsEvidence       RightsEvidence[]
-  mediaIngestionJobs   MediaIngestionJob[]
-  customArtwork        CatalogueArtwork[]
-  comments             Comment[]
-  notifications        Notification[]
+  id                    String                      @id @default(uuid()) @db.Uuid
+  kind                  CatalogueKind
+  title                 String                      @db.VarChar(200)
+  slug                  String                      @unique @db.VarChar(220)
+  synopsis              String                      @db.Text
+  releaseYear           Int                         @map("release_year") @db.SmallInt
+  maturityRating        String                      @map("maturity_rating") @db.VarChar(16)
+  runtimeMinutes        Int?                        @map("runtime_minutes") @db.SmallInt
+  posterRef             String?                     @map("poster_ref") @db.VarChar(500)
+  backdropRef           String?                     @map("backdrop_ref") @db.VarChar(500)
+  playbackProvider      PlaybackProvider?           @map("playback_provider")
+  playbackRef           String?                     @map("playback_ref") @db.VarChar(255)
+  protectedPlaybackRef  String?                     @map("protected_playback_ref") @db.VarChar(255)
+  licenceName           String?                     @map("licence_name") @db.VarChar(160)
+  attributionText       String?                     @map("attribution_text") @db.Text
+  rightsSourceUrl       String?                     @map("rights_source_url") @db.VarChar(500)
+  publicationState      PublicationState            @default(DRAFT) @map("publication_state")
+  availableFrom         DateTime?                   @map("available_from") @db.Timestamptz(3)
+  availableUntil        DateTime?                   @map("available_until") @db.Timestamptz(3)
+  publishedAt           DateTime?                   @map("published_at") @db.Timestamptz(3)
+  createdAt             DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  genres                CatalogueTitleGenre[]
+  seasons               CatalogueSeason[]
+  myListEntries         MyListEntry[]
+  watchProgress         WatchProgress[]
+  rightsEvidence        RightsEvidence[]
+  mediaIngestionJobs    MediaIngestionJob[]
+  customArtwork         CatalogueArtwork[]
+  comments              Comment[]
+  notifications         Notification[]
+  microReviewSelections MovieMicroReviewSelection[]
+  blindBoxPicks         BlindBoxPick[]
 
   @@index([kind, publicationState, releaseYear(sort: Desc), id])
   @@index([publicationState, availableFrom, availableUntil])
@@ -400,6 +417,7 @@ model Administrator {
   auditEvents            AdminAuditEvent[]
   createdIngestionJobs   MediaIngestionJob[] @relation("MediaIngestionCreatedBy")
   uploadedArtwork        CatalogueArtwork[]  @relation("CatalogueArtworkUploadedBy")
+  createdCaptionTracks   CaptionTrack[]      @relation("CaptionTrackCreatedBy")
 
   @@index([active, role])
   @@map("administrators")
@@ -488,10 +506,81 @@ model MediaIngestionJob {
   title                CatalogueTitle      @relation(fields: [titleId], references: [id], onDelete: Restrict)
   createdBy            Administrator       @relation("MediaIngestionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   webhookEvents        MuxWebhookEvent[]
+  captionTracks        CaptionTrack[]
 
   @@index([titleId, state, updatedAt(sort: Desc)])
   @@index([createdById, createdAt(sort: Desc)])
   @@map("media_ingestion_jobs")
+}
+
+model MicroReviewTag {
+  id           String                      @id @default(uuid()) @db.Uuid
+  emoji        String                      @db.VarChar(16)
+  label        String                      @unique @db.VarChar(80)
+  enabled      Boolean                     @default(true)
+  displayOrder Int                         @default(0) @map("display_order")
+  createdAt    DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  selections   MovieMicroReviewSelection[]
+
+  @@index([enabled, displayOrder, id])
+  @@map("micro_review_tags")
+}
+
+model MovieMicroReviewSelection {
+  id        String         @id @default(uuid()) @db.Uuid
+  profileId String         @map("profile_id") @db.Uuid
+  titleId   String         @map("title_id") @db.Uuid
+  tagId     String         @map("tag_id") @db.Uuid
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  profile   ViewingProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  title     CatalogueTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  tag       MicroReviewTag @relation(fields: [tagId], references: [id], onDelete: Restrict)
+
+  @@unique([profileId, titleId, tagId])
+  @@index([titleId, tagId, profileId])
+  @@index([profileId, titleId])
+  @@index([tagId, titleId])
+  @@map("movie_micro_review_selections")
+}
+
+model BlindBoxPick {
+  id        String         @id @default(uuid()) @db.Uuid
+  profileId String         @map("profile_id") @db.Uuid
+  titleId   String         @map("title_id") @db.Uuid
+  mood      String         @db.VarChar(32)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  profile   ViewingProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  title     CatalogueTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, createdAt(sort: Desc), id])
+  @@index([profileId, titleId, createdAt(sort: Desc)])
+  @@map("blind_box_picks")
+}
+
+model CaptionTrack {
+  id                  String             @id @default(uuid()) @db.Uuid
+  mediaIngestionJobId String             @map("media_ingestion_job_id") @db.Uuid
+  muxAssetId          String             @map("mux_asset_id") @db.VarChar(255)
+  muxTrackId          String?            @unique @map("mux_track_id") @db.VarChar(255)
+  languageCode        String             @map("language_code") @db.VarChar(16)
+  displayLabel        String             @map("display_label") @db.VarChar(80)
+  status              CaptionTrackStatus @default(UPLOADING)
+  source              CaptionTrackSource @default(UPLOADED)
+  pendingStorageKey   String?            @unique @map("pending_storage_key") @db.VarChar(200)
+  mimeType            String             @map("mime_type") @db.VarChar(40)
+  fileSizeBytes       Int                @map("file_size_bytes")
+  createdById         String             @map("created_by_id") @db.Uuid
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  mediaIngestionJob   MediaIngestionJob  @relation(fields: [mediaIngestionJobId], references: [id], onDelete: Cascade)
+  createdBy           Administrator      @relation("CaptionTrackCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([mediaIngestionJobId, languageCode])
+  @@index([mediaIngestionJobId, status, languageCode])
+  @@index([muxAssetId, status])
+  @@index([createdById, createdAt(sort: Desc)])
+  @@map("caption_tracks")
 }
 
 model MuxWebhookEvent {

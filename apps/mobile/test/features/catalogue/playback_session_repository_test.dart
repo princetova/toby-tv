@@ -48,6 +48,87 @@ void main() {
   });
 
   test(
+    'maps only canonical subtitle tracks owned by the returned media asset',
+    () async {
+      final repository = HttpPlaybackSessionRepository(
+        AuthApiClient(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'playbackUrl':
+                    'https://stream.mux.com/signed-id.m3u8?token=temporary',
+                'expiresAt': '2099-01-01T00:05:00.000Z',
+                'mediaAssetId': 'asset-a',
+                'subtitleTracks': [
+                  {
+                    'id': 'caption-en',
+                    'mediaAssetId': 'asset-a',
+                    'languageCode': 'en',
+                    'displayLabel': 'English',
+                  },
+                  {
+                    'id': 'caption-ar',
+                    'mediaAssetId': 'asset-a',
+                    'languageCode': 'ar',
+                    'displayLabel': 'Arabic',
+                  },
+                  {
+                    'id': 'caption-leak',
+                    'mediaAssetId': 'asset-b',
+                    'languageCode': 'fr',
+                    'displayLabel': 'French',
+                  },
+                  {
+                    'id': 'caption-unknown',
+                    'mediaAssetId': 'asset-a',
+                    'languageCode': 'xx',
+                    'displayLabel': 'Unknown',
+                  },
+                ],
+              }),
+              200,
+            ),
+          ),
+          baseUri: Uri.parse('https://example.test/api/v1/'),
+        ),
+        _FakeFirebaseGateway(),
+      );
+
+      final session = await repository.create(titleId: 'movie-a');
+
+      expect(session.mediaAssetId, 'asset-a');
+      expect(session.subtitleTracks.map((track) => track.languageCode), [
+        'en',
+        'ar',
+      ]);
+    },
+  );
+
+  test('sends only the selected internal caption track ID', () async {
+    final client = MockClient((request) async {
+      expect(jsonDecode(request.body), {
+        'titleId': 'movie-a',
+        'quality': 'AUTO',
+        'subtitleTrackId': '50000000-0000-4000-8000-000000000001',
+      });
+      expect(request.body, isNot(contains('languageCode')));
+      expect(request.body, isNot(contains('muxAssetId')));
+      return _sessionResponse();
+    });
+    final repository = HttpPlaybackSessionRepository(
+      AuthApiClient(
+        client: client,
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      _FakeFirebaseGateway(),
+    );
+    await repository.create(
+      titleId: 'movie-a',
+      subtitleTrackId: '50000000-0000-4000-8000-000000000001',
+    );
+  });
+
+  test(
     'forwards an episode selector without exposing a public fallback',
     () async {
       final client = MockClient((request) async {

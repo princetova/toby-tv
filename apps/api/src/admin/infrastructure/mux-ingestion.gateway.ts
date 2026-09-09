@@ -9,6 +9,8 @@ import type {
   MuxIngestionGateway,
   MuxStaticRendition,
   MuxStaticRenditionResolution,
+  MuxTextTrack,
+  CreateMuxTextTrackInput,
 } from "../domain/media-ingestion.ports.js";
 
 type MuxUploadResponse = {
@@ -30,8 +32,11 @@ type MuxAssetStatusResponse = {
     id?: unknown;
     status?: unknown;
     playback_ids?: unknown;
+    tracks?: unknown;
   };
 };
+
+type MuxTextTrackResponse = { data?: unknown };
 
 type MuxStaticRenditionsResponse = {
   data?: {
@@ -221,6 +226,86 @@ export class HttpMuxIngestionGateway implements MuxIngestionGateway {
       state,
       assetId: id,
       playbackIds,
+    };
+  }
+
+  async createTextTrack(
+    assetId: string,
+    input: CreateMuxTextTrackInput,
+  ): Promise<MuxTextTrack> {
+    const response = await fetch(
+      `https://api.mux.com/video/v1/assets/${encodeURIComponent(assetId)}/tracks`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: this.basicAuthorization(),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          url: input.sourceUrl,
+          type: 'text',
+          text_type: 'subtitles',
+          language_code: input.languageCode,
+          name: input.name,
+          passthrough: input.passthrough,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (!response.ok) {
+      this.logger.warn(
+        `Mux text-track creation failed with status ${response.status}.`,
+      );
+      throw new Error('MUX_TEXT_TRACK_CREATE_FAILED');
+    }
+    const body = (await response.json()) as MuxTextTrackResponse;
+    const track = this.parseTextTrack(body.data);
+    if (!track) {
+      this.logger.warn('Mux text-track creation returned an invalid response.');
+      throw new Error('MUX_TEXT_TRACK_INVALID_RESPONSE');
+    }
+    return track;
+  }
+
+  async getTextTracks(assetId: string): Promise<readonly MuxTextTrack[]> {
+    const response = await this.muxGet(
+      `https://api.mux.com/video/v1/assets/${encodeURIComponent(assetId)}`,
+      'text-track status',
+    );
+    const body = (await response.json()) as MuxAssetStatusResponse;
+    if (!Array.isArray(body.data?.tracks)) return [];
+    return body.data.tracks
+      .map((value) => this.parseTextTrack(value))
+      .filter((value): value is MuxTextTrack => value != null);
+  }
+
+  private parseTextTrack(value: unknown): MuxTextTrack | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const record = value as Record<string, unknown>;
+    if (
+      record.type !== 'text' ||
+      record.text_type !== 'subtitles' ||
+      typeof record.id !== 'string' ||
+      !record.id ||
+      (record.status !== 'preparing' &&
+        record.status !== 'ready' &&
+        record.status !== 'errored') ||
+      typeof record.language_code !== 'string' ||
+      !record.language_code ||
+      typeof record.name !== 'string' ||
+      !record.name
+    ) {
+      return null;
+    }
+    return {
+      id: record.id,
+      state: record.status,
+      languageCode: record.language_code,
+      name: record.name,
+      passthrough:
+        typeof record.passthrough === 'string' && record.passthrough
+          ? record.passthrough
+          : null,
     };
   }
 

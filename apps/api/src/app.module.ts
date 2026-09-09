@@ -19,6 +19,8 @@ import { NotificationsModule } from "./notifications/notifications.module.js";
 import { SocialMediaModule } from "./social-media/social-media.module.js";
 import { ProfileBlocksModule } from "./profile-blocks/profile-blocks.module.js";
 import { MessagingModule } from "./messaging/messaging.module.js";
+import { MicroReviewsModule } from "./micro-reviews/micro-reviews.module.js";
+import { BlindBoxModule } from "./blind-box/blind-box.module.js";
 
 @Module({
   imports: [
@@ -40,6 +42,8 @@ import { MessagingModule } from "./messaging/messaging.module.js";
     SocialMediaModule,
     ProfileBlocksModule,
     MessagingModule,
+    MicroReviewsModule,
+    BlindBoxModule,
     HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

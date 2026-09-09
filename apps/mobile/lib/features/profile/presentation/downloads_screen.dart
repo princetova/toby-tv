@@ -252,6 +252,7 @@ class _DownloadCard extends StatelessWidget {
                               builder: (_) => OfflineMoviePlayerScreen(
                                 title: item.title,
                                 localPath: item.localFilePath!,
+                                mediaAssetId: item.id,
                                 fileExists: () => manager.isPlayable(item),
                                 driverFactory: offlineDriverFactory,
                               ),

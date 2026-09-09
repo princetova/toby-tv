@@ -9,6 +9,7 @@ import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
 import '../../catalogue/presentation/widgets/catalogue_home_widgets.dart';
 import '../../profile/domain/viewing_profile.dart';
 import '../../notifications/presentation/notification_bell.dart';
+import '../../blind_box/presentation/blind_box_screen.dart';
 import '../application/discovery_controller.dart';
 import '../domain/discovery_models.dart';
 import 'discovery_navigation.dart';
@@ -208,6 +209,16 @@ class _HomeContent extends ConsumerWidget {
             ),
             const Spacer(),
             HomeNotificationBell(profileId: profile.id),
+            IconButton(
+              key: const ValueKey('home-blind-box'),
+              tooltip: 'Blind Box',
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => BlindBoxScreen(profileId: profile.id),
+                ),
+              ),
+              icon: const Text('🎁', style: TextStyle(fontSize: 22)),
+            ),
           ],
         ),
         const SizedBox(height: AppSpacing.medium),

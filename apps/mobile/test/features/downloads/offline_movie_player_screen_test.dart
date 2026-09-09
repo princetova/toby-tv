@@ -97,6 +97,52 @@ void main() {
     );
   });
 
+  testWidgets('offline captions expose only tracks retained for that asset', (
+    tester,
+  ) async {
+    final driver = _FakeOfflineDriver();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: OfflineMoviePlayerScreen(
+          title: 'Offline Test Movie',
+          localPath: '/private/offline/movie.mp4',
+          mediaAssetId: 'download-a',
+          fileExists: () async => true,
+          driverFactory: (_) => driver,
+          subtitleTracks: const [
+            PlayerSubtitleTrack(
+              id: 'download-a-en',
+              mediaAssetId: 'download-a',
+              language: SubtitleLanguage.english,
+              label: 'English',
+            ),
+            PlayerSubtitleTrack(
+              id: 'download-b-fr',
+              mediaAssetId: 'download-b',
+              language: SubtitleLanguage.french,
+              label: 'French',
+            ),
+          ],
+          onSubtitleTrackChanged: (_) async {},
+          systemUiController: _FakeSystemUi(),
+        ),
+      ),
+    );
+    await _pumpUi(tester);
+
+    tester
+        .widget<IconButton>(
+          find.byKey(const ValueKey('offline-player-captions')),
+        )
+        .onPressed!();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Off'), findsOneWidget);
+    expect(find.text('English'), findsOneWidget);
+    expect(find.text('French'), findsNothing);
+  });
+
   testWidgets('offline playback shares non-distorting display modes', (
     tester,
   ) async {
@@ -216,6 +262,7 @@ Widget _app(
   home: OfflineMoviePlayerScreen(
     title: 'Offline Test Movie',
     localPath: '/private/offline/movie.mp4',
+    mediaAssetId: 'offline-test-movie',
     fileExists: () async => true,
     driverFactory: (_) => driver,
     systemUiController: systemUi,
@@ -329,6 +376,7 @@ class _OfflineLauncher extends StatelessWidget {
             builder: (_) => OfflineMoviePlayerScreen(
               title: 'Offline Test Movie',
               localPath: '/private/offline/movie.mp4',
+              mediaAssetId: 'offline-test-movie',
               fileExists: () async => true,
               driverFactory: (_) => driver,
               systemUiController: systemUi,

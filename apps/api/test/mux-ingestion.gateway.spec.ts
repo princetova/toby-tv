@@ -109,6 +109,89 @@ describe('HttpMuxIngestionGateway', () => {
     });
   });
 
+  it('creates a Mux subtitle track with only canonical server metadata', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        data: {
+          id: 'mux-track-safe',
+          type: 'text',
+          text_type: 'subtitles',
+          status: 'preparing',
+          language_code: 'fr',
+          name: 'French',
+          passthrough: '50000000-0000-4000-8000-000000000001',
+        },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const gateway = new HttpMuxIngestionGateway(config);
+
+    await expect(
+      gateway.createTextTrack('asset-safe-id', {
+        sourceUrl: 'https://storage.example.test/bounded-signed-read',
+        languageCode: 'fr',
+        name: 'French',
+        passthrough: '50000000-0000-4000-8000-000000000001',
+      }),
+    ).resolves.toEqual({
+      id: 'mux-track-safe',
+      state: 'preparing',
+      languageCode: 'fr',
+      name: 'French',
+      passthrough: '50000000-0000-4000-8000-000000000001',
+    });
+    const [url, request] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain('/assets/asset-safe-id/tracks');
+    expect(JSON.parse(String(request.body))).toEqual({
+      url: 'https://storage.example.test/bounded-signed-read',
+      type: 'text',
+      text_type: 'subtitles',
+      language_code: 'fr',
+      name: 'French',
+      passthrough: '50000000-0000-4000-8000-000000000001',
+    });
+    expect(String(request.body)).not.toContain('test-token-secret');
+  });
+
+  it('lists only valid subtitle text tracks from an asset response', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: {
+            tracks: [
+              {
+                id: 'mux-track-safe',
+                type: 'text',
+                text_type: 'subtitles',
+                status: 'ready',
+                language_code: 'ar',
+                name: 'Arabic',
+                passthrough: 'caption-safe',
+              },
+              { id: 'audio-track', type: 'audio', status: 'ready' },
+            ],
+          },
+        }),
+      }),
+    );
+    const gateway = new HttpMuxIngestionGateway(config);
+
+    await expect(gateway.getTextTracks('asset-safe-id')).resolves.toEqual([
+      {
+        id: 'mux-track-safe',
+        state: 'ready',
+        languageCode: 'ar',
+        name: 'Arabic',
+        passthrough: 'caption-safe',
+      },
+    ]);
+  });
+
   it.each(['480p', '720p'] as const)(
     'creates the exact %s static rendition',
     async (resolution) => {

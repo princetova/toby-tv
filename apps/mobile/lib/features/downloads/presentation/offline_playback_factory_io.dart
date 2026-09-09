@@ -27,6 +27,7 @@ class _FilePlaybackDriver extends OfflinePlaybackDriver {
       position: value.position,
       duration: value.duration,
       aspectRatio: value.aspectRatio,
+      captionText: value.caption.text,
       error: value.hasError ? value.errorDescription : null,
     );
   }

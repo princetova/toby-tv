@@ -311,6 +311,7 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
           loadPlaybackSessionForQuality: (quality) => ref
               .read(playbackSessionRepositoryProvider)
               .create(titleId: title.id, quality: quality),
+          shareTitle: title,
         ),
       ),
     );

@@ -131,3 +131,30 @@ export class AdminIngestionIdDto {
   @IsUUID()
   ingestionId!: string;
 }
+
+export class AdminCaptionTrackParamsDto extends AdminTitleIdDto {
+  @IsUUID()
+  captionTrackId!: string;
+}
+
+export class CreateCaptionUploadSessionDto {
+  @Transform(trimmed)
+  @IsString()
+  @MaxLength(255)
+  fileName!: string;
+
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsIn(['en', 'fr', 'es', 'pt', 'ar', 'de'])
+  languageCode!: 'en' | 'fr' | 'es' | 'pt' | 'ar' | 'de';
+
+  @IsIn(['text/vtt', 'application/x-subrip'])
+  mimeType!: 'text/vtt' | 'application/x-subrip';
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(2 * 1024 * 1024)
+  fileSizeBytes!: number;
+}

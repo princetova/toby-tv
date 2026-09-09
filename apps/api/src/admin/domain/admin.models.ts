@@ -18,7 +18,8 @@ export type AdminCapability =
   | "INGEST_MEDIA"
   | "MANAGE_ARTWORK"
   | "MODERATE_COMMENTS"
-  | "PUBLISH_NOTIFICATIONS";
+  | "PUBLISH_NOTIFICATIONS"
+  | "MANAGE_COMMUNITY_TAGS";
 
 const permissions: Record<AdministratorRole, ReadonlySet<AdminCapability>> = {
   SUPER_ADMIN: new Set<AdminCapability>([
@@ -31,6 +32,7 @@ const permissions: Record<AdministratorRole, ReadonlySet<AdminCapability>> = {
     "MANAGE_ARTWORK",
     "MODERATE_COMMENTS",
     "PUBLISH_NOTIFICATIONS",
+    "MANAGE_COMMUNITY_TAGS",
   ]),
   CONTENT_ADMIN: new Set<AdminCapability>([
     "VIEW_ADMIN",

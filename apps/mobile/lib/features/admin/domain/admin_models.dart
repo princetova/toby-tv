@@ -244,6 +244,77 @@ class AdminArtworkUploadSession {
   final Map<String, String> requiredHeaders;
 }
 
+enum AdminCaptionStatus { uploading, preparing, ready, errored }
+
+enum AdminCaptionLanguage {
+  english('en', 'English'),
+  french('fr', 'French'),
+  spanish('es', 'Spanish'),
+  portuguese('pt', 'Portuguese'),
+  arabic('ar', 'Arabic'),
+  german('de', 'German');
+
+  const AdminCaptionLanguage(this.code, this.label);
+  final String code;
+  final String label;
+}
+
+class AdminCaptionTrack {
+  const AdminCaptionTrack({
+    required this.id,
+    required this.mediaAssetId,
+    required this.languageCode,
+    required this.displayLabel,
+    required this.status,
+  });
+
+  factory AdminCaptionTrack.fromJson(Map<String, dynamic> json) =>
+      AdminCaptionTrack(
+        id: json['id'] as String,
+        mediaAssetId: json['mediaAssetId'] as String,
+        languageCode: json['languageCode'] as String,
+        displayLabel: json['displayLabel'] as String,
+        status: switch (json['status']) {
+          'UPLOADING' => AdminCaptionStatus.uploading,
+          'PREPARING' => AdminCaptionStatus.preparing,
+          'READY' => AdminCaptionStatus.ready,
+          _ => AdminCaptionStatus.errored,
+        },
+      );
+
+  final String id;
+  final String mediaAssetId;
+  final String languageCode;
+  final String displayLabel;
+  final AdminCaptionStatus status;
+}
+
+class AdminCaptionUploadSession {
+  const AdminCaptionUploadSession({
+    required this.captionTrack,
+    required this.uploadUrl,
+    required this.expiresAt,
+    required this.requiredHeaders,
+  });
+
+  factory AdminCaptionUploadSession.fromJson(Map<String, dynamic> json) =>
+      AdminCaptionUploadSession(
+        captionTrack: AdminCaptionTrack.fromJson(
+          json['captionTrack'] as Map<String, dynamic>,
+        ),
+        uploadUrl: Uri.parse(json['uploadUrl'] as String),
+        expiresAt: DateTime.parse(json['expiresAt'] as String),
+        requiredHeaders: (json['requiredHeaders'] as Map<String, dynamic>).map(
+          (key, value) => MapEntry(key, value as String),
+        ),
+      );
+
+  final AdminCaptionTrack captionTrack;
+  final Uri uploadUrl;
+  final DateTime expiresAt;
+  final Map<String, String> requiredHeaders;
+}
+
 class AdminAuditEvent {
   const AdminAuditEvent({
     required this.id,

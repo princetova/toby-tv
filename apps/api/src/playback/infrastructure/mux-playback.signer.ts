@@ -38,6 +38,12 @@ export class Rs256MuxPlaybackSigner implements MuxPlaybackSigner {
       `https://stream.mux.com/${encodeURIComponent(input.playbackId)}.m3u8`,
     );
     playbackUrl.searchParams.set("token", token);
+    if (input.defaultSubtitleLanguageCode) {
+      playbackUrl.searchParams.set(
+        'default_subtitles_lang',
+        input.defaultSubtitleLanguageCode,
+      );
+    }
     return {
       playbackUrl: playbackUrl.toString(),
       expiresAt: new Date(expiresAtSeconds * 1000).toISOString(),

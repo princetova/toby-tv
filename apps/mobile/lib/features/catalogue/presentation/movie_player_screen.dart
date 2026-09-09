@@ -10,12 +10,23 @@ import '../../discovery/domain/discovery_models.dart';
 import '../../playback/domain/playback_diagnostics.dart';
 import '../../playback/domain/playback_session.dart';
 import '../../playback/presentation/streaming_player_chrome.dart';
+import '../../product/application/local_preferences.dart';
+import '../../share_cards/application/movie_share_service.dart';
+import '../../share_cards/domain/movie_share_card_models.dart';
+import '../../share_cards/presentation/movie_share_button.dart';
+import '../domain/catalogue_models.dart';
 
 typedef PlaybackProgressLoader = Future<ContinueWatchingItem?> Function();
 typedef PlaybackSessionLoader = Future<PlaybackSession> Function();
 
 typedef PlaybackQualitySessionLoader =
     Future<PlaybackSession> Function(PlaybackQuality quality);
+
+typedef PlaybackConfigurationSessionLoader =
+    Future<PlaybackSession> Function(
+      PlaybackQuality quality,
+      String? subtitleTrackId,
+    );
 
 @immutable
 class MoviePlaybackSnapshot {
@@ -26,6 +37,7 @@ class MoviePlaybackSnapshot {
     this.position = Duration.zero,
     this.duration = Duration.zero,
     this.aspectRatio = 16 / 9,
+    this.captionText = '',
     this.error,
   });
 
@@ -35,6 +47,7 @@ class MoviePlaybackSnapshot {
   final Duration position;
   final Duration duration;
   final double aspectRatio;
+  final String captionText;
   final String? error;
 }
 
@@ -66,27 +79,36 @@ class MoviePlayerScreen extends StatefulWidget {
     required this.title,
     required this.titleId,
     required this.loadPlaybackSession,
+    this.mediaAssetId,
     this.loadPlaybackSessionForQuality,
+    this.loadPlaybackSessionForConfiguration,
     this.initialProgress,
     this.loadProgress,
     this.saveProgress,
     this.driverFactory = createMoviePlaybackDriver,
     this.subtitleTracks = const [],
     this.onSubtitleTrackChanged,
+    this.subtitleStyleStore,
+    this.shareTitle,
+    this.shareAction = shareMovie,
     this.systemUiController = const SystemPlayerSystemUiController(),
     this.controlsHideDelay = const Duration(milliseconds: 2500),
     super.key,
   }) : assert(
-         subtitleTracks.length == 0 || onSubtitleTrackChanged != null,
+         subtitleTracks.length == 0 ||
+             onSubtitleTrackChanged != null ||
+             loadPlaybackSessionForConfiguration != null,
          'Subtitle tracks require a selection callback.',
        );
 
   final String title;
   final String titleId;
+  final String? mediaAssetId;
 
   final PlaybackSessionLoader loadPlaybackSession;
 
   final PlaybackQualitySessionLoader? loadPlaybackSessionForQuality;
+  final PlaybackConfigurationSessionLoader? loadPlaybackSessionForConfiguration;
 
   final ContinueWatchingItem? initialProgress;
   final PlaybackProgressLoader? loadProgress;
@@ -95,6 +117,9 @@ class MoviePlayerScreen extends StatefulWidget {
   final List<PlayerSubtitleTrack> subtitleTracks;
   final Future<void> Function(PlayerSubtitleTrack? track)?
   onSubtitleTrackChanged;
+  final LocalPreferenceStore? subtitleStyleStore;
+  final CatalogueTitle? shareTitle;
+  final MovieShareAction shareAction;
   final PlayerSystemUiController systemUiController;
   final Duration controlsHideDelay;
 
@@ -119,6 +144,15 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
   ModalRoute<dynamic>? _playerRoute;
 
   String? _selectedSubtitleId;
+  String? _sessionMediaAssetId;
+  List<PlayerSubtitleTrack> _sessionSubtitleTracks = const [];
+
+  List<PlayerSubtitleTrack> get _subtitleTracks => _sessionMediaAssetId == null
+      ? widget.subtitleTracks
+      : _sessionSubtitleTracks;
+
+  String get _mediaAssetId =>
+      _sessionMediaAssetId ?? widget.mediaAssetId ?? widget.titleId;
 
   Duration? _initialResumePosition;
 
@@ -128,6 +162,10 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
       _driver?.snapshot ?? const MoviePlaybackSnapshot();
 
   Future<PlaybackSession> _loadPlaybackSession() {
+    final configurationLoader = widget.loadPlaybackSessionForConfiguration;
+    if (configurationLoader != null) {
+      return configurationLoader(_quality, _selectedSubtitleId);
+    }
     final qualityLoader = widget.loadPlaybackSessionForQuality;
 
     if (qualityLoader != null) {
@@ -221,7 +259,18 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
         return;
       }
 
-      setState(() => _driver = driver);
+      setState(() {
+        _driver = driver;
+        if (session.mediaAssetId != null) {
+          _sessionMediaAssetId = session.mediaAssetId;
+          _sessionSubtitleTracks = session.subtitleTracks;
+          if (!_sessionSubtitleTracks.any(
+            (track) => track.id == _selectedSubtitleId,
+          )) {
+            _selectedSubtitleId = null;
+          }
+        }
+      });
 
       await driver.initialize();
 
@@ -441,12 +490,26 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
   Future<void> _selectSubtitle(String? id) async {
     final track = id == null
         ? null
-        : widget.subtitleTracks.where((item) => item.id == id).firstOrNull;
+        : _subtitleTracks.where((item) => item.id == id).firstOrNull;
     if (id != null && track == null) return;
     final callback = widget.onSubtitleTrackChanged;
-    if (track != null && callback == null) return;
+    if (track != null &&
+        callback == null &&
+        widget.loadPlaybackSessionForConfiguration == null) {
+      return;
+    }
     await callback?.call(track);
-    if (mounted) setState(() => _selectedSubtitleId = id);
+    if (!mounted) return;
+    final changed = _selectedSubtitleId != id;
+    setState(() => _selectedSubtitleId = id);
+    if (changed && widget.loadPlaybackSessionForConfiguration != null) {
+      final snapshot = _snapshot;
+      _automaticSessionRefreshUsed = false;
+      await _startPlayback(
+        resumePosition: snapshot.position,
+        shouldPlay: snapshot.playing,
+      );
+    }
   }
 
   Future<void> _restoreSystemUi() async {
@@ -517,9 +580,13 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
                 position: _snapshot.position,
                 duration: _snapshot.duration,
                 aspectRatio: _snapshot.aspectRatio,
+                mediaAssetId: _mediaAssetId,
+                captionText: _snapshot.captionText,
                 playbackSpeed: _playbackSpeed,
                 controlsHideDelay: widget.controlsHideDelay,
-                qualityOptions: widget.loadPlaybackSessionForQuality == null
+                qualityOptions:
+                    widget.loadPlaybackSessionForQuality == null &&
+                        widget.loadPlaybackSessionForConfiguration == null
                     ? const []
                     : PlaybackQuality.values
                           .map(
@@ -536,9 +603,19 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
                   );
                   unawaited(_switchQuality(quality));
                 },
-                subtitleTracks: widget.subtitleTracks,
+                subtitleTracks: _subtitleTracks,
                 selectedSubtitleId: _selectedSubtitleId,
                 onSubtitleSelected: (id) => unawaited(_selectSubtitle(id)),
+                subtitleStyleStore: widget.subtitleStyleStore,
+                topBarAction: widget.shareTitle == null
+                    ? null
+                    : MovieShareButton(
+                        key: const ValueKey('movie-player-share-control'),
+                        title: widget.shareTitle!,
+                        variant: MovieShareVariant.nowWatching,
+                        shareAction: widget.shareAction,
+                        iconOnly: true,
+                      ),
                 onBack: _exitPlayer,
                 onPlayPause: () => unawaited(
                   _snapshot.playing ? _pauseAndSave() : _playByUser(),
@@ -702,6 +779,7 @@ class _VideoPlayerPlaybackDriver extends MoviePlaybackDriver {
       position: value.position,
       duration: value.duration,
       aspectRatio: value.aspectRatio,
+      captionText: value.caption.text,
       error: value.hasError ? value.errorDescription : null,
     );
   }

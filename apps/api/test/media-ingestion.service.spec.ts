@@ -69,6 +69,14 @@ function gateway() {
       assetId: 'asset-safe-id',
       playbackIds: [],
     }),
+    createTextTrack: vi.fn().mockResolvedValue({
+      id: 'text-track-safe-id',
+      state: 'preparing',
+      languageCode: 'en',
+      name: 'English',
+      passthrough: null,
+    }),
+    getTextTracks: vi.fn().mockResolvedValue([]),
     createStaticRendition: vi.fn().mockResolvedValue(undefined),
     getStaticRenditions: vi.fn().mockResolvedValue([]),
   } satisfies MuxIngestionGateway;
@@ -628,6 +636,61 @@ describe('MediaIngestionService', () => {
     expect(eventAssociationUpdate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ processedAt: expect.any(Date) }),
     }));
+  });
+
+  it('reconciles a ready text-track webhook by caption passthrough idempotently', async () => {
+    const mux = gateway();
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const eventUpdate = vi.fn().mockResolvedValue({});
+    const tx = {
+      muxWebhookEvent: {
+        create: vi.fn().mockResolvedValue({ id: 'webhook-row' }),
+        update: eventUpdate,
+      },
+      captionTrack: {
+        findUnique: vi.fn().mockResolvedValue({
+          mediaIngestionJob: {
+            id: ingestionId,
+            titleId,
+            createdById: contentAdmin.id,
+            state: 'READY',
+            muxUploadId: 'mux-upload-safe-id',
+            muxAssetId: 'asset-safe-id',
+          },
+        }),
+        updateMany,
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (value: unknown) => unknown) => callback(tx)),
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+    const captionId = '50000000-0000-4000-8000-000000000001';
+    const body = Buffer.from(JSON.stringify({
+      id: 'event-caption-ready',
+      type: 'video.asset.track.ready',
+      data: {
+        id: 'mux-caption-track-safe',
+        asset_id: 'asset-safe-id',
+        passthrough: captionId,
+      },
+    }));
+
+    await service.acceptWebhook(body, 'verified-by-test-double');
+
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        mediaIngestionJobId: ingestionId,
+        OR: [
+          { muxTrackId: 'mux-caption-track-safe' },
+          { id: captionId },
+        ],
+      },
+      data: { muxTrackId: 'mux-caption-track-safe', status: 'READY' },
+    });
+    expect(eventUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { ingestionJobId: ingestionId } }),
+    );
   });
 
   it('drops replayed webhook event IDs idempotently', async () => {

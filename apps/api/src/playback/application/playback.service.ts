@@ -19,6 +19,7 @@ export interface CreatePlaybackSessionRequest {
   readonly titleId: string;
   readonly episodeId?: string;
   readonly quality?: PlaybackQuality;
+  readonly subtitleTrackId?: string;
 }
 
 @Injectable()
@@ -60,13 +61,29 @@ export class PlaybackService {
         input.quality ?? "AUTO",
       );
 
-      return await this.muxSigner.createSession({
+      const selectedSubtitle = input.subtitleTrackId
+        ? content.subtitleTracks.find((track) => track.id === input.subtitleTrackId)
+        : undefined;
+      if (input.subtitleTrackId && !selectedSubtitle) {
+        throw this.unavailable();
+      }
+
+      const session = await this.muxSigner.createSession({
         playbackId: content.protectedPlaybackId,
         now,
         ttlSeconds: this.config.mux.playbackTokenTtlSeconds,
         ...(maxResolution ? { maxResolution } : {}),
+        ...(selectedSubtitle
+          ? { defaultSubtitleLanguageCode: selectedSubtitle.languageCode }
+          : {}),
       });
-    } catch {
+      return {
+        ...session,
+        mediaAssetId: content.mediaAssetId,
+        subtitleTracks: content.subtitleTracks,
+      };
+    } catch (error) {
+      if (error instanceof ApiHttpException) throw error;
       throw this.unavailable(503);
     }
   }

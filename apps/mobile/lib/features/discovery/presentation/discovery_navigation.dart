@@ -85,6 +85,7 @@ Future<void> playDiscoveryTitle(
         loadPlaybackSession: () => playbackRepository.create(titleId: title.id),
         loadPlaybackSessionForQuality: (quality) =>
             playbackRepository.create(titleId: title.id, quality: quality),
+        shareTitle: title,
         initialProgress: initialProgress,
         loadProgress: () async {
           final progress = await repository.progress(title.id);

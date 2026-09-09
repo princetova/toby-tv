@@ -25,7 +25,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.text('No draft titles are available for media ingestion.'),
+      find.text('No eligible titles are available for media ingestion.'),
       findsOneWidget,
     );
   });
@@ -353,4 +353,22 @@ class _IngestionRepository implements AdminRepository {
   @override
   Future<void> removeArtwork(String titleId, AdminArtworkType type) =>
       throw UnimplementedError();
+
+  @override
+  Future<List<AdminCaptionTrack>> captions(String titleId) async => const [];
+
+  @override
+  Future<AdminCaptionUploadSession> createCaptionUploadSession(
+    String titleId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<AdminCaptionTrack> completeCaptionUpload(
+    String titleId,
+    String captionTrackId,
+  ) => throw UnimplementedError();
 }

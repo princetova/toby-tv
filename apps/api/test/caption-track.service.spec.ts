@@ -1,0 +1,255 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { CaptionTrackService } from '../src/admin/application/caption-track.service.js';
+import type { AdminIdentity } from '../src/admin/domain/admin.models.js';
+import type { CaptionStorage } from '../src/admin/domain/caption-storage.port.js';
+import type { MuxIngestionGateway } from '../src/admin/domain/media-ingestion.ports.js';
+import type { AppConfig } from '../src/config/app-config.js';
+import type { PrismaService } from '../src/prisma/prisma.service.js';
+
+const actor: AdminIdentity = {
+  id: '10000000-0000-4000-8000-000000000001',
+  userId: '20000000-0000-4000-8000-000000000001',
+  role: 'CONTENT_ADMIN',
+};
+const titleId = '30000000-0000-4000-8000-000000000001';
+const assetId = '40000000-0000-4000-8000-000000000001';
+const captionId = '50000000-0000-4000-8000-000000000001';
+const now = new Date('2026-09-08T12:00:00.000Z');
+const srt = Buffer.from('1\n00:00:01,000 --> 00:00:03,000\nHello\n');
+
+function safe(status = 'UPLOADING') {
+  return {
+    id: captionId,
+    mediaIngestionJobId: assetId,
+    languageCode: 'en',
+    displayLabel: 'English',
+    status,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function fixture(options: { ready?: boolean } = {}) {
+  const ready = options.ready ?? true;
+  const captionTrack = {
+    findUnique: vi.fn().mockResolvedValue(null),
+    findFirst: vi.fn().mockResolvedValue({
+      id: captionId,
+      status: 'UPLOADING',
+      createdById: actor.id,
+      muxAssetId: 'mux-asset-safe',
+      muxTrackId: null,
+      pendingStorageKey: 'subtitles/pending/safe.srt',
+      mimeType: 'application/x-subrip',
+      fileSizeBytes: srt.length,
+      languageCode: 'en',
+      displayLabel: 'English',
+      mediaIngestionJobId: assetId,
+    }),
+    findUniqueOrThrow: vi.fn().mockResolvedValue(safe('PREPARING')),
+    findMany: vi.fn().mockResolvedValue([safe('READY')]),
+    create: vi.fn().mockResolvedValue(safe()),
+    update: vi.fn().mockResolvedValue(safe('PREPARING')),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+  };
+  const audit = { create: vi.fn().mockResolvedValue({ id: 'audit' }) };
+  const prisma = {
+    catalogueTitle: {
+      findUnique: vi.fn().mockResolvedValue({
+        id: titleId,
+        kind: 'MOVIE',
+        protectedPlaybackRef: 'playback-safe',
+      }),
+    },
+    mediaIngestionJob: {
+      findFirst: vi.fn().mockResolvedValue(
+        ready
+          ? {
+              id: assetId,
+              muxAssetId: 'mux-asset-safe',
+            }
+          : null,
+      ),
+    },
+    captionTrack,
+    $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
+      callback({ captionTrack, adminAuditEvent: audit }),
+    ),
+  } as unknown as PrismaService;
+  const storage = {
+    createUploadAuthorization: vi.fn().mockResolvedValue({
+      storageKey: 'subtitles/pending/safe.srt',
+      uploadUrl: 'https://storage.example.test/signed-put',
+      expiresAt: new Date('2026-09-08T12:05:00.000Z'),
+      requiredHeaders: { 'content-type': 'application/x-subrip' },
+    }),
+    inspect: vi.fn().mockResolvedValue({
+      storageKey: 'subtitles/pending/safe.srt',
+      contentType: 'application/x-subrip',
+      fileSizeBytes: srt.length,
+      bytes: srt,
+    }),
+    createReadAuthorization: vi
+      .fn()
+      .mockResolvedValue('https://storage.example.test/signed-read'),
+  } satisfies CaptionStorage;
+  const mux = {
+    createDirectUpload: vi.fn(),
+    cancelDirectUpload: vi.fn(),
+    getDirectUpload: vi.fn(),
+    getAsset: vi.fn().mockResolvedValue({
+      state: 'ready',
+      assetId: 'mux-asset-safe',
+      playbackIds: [],
+    }),
+    createTextTrack: vi.fn().mockResolvedValue({
+      id: 'mux-track-safe',
+      state: 'preparing',
+      languageCode: 'en',
+      name: 'English',
+      passthrough: captionId,
+    }),
+    getTextTracks: vi.fn().mockResolvedValue([]),
+    createStaticRendition: vi.fn(),
+    getStaticRenditions: vi.fn(),
+  } satisfies MuxIngestionGateway;
+  const config = {
+    artworkStorage: { uploadTokenTtlSeconds: 300 },
+  } as AppConfig;
+  return {
+    service: new CaptionTrackService(prisma, mux, storage, config),
+    prisma,
+    captionTrack,
+    storage,
+    mux,
+  };
+}
+
+describe('CaptionTrackService', () => {
+  it('requires media-ingestion admin authorization', async () => {
+    const f = fixture();
+    await expect(
+      f.service.createUploadSession(
+        { ...actor, role: 'RIGHTS_REVIEWER' },
+        titleId,
+        {
+          languageCode: 'en',
+          fileName: 'captions.srt',
+          mimeType: 'application/x-subrip',
+          fileSizeBytes: srt.length,
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 });
+  });
+
+  it.each([
+    ['xx', 'captions.srt', 'application/x-subrip'],
+    ['en', 'captions.exe', 'application/x-subrip'],
+    ['en', 'captions.srt', 'text/vtt'],
+  ])('rejects unsupported language or file metadata', async (languageCode, fileName, mimeType) => {
+    const f = fixture();
+    await expect(
+      f.service.createUploadSession(actor, titleId, {
+        languageCode,
+        fileName,
+        mimeType: mimeType as 'text/vtt',
+        fileSizeBytes: srt.length,
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+  });
+
+  it('rejects a title whose exact Mux media asset is not ready', async () => {
+    const f = fixture({ ready: false });
+    await expect(
+      f.service.createUploadSession(actor, titleId, {
+        languageCode: 'en',
+        fileName: 'captions.srt',
+        mimeType: 'application/x-subrip',
+        fileSizeBytes: srt.length,
+      }),
+    ).rejects.toMatchObject({ code: 'CAPTION_MEDIA_NOT_READY', status: 409 });
+  });
+
+  it('creates an opaque direct-upload session bound to the exact ready asset', async () => {
+    const f = fixture();
+    const result = await f.service.createUploadSession(actor, titleId, {
+      languageCode: 'en',
+      fileName: 'captions.srt',
+      mimeType: 'application/x-subrip',
+      fileSizeBytes: srt.length,
+    });
+    expect(f.storage.createUploadAuthorization).toHaveBeenCalledWith(
+      expect.objectContaining({
+        enforceContentLength: true,
+        mimeType: 'application/x-subrip',
+        fileSizeBytes: srt.length,
+        storageKey: expect.stringMatching(/^subtitles\/pending\/[0-9a-f-]+\.srt$/),
+      }),
+    );
+    expect(f.captionTrack.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          mediaIngestionJobId: assetId,
+          muxAssetId: 'mux-asset-safe',
+          languageCode: 'en',
+          displayLabel: 'English',
+        }),
+      }),
+    );
+    expect(JSON.stringify(result)).not.toContain('mux-asset-safe');
+  });
+
+  it('verifies stored SRT content and maps it to one canonical Mux text track', async () => {
+    const f = fixture();
+    const result = await f.service.complete(actor, titleId, captionId);
+    expect(f.storage.inspect).toHaveBeenCalledWith('subtitles/pending/safe.srt');
+    expect(f.mux.createTextTrack).toHaveBeenCalledWith('mux-asset-safe', {
+      sourceUrl: 'https://storage.example.test/signed-read',
+      languageCode: 'en',
+      name: 'English',
+      passthrough: captionId,
+    });
+    expect(result.status).toBe('PREPARING');
+  });
+
+  it('reuses a Mux track with matching passthrough on completion retry', async () => {
+    const f = fixture();
+    f.mux.getTextTracks.mockResolvedValue([
+      {
+        id: 'mux-existing',
+        state: 'ready',
+        languageCode: 'en',
+        name: 'English',
+        passthrough: captionId,
+      },
+    ]);
+    await f.service.complete(actor, titleId, captionId);
+    expect(f.mux.createTextTrack).not.toHaveBeenCalled();
+  });
+
+  it('returns only safe caption presentation and reconciles status in one asset query', async () => {
+    const f = fixture();
+    f.mux.getTextTracks.mockResolvedValue([
+      {
+        id: 'mux-track-safe',
+        state: 'ready',
+        languageCode: 'en',
+        name: 'English',
+        passthrough: captionId,
+      },
+    ]);
+    const result = await f.service.list(actor, titleId);
+    expect(result).toEqual([
+      expect.objectContaining({
+        id: captionId,
+        mediaAssetId: assetId,
+        languageCode: 'en',
+        displayLabel: 'English',
+        status: 'READY',
+      }),
+    ]);
+    expect(JSON.stringify(result)).not.toContain('mux-track-safe');
+    expect(JSON.stringify(result)).not.toContain('signed-read');
+  });
+});
