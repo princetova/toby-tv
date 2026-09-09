@@ -7,9 +7,11 @@ import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../downloads/application/local_download_manager.dart';
 import '../../downloads/domain/local_download.dart';
+import '../../downloads/domain/smart_storage.dart';
 import '../../downloads/presentation/offline_movie_player_screen.dart';
 import '../../downloads/presentation/offline_playback_driver.dart';
 import '../../downloads/presentation/offline_playback_factory.dart';
+import '../../downloads/presentation/smart_storage_screen.dart';
 
 class DownloadsScreen extends ConsumerWidget {
   const DownloadsScreen({
@@ -32,7 +34,24 @@ class DownloadsScreen extends ConsumerWidget {
           120,
         ),
         children: [
-          Text('Downloads', style: Theme.of(context).textTheme.headlineMedium),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Downloads',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+              ),
+              TextButton.icon(
+                key: const ValueKey('downloads-open-storage'),
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const SmartStorageScreen()),
+                ),
+                icon: const Icon(Icons.storage_rounded),
+                label: const Text('Storage'),
+              ),
+            ],
+          ),
           const SizedBox(height: AppSpacing.small),
           Text(
             'Watch saved titles when an offline download is available.',
@@ -144,7 +163,7 @@ class _EmptyDownloads extends StatelessWidget {
   );
 }
 
-class _DownloadCard extends StatelessWidget {
+class _DownloadCard extends StatefulWidget {
   const _DownloadCard({
     required this.item,
     required this.manager,
@@ -159,116 +178,158 @@ class _DownloadCard extends StatelessWidget {
   final Future<void> Function() onRetry;
   final Future<void> Function() onCancel;
   final Future<void> Function() onDelete;
+
   @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(AppSpacing.medium),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(item.title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text(
-            item.quality.label,
-            style: TextStyle(color: context.tobyColors.subduedText),
-          ),
-          const SizedBox(height: AppSpacing.small),
-          if (item.status == LocalDownloadStatus.queued ||
-              item.status == LocalDownloadStatus.downloading)
-            LinearProgressIndicator(
-              value: item.totalBytes == null ? null : item.progress,
-            ),
-          const SizedBox(height: AppSpacing.small),
-          if (item.status == LocalDownloadStatus.complete)
-            FutureBuilder<bool>(
-              future: manager.isPlayable(item),
+  State<_DownloadCard> createState() => _DownloadCardState();
+}
+
+class _DownloadCardState extends State<_DownloadCard> {
+  late Future<int?> _actualBytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _actualBytes = widget.manager.actualBytes(widget.item);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DownloadCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldItem = oldWidget.item;
+    final item = widget.item;
+    if (oldWidget.manager != widget.manager ||
+        oldItem.id != item.id ||
+        oldItem.status != item.status ||
+        oldItem.bytesReceived != item.bytesReceived ||
+        oldItem.localFilePath != item.localFilePath) {
+      _actualBytes = widget.manager.actualBytes(item);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final manager = widget.manager;
+    final offlineDriverFactory = widget.offlineDriverFactory;
+    final onRetry = widget.onRetry;
+    final onCancel = widget.onCancel;
+    final onDelete = widget.onDelete;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.medium),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(item.title, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            FutureBuilder<int?>(
+              future: _actualBytes,
               builder: (context, snapshot) => Text(
-                snapshot.connectionState != ConnectionState.done
-                    ? 'Checking offline file…'
-                    : snapshot.data == true
-                    ? 'Available offline'
-                    : 'Offline file missing',
+                snapshot.data == null
+                    ? item.quality.label
+                    : '${item.quality.label} • ${formatStorageBytes(snapshot.data!)}',
                 style: TextStyle(color: context.tobyColors.subduedText),
               ),
-            )
-          else
-            Text(switch (item.status) {
-              LocalDownloadStatus.queued => 'Preparing download…',
-              LocalDownloadStatus.checkAgain =>
-                item.failureMessage ??
-                    'Your download is still being prepared. Check again.',
-              LocalDownloadStatus.unavailable =>
-                item.failureMessage ?? 'This download is unavailable.',
-              LocalDownloadStatus.downloading =>
-                'Downloading ${(item.progress * 100).round()}%',
-              LocalDownloadStatus.failed =>
-                item.failureMessage ?? 'Download interrupted',
-              LocalDownloadStatus.complete => 'Checking offline file…',
-            }, style: TextStyle(color: context.tobyColors.subduedText)),
-          if (kDebugMode && item.failureCode != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              'Debug: ${item.failureCode!.wireValue}',
-              key: ValueKey('download-debug-${item.id}'),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: context.tobyColors.subduedText,
-              ),
             ),
-            if (item.failureDetail != null) ...[
-              const SizedBox(height: 2),
+            const SizedBox(height: AppSpacing.small),
+            if (item.status == LocalDownloadStatus.queued ||
+                item.status == LocalDownloadStatus.downloading)
+              LinearProgressIndicator(
+                value: item.totalBytes == null ? null : item.progress,
+              ),
+            const SizedBox(height: AppSpacing.small),
+            if (item.status == LocalDownloadStatus.complete)
+              FutureBuilder<bool>(
+                future: manager.isPlayable(item),
+                builder: (context, snapshot) => Text(
+                  snapshot.connectionState != ConnectionState.done
+                      ? 'Checking offline file…'
+                      : snapshot.data == true
+                      ? 'Available offline'
+                      : 'Offline file missing',
+                  style: TextStyle(color: context.tobyColors.subduedText),
+                ),
+              )
+            else
+              Text(switch (item.status) {
+                LocalDownloadStatus.queued => 'Preparing download…',
+                LocalDownloadStatus.checkAgain =>
+                  item.failureMessage ??
+                      'Your download is still being prepared. Check again.',
+                LocalDownloadStatus.unavailable =>
+                  item.failureMessage ?? 'This download is unavailable.',
+                LocalDownloadStatus.downloading =>
+                  'Downloading ${(item.progress * 100).round()}%',
+                LocalDownloadStatus.failed =>
+                  item.failureMessage ?? 'Download interrupted',
+                LocalDownloadStatus.complete => 'Checking offline file…',
+              }, style: TextStyle(color: context.tobyColors.subduedText)),
+            if (kDebugMode && item.failureCode != null) ...[
+              const SizedBox(height: 4),
               Text(
-                'Detail: ${item.failureDetail}',
-                key: ValueKey('download-debug-detail-${item.id}'),
+                'Debug: ${item.failureCode!.wireValue}',
+                key: ValueKey('download-debug-${item.id}'),
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   color: context.tobyColors.subduedText,
                 ),
               ),
-            ],
-          ],
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              if (item.status == LocalDownloadStatus.queued ||
-                  item.status == LocalDownloadStatus.downloading)
-                TextButton(onPressed: onCancel, child: const Text('Cancel')),
-              if (item.status == LocalDownloadStatus.failed ||
-                  item.status == LocalDownloadStatus.checkAgain)
-                TextButton(
-                  onPressed: onRetry,
-                  child: Text(
-                    item.status == LocalDownloadStatus.checkAgain
-                        ? 'Check again'
-                        : 'Retry',
+              if (item.failureDetail != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Detail: ${item.failureDetail}',
+                  key: ValueKey('download-debug-detail-${item.id}'),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: context.tobyColors.subduedText,
                   ),
                 ),
-              if (item.status == LocalDownloadStatus.complete &&
-                  item.localFilePath != null)
-                FutureBuilder<bool>(
-                  future: manager.isPlayable(item),
-                  builder: (context, snapshot) => TextButton(
-                    onPressed: snapshot.data == true
-                        ? () => Navigator.of(context).push<void>(
-                            MaterialPageRoute(
-                              builder: (_) => OfflineMoviePlayerScreen(
-                                title: item.title,
-                                localPath: item.localFilePath!,
-                                mediaAssetId: item.id,
-                                fileExists: () => manager.isPlayable(item),
-                                driverFactory: offlineDriverFactory,
+              ],
+            ],
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (item.status == LocalDownloadStatus.queued ||
+                    item.status == LocalDownloadStatus.downloading)
+                  TextButton(onPressed: onCancel, child: const Text('Cancel')),
+                if (item.status == LocalDownloadStatus.failed ||
+                    item.status == LocalDownloadStatus.checkAgain)
+                  TextButton(
+                    onPressed: onRetry,
+                    child: Text(
+                      item.status == LocalDownloadStatus.checkAgain
+                          ? 'Check again'
+                          : 'Retry',
+                    ),
+                  ),
+                if (item.status == LocalDownloadStatus.complete &&
+                    item.localFilePath != null)
+                  FutureBuilder<bool>(
+                    future: manager.isPlayable(item),
+                    builder: (context, snapshot) => TextButton(
+                      onPressed: snapshot.data == true
+                          ? () => Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) => OfflineMoviePlayerScreen(
+                                  title: item.title,
+                                  localPath: item.localFilePath!,
+                                  mediaAssetId: item.id,
+                                  fileExists: () => manager.isPlayable(item),
+                                  onWatched: () => manager.markWatched(item.id),
+                                  driverFactory: offlineDriverFactory,
+                                ),
                               ),
-                            ),
-                          )
-                        : null,
-                    child: const Text('Play'),
+                            )
+                          : null,
+                      child: const Text('Play'),
+                    ),
                   ),
-                ),
-              TextButton(onPressed: onDelete, child: const Text('Delete')),
-            ],
-          ),
-        ],
+                TextButton(onPressed: onDelete, child: const Text('Delete')),
+              ],
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _DownloadsError extends StatelessWidget {

@@ -97,6 +97,29 @@ void main() {
     );
   });
 
+  testWidgets('offline playback reports watched once at the 90 percent rule', (
+    tester,
+  ) async {
+    final driver = _FakeOfflineDriver();
+    var watchedCalls = 0;
+    await tester.pumpWidget(
+      _app(
+        driver,
+        systemUi: _FakeSystemUi(),
+        controlsHideDelay: const Duration(minutes: 1),
+        onWatched: () async => watchedCalls++,
+      ),
+    );
+    await _pumpUi(tester);
+
+    await driver.seekTo(const Duration(minutes: 9));
+    await tester.pump();
+    await driver.seekTo(const Duration(minutes: 9, seconds: 30));
+    await tester.pump();
+
+    expect(watchedCalls, 1);
+  });
+
   testWidgets('offline captions expose only tracks retained for that asset', (
     tester,
   ) async {
@@ -257,6 +280,7 @@ Widget _app(
   _FakeOfflineDriver driver, {
   required PlayerSystemUiController systemUi,
   required Duration controlsHideDelay,
+  Future<void> Function()? onWatched,
 }) => MaterialApp(
   theme: AppTheme.dark,
   home: OfflineMoviePlayerScreen(
@@ -264,6 +288,7 @@ Widget _app(
     localPath: '/private/offline/movie.mp4',
     mediaAssetId: 'offline-test-movie',
     fileExists: () async => true,
+    onWatched: onWatched,
     driverFactory: (_) => driver,
     systemUiController: systemUi,
     controlsHideDelay: controlsHideDelay,

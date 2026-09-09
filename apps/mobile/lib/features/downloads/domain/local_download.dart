@@ -26,6 +26,7 @@ class LocalDownloadRecord {
     this.totalBytes,
     this.localFilePath,
     this.completedAt,
+    this.watchedAt,
     this.failureMessage,
     this.failureCode,
     this.failureDetail,
@@ -40,6 +41,7 @@ class LocalDownloadRecord {
     final totalBytes = json['totalBytes'] as int?;
     final createdAt = DateTime.parse(json['createdAt'] as String);
     final completedAtValue = json['completedAt'] as String?;
+    final watchedAtValue = json['watchedAt'] as String?;
     return LocalDownloadRecord(
       id: json['id'] as String,
       titleId: json['titleId'] as String,
@@ -55,6 +57,7 @@ class LocalDownloadRecord {
       completedAt: completedAtValue == null
           ? null
           : DateTime.parse(completedAtValue),
+      watchedAt: watchedAtValue == null ? null : DateTime.parse(watchedAtValue),
       failureMessage: json['failureMessage'] as String?,
       failureCode: DownloadFailureCode.tryParse(json['failureCode'] as String?),
       failureDetail: json['failureDetail'] as String?,
@@ -82,6 +85,7 @@ class LocalDownloadRecord {
   final DateTime createdAt;
   final String? ownerAccountId;
   final DateTime? completedAt;
+  final DateTime? watchedAt;
   final String? failureMessage;
   final DownloadFailureCode? failureCode;
   final String? failureDetail;
@@ -93,6 +97,7 @@ class LocalDownloadRecord {
     Object? totalBytes = _unset,
     Object? localFilePath = _unset,
     Object? completedAt = _unset,
+    Object? watchedAt = _unset,
     Object? failureMessage = _unset,
     Object? failureCode = _unset,
     Object? failureDetail = _unset,
@@ -115,6 +120,9 @@ class LocalDownloadRecord {
     completedAt: identical(completedAt, _unset)
         ? this.completedAt
         : completedAt as DateTime?,
+    watchedAt: identical(watchedAt, _unset)
+        ? this.watchedAt
+        : watchedAt as DateTime?,
     failureMessage: identical(failureMessage, _unset)
         ? this.failureMessage
         : failureMessage as String?,
@@ -140,6 +148,7 @@ class LocalDownloadRecord {
     if (ownerAccountId != null) 'ownerAccountId': ownerAccountId,
     if (completedAt != null)
       'completedAt': completedAt!.toUtc().toIso8601String(),
+    if (watchedAt != null) 'watchedAt': watchedAt!.toUtc().toIso8601String(),
     if (failureMessage != null) 'failureMessage': failureMessage,
     if (failureCode != null) 'failureCode': failureCode!.wireValue,
     if (failureDetail != null) 'failureDetail': failureDetail,

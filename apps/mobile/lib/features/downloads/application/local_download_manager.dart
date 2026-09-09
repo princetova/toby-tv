@@ -645,13 +645,13 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     );
   }
 
-  Future<void> delete(String id) async {
+  Future<bool> delete(String id) async {
     await _ready.future;
-    if (!_isOwnedByActiveAccount(_record(id))) return;
+    if (!_isOwnedByActiveAccount(_record(id))) return false;
     _cancellations[id]?.cancel();
     await _active[id];
     final record = _record(id);
-    if (record == null) return;
+    if (record == null || !_isOwnedByActiveAccount(record)) return false;
     if (_store.supported && record.localFilePath != null) {
       await _store.removeFile(record.localFilePath!);
     }
@@ -661,6 +661,55 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     );
     _publishVisibleRecords();
     if (_store.supported) await _store.save(_allRecords);
+    return true;
+  }
+
+  bool isTransferActive(String id) => _active.containsKey(id);
+
+  Future<void> markWatched(String id, {DateTime? watchedAt}) async {
+    await _ready.future;
+    final record = _record(id);
+    if (!_isOwnedByActiveAccount(record) ||
+        record!.status != LocalDownloadStatus.complete) {
+      return;
+    }
+    final timestamp = (watchedAt ?? DateTime.now()).toUtc();
+    if (record.watchedAt != null && !timestamp.isAfter(record.watchedAt!)) {
+      return;
+    }
+    await _replace(record.copyWith(watchedAt: timestamp), persist: true);
+  }
+
+  Future<void> markTitleWatched(String titleId, {DateTime? watchedAt}) async {
+    await _ready.future;
+    final owned = _visibleRecords(_allRecords)
+        .where(
+          (record) =>
+              record.titleId == titleId &&
+              record.status == LocalDownloadStatus.complete,
+        )
+        .map((record) => record.id)
+        .toList(growable: false);
+    for (final id in owned) {
+      await markWatched(id, watchedAt: watchedAt);
+    }
+  }
+
+  Future<bool> clearPartial(String id) async {
+    await _ready.future;
+    final record = _record(id);
+    if (!_isOwnedByActiveAccount(record) ||
+        isTransferActive(id) ||
+        record!.status == LocalDownloadStatus.queued ||
+        record.status == LocalDownloadStatus.downloading) {
+      return false;
+    }
+    if (_store.supported) await _store.removePart(id);
+    await _replace(
+      record.copyWith(bytesReceived: 0, progress: 0),
+      persist: _store.supported,
+    );
+    return true;
   }
 
   Future<bool> isPlayable(LocalDownloadRecord record) async {
@@ -669,6 +718,25 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
         stored!.status == LocalDownloadStatus.complete &&
         stored.localFilePath != null &&
         await _store.fileExists(stored.localFilePath!);
+  }
+
+  Future<int?> actualBytes(LocalDownloadRecord record) async {
+    final stored = _record(record.id);
+    if (!_isOwnedByActiveAccount(stored) || !_store.supported) return null;
+    if (stored!.status == LocalDownloadStatus.complete) {
+      final path = stored.localFilePath;
+      if (path == null) return null;
+      try {
+        return await _store.fileLength(path);
+      } catch (_) {
+        return null;
+      }
+    }
+    try {
+      return await _store.partLength(stored.id);
+    } catch (_) {
+      return null;
+    }
   }
 
   LocalDownloadRecord? _record(String id) {

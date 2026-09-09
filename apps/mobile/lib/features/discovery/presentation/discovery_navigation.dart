@@ -7,6 +7,7 @@ import '../../catalogue/domain/catalogue_models.dart';
 import '../../catalogue/presentation/movie_details_screen.dart';
 import '../../catalogue/presentation/movie_player_screen.dart';
 import '../../catalogue/presentation/series_details_screen.dart';
+import '../../downloads/application/local_download_manager.dart';
 import '../../playback/application/playback_session_controller.dart';
 import '../application/discovery_controller.dart';
 import '../domain/discovery_models.dart';
@@ -51,6 +52,13 @@ Future<void> playDiscoveryTitle(
       duration: duration,
     ),
     mergeConfirmedProgress: (progress) {
+      if (progress.completed || progress.fraction >= 0.9) {
+        unawaited(
+          ref
+              .read(localDownloadManagerProvider.notifier)
+              .markTitleWatched(title.id, watchedAt: progress.lastWatchedAt),
+        );
+      }
       if (!context.mounted) return;
       if (ref.exists(homeDiscoveryProvider)) {
         ref

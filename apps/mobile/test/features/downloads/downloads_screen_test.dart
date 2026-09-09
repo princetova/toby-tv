@@ -14,6 +14,7 @@ import 'package:toby_tv/features/downloads/domain/local_download.dart';
 import 'package:toby_tv/features/downloads/presentation/offline_movie_player_screen.dart';
 import 'package:toby_tv/features/downloads/presentation/offline_playback_driver.dart';
 import 'package:toby_tv/features/profile/presentation/downloads_screen.dart';
+import 'package:toby_tv/features/product/application/local_preferences.dart';
 
 const titleId = '10000000-0000-4000-8000-000000000001';
 const downloadOwner = LocalDownloadOwnerScope(accountId: 'account-a');
@@ -50,7 +51,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Offline Test Movie'), findsOneWidget);
-      expect(find.text(quality.label), findsOneWidget);
+      expect(find.textContaining(quality.label), findsOneWidget);
       expect(find.text('Available offline'), findsOneWidget);
 
       await tester.tap(find.text('Play'));
@@ -82,6 +83,24 @@ void main() {
     expect(find.text('Available offline'), findsNothing);
     expect(find.textContaining('missing'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('Downloads exposes the owner-scoped Storage screen', (
+    tester,
+  ) async {
+    const path = '/private/offline/movie.mp4';
+    final store = _MemoryStore(
+      records: [completeRecord(path)],
+      existingPaths: {path},
+    );
+    await tester.pumpWidget(_app(store, const DownloadsScreen()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('downloads-open-storage')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('TOBY TV Storage'), findsOneWidget);
+    expect(find.textContaining('720p'), findsWidgets);
   });
 
   testWidgets('another account cannot see or play an existing local download', (
@@ -146,6 +165,7 @@ Widget _app(
     ),
     downloadTransportProvider.overrideWithValue(_Transport()),
     downloadProgressThrottleProvider.overrideWithValue(Duration.zero),
+    localPreferenceStoreProvider.overrideWithValue(_MemoryPreferences()),
   ],
   child: MaterialApp(theme: AppTheme.dark, home: child),
 );
@@ -207,6 +227,10 @@ class _MemoryStore implements LocalDownloadStore {
 
   @override
   Future<bool> fileExists(String path) async => existingPaths.contains(path);
+
+  @override
+  Future<int?> fileLength(String path) async =>
+      existingPaths.contains(path) ? 3 : null;
 
   @override
   Future<List<LocalDownloadRecord>> load() async => [...records];
@@ -340,4 +364,27 @@ class _OfflineDriver extends OfflinePlaybackDriver {
   Future<void> setPlaybackSpeed(double speed) async {
     speedValues.add(speed);
   }
+}
+
+class _MemoryPreferences implements LocalPreferenceStore {
+  final strings = <String, String>{};
+
+  @override
+  Future<bool?> getBool(String key) async => null;
+
+  @override
+  Future<String?> getString(String key) async => strings[key];
+
+  @override
+  Future<Set<String>> getStringSet(String key) async => const {};
+
+  @override
+  Future<void> setBool(String key, bool value) async {}
+
+  @override
+  Future<void> setString(String key, String value) async =>
+      strings[key] = value;
+
+  @override
+  Future<void> setStringSet(String key, Set<String> value) async {}
 }

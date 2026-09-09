@@ -14,6 +14,9 @@ class UnsupportedLocalDownloadStore implements LocalDownloadStore {
   Future<bool> fileExists(String path) async => false;
 
   @override
+  Future<int?> fileLength(String path) async => null;
+
+  @override
   Future<List<LocalDownloadRecord>> load() async => const [];
 
   @override

@@ -19,4 +19,31 @@ abstract interface class LocalDownloadStore {
   Future<void> removePart(String recordId);
   Future<void> removeFile(String path);
   Future<bool> fileExists(String path);
+  Future<int?> fileLength(String path);
+}
+
+class LocalOrphanPartResult {
+  const LocalOrphanPartResult({
+    required this.count,
+    required this.bytes,
+    this.failedCount = 0,
+  });
+
+  static const none = LocalOrphanPartResult(count: 0, bytes: 0);
+
+  final int count;
+  final int bytes;
+  final int failedCount;
+}
+
+abstract interface class LocalOrphanPartStore {
+  Future<LocalOrphanPartResult> inspectOrphanParts({
+    required String ownerStorageNamespace,
+    required Set<String> knownRecordIds,
+  });
+
+  Future<LocalOrphanPartResult> clearOrphanParts({
+    required String ownerStorageNamespace,
+    required Set<String> knownRecordIds,
+  });
 }

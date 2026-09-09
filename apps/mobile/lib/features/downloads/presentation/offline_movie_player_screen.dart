@@ -15,6 +15,7 @@ class OfflineMoviePlayerScreen extends StatefulWidget {
     required this.localPath,
     required this.mediaAssetId,
     this.fileExists,
+    this.onWatched,
     this.driverFactory = createOfflinePlaybackDriver,
     this.subtitleTracks = const [],
     this.onSubtitleTrackChanged,
@@ -31,6 +32,7 @@ class OfflineMoviePlayerScreen extends StatefulWidget {
   final String localPath;
   final String mediaAssetId;
   final Future<bool> Function()? fileExists;
+  final Future<void> Function()? onWatched;
   final OfflinePlaybackDriverFactory driverFactory;
   final List<PlayerSubtitleTrack> subtitleTracks;
   final Future<void> Function(PlayerSubtitleTrack? track)?
@@ -54,6 +56,7 @@ class _OfflineMoviePlayerScreenState extends State<OfflineMoviePlayerScreen> {
   var _systemUiRestoreScheduled = false;
   ModalRoute<dynamic>? _playerRoute;
   String? _selectedSubtitleId;
+  var _reportedWatched = false;
 
   OfflinePlaybackSnapshot get _snapshot =>
       _driver?.snapshot ?? const OfflinePlaybackSnapshot();
@@ -130,7 +133,22 @@ class _OfflineMoviePlayerScreenState extends State<OfflineMoviePlayerScreen> {
     if (_snapshot.error != null) {
       _error = 'The saved video could not be played.';
     }
+    final duration = _snapshot.duration;
+    if (!_reportedWatched &&
+        duration > Duration.zero &&
+        _snapshot.position.inMilliseconds / duration.inMilliseconds >= 0.9) {
+      _reportedWatched = true;
+      unawaited(_reportWatched());
+    }
     if (mounted) setState(() {});
+  }
+
+  Future<void> _reportWatched() async {
+    try {
+      await widget.onWatched?.call();
+    } catch (_) {
+      // Offline playback remains usable if manifest persistence fails.
+    }
   }
 
   Future<void> _togglePlay() async {

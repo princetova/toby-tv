@@ -122,12 +122,22 @@ class MovieDetailsScreen extends ConsumerWidget {
                       : () => discoveryRepository!.progress(value.id),
                   saveProgress: discoveryRepository == null
                       ? null
-                      : (position, duration) =>
-                            discoveryRepository!.saveProgress(
-                              value.id,
-                              position: position,
-                              duration: duration,
-                            ),
+                      : (position, duration) async {
+                          final progress = await discoveryRepository!
+                              .saveProgress(
+                                value.id,
+                                position: position,
+                                duration: duration,
+                              );
+                          if (progress.completed || progress.fraction >= 0.9) {
+                            await ref
+                                .read(localDownloadManagerProvider.notifier)
+                                .markTitleWatched(
+                                  value.id,
+                                  watchedAt: progress.lastWatchedAt,
+                                );
+                          }
+                        },
                 ),
               ),
             ),

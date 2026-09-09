@@ -304,6 +304,9 @@ class _MemoryStore implements LocalDownloadStore {
   Future<bool> fileExists(String path) async => files.contains(path);
 
   @override
+  Future<int?> fileLength(String path) async => files.contains(path) ? 2 : null;
+
+  @override
   Future<List<LocalDownloadRecord>> load() async => [...records];
 
   @override

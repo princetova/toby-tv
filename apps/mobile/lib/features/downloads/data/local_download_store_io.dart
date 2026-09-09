@@ -8,7 +8,8 @@ import 'local_download_store.dart';
 
 LocalDownloadStore createLocalDownloadStore() => IoLocalDownloadStore();
 
-class IoLocalDownloadStore implements LocalDownloadStore {
+class IoLocalDownloadStore implements LocalDownloadStore, LocalOrphanPartStore {
+  static const _temporaryTraversalLimit = 500;
   IoLocalDownloadStore({Directory? root}) : _providedRoot = root;
 
   final Directory? _providedRoot;
@@ -107,12 +108,49 @@ class IoLocalDownloadStore implements LocalDownloadStore {
 
   @override
   Future<void> removeFile(String path) async {
-    final file = File(path);
-    if (await file.exists()) await file.delete();
+    final file = await _approvedCompletedFile(path);
+    if (await FileSystemEntity.type(file.path, followLinks: false) ==
+        FileSystemEntityType.file) {
+      await file.delete();
+    }
   }
 
   @override
-  Future<bool> fileExists(String path) => File(path).exists();
+  Future<bool> fileExists(String path) async {
+    try {
+      final file = await _approvedCompletedFile(path);
+      return await FileSystemEntity.type(file.path, followLinks: false) ==
+          FileSystemEntityType.file;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<int?> fileLength(String path) async {
+    final file = await _approvedCompletedFile(path);
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      return null;
+    }
+    return file.length();
+  }
+
+  Future<File> _approvedCompletedFile(String path) async {
+    final rootPath = _normalizedAbsolute((await _root).path);
+    final file = File(path).absolute;
+    final filePath = _normalizedAbsolute(file.path);
+    final parentPath = _normalizedAbsolute(file.parent.path);
+    if (parentPath != rootPath || !filePath.endsWith('.mp4')) {
+      throw StateError('Download path is outside TOBY TV storage.');
+    }
+    return file;
+  }
+
+  String _normalizedAbsolute(String value) {
+    final normalized = File(value).absolute.path.replaceAll('\\', '/');
+    return Platform.isWindows ? normalized.toLowerCase() : normalized;
+  }
 
   Future<String> _partPath(String id) async =>
       '${(await _root).path}${Platform.pathSeparator}${_safeName(id)}.part';
@@ -122,6 +160,68 @@ class IoLocalDownloadStore implements LocalDownloadStore {
 
   String _safeName(String value) =>
       value.replaceAll(RegExp('[^A-Za-z0-9_-]'), '_');
+
+  @override
+  Future<LocalOrphanPartResult> inspectOrphanParts({
+    required String ownerStorageNamespace,
+    required Set<String> knownRecordIds,
+  }) => _orphanParts(
+    ownerStorageNamespace: ownerStorageNamespace,
+    knownRecordIds: knownRecordIds,
+    remove: false,
+  );
+
+  @override
+  Future<LocalOrphanPartResult> clearOrphanParts({
+    required String ownerStorageNamespace,
+    required Set<String> knownRecordIds,
+  }) => _orphanParts(
+    ownerStorageNamespace: ownerStorageNamespace,
+    knownRecordIds: knownRecordIds,
+    remove: true,
+  );
+
+  Future<LocalOrphanPartResult> _orphanParts({
+    required String ownerStorageNamespace,
+    required Set<String> knownRecordIds,
+    required bool remove,
+  }) async {
+    final prefix = '${_safeName(ownerStorageNamespace)}_';
+    final knownNames = knownRecordIds
+        .map((id) => '${_safeName(id)}.part')
+        .toSet();
+    var count = 0;
+    var bytes = 0;
+    var failed = 0;
+    var inspected = 0;
+    await for (final entity in (await _root).list(followLinks: false)) {
+      if (inspected++ >= _temporaryTraversalLimit) break;
+      if (await FileSystemEntity.type(entity.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        continue;
+      }
+      final name = entity.uri.pathSegments.last;
+      if (!name.startsWith(prefix) ||
+          !name.endsWith('.part') ||
+          knownNames.contains(name)) {
+        continue;
+      }
+      try {
+        final file = File(entity.path);
+        final length = await file.length();
+        if (remove) await file.delete();
+        count++;
+        bytes += length;
+      } catch (_) {
+        failed++;
+      }
+    }
+    return LocalOrphanPartResult(
+      count: count,
+      bytes: bytes,
+      failedCount: failed,
+    );
+  }
 }
 
 class _IoDownloadByteSink implements LocalDownloadByteSink {
