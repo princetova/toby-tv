@@ -14,7 +14,9 @@ import '../../product/application/local_preferences.dart';
 import '../../share_cards/application/movie_share_service.dart';
 import '../../share_cards/domain/movie_share_card_models.dart';
 import '../../share_cards/presentation/movie_share_button.dart';
+import '../application/movie_ambient_resolver.dart';
 import '../domain/catalogue_models.dart';
+import 'widgets/movie_ambient_surface.dart';
 
 typedef PlaybackProgressLoader = Future<ContinueWatchingItem?> Function();
 typedef PlaybackSessionLoader = Future<PlaybackSession> Function();
@@ -91,6 +93,7 @@ class MoviePlayerScreen extends StatefulWidget {
     this.subtitleStyleStore,
     this.shareTitle,
     this.shareAction = shareMovie,
+    this.ambientResolver,
     this.systemUiController = const SystemPlayerSystemUiController(),
     this.controlsHideDelay = const Duration(milliseconds: 2500),
     super.key,
@@ -120,6 +123,7 @@ class MoviePlayerScreen extends StatefulWidget {
   final LocalPreferenceStore? subtitleStyleStore;
   final CatalogueTitle? shareTitle;
   final MovieShareAction shareAction;
+  final MovieAmbientResolver? ambientResolver;
   final PlayerSystemUiController systemUiController;
   final Duration controlsHideDelay;
 
@@ -567,63 +571,69 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
                   onBack: _exitPlayer,
                 ),
               )
-            : StreamingPlayerChrome(
-                keyPrefix: 'movie-player',
-                title: widget.title,
-                video: _snapshot.initialized && _driver != null
-                    ? _driver!.buildVideo()
-                    : null,
-                initialized: _snapshot.initialized,
-                playing: _snapshot.playing,
-                buffering: _snapshot.buffering,
-                starting: _starting,
-                position: _snapshot.position,
-                duration: _snapshot.duration,
-                aspectRatio: _snapshot.aspectRatio,
-                mediaAssetId: _mediaAssetId,
-                captionText: _snapshot.captionText,
-                playbackSpeed: _playbackSpeed,
-                controlsHideDelay: widget.controlsHideDelay,
-                qualityOptions:
-                    widget.loadPlaybackSessionForQuality == null &&
-                        widget.loadPlaybackSessionForConfiguration == null
-                    ? const []
-                    : PlaybackQuality.values
-                          .map(
-                            (quality) => PlayerQualityOption(
-                              id: quality.apiValue,
-                              label: quality.label,
-                            ),
-                          )
-                          .toList(),
-                selectedQualityId: _quality.apiValue,
-                onQualitySelected: (id) {
-                  final quality = PlaybackQuality.values.firstWhere(
-                    (item) => item.apiValue == id,
-                  );
-                  unawaited(_switchQuality(quality));
-                },
-                subtitleTracks: _subtitleTracks,
-                selectedSubtitleId: _selectedSubtitleId,
-                onSubtitleSelected: (id) => unawaited(_selectSubtitle(id)),
-                subtitleStyleStore: widget.subtitleStyleStore,
-                topBarAction: widget.shareTitle == null
-                    ? null
-                    : MovieShareButton(
-                        key: const ValueKey('movie-player-share-control'),
-                        title: widget.shareTitle!,
-                        variant: MovieShareVariant.nowWatching,
-                        shareAction: widget.shareAction,
-                        iconOnly: true,
-                      ),
-                onBack: _exitPlayer,
-                onPlayPause: () => unawaited(
-                  _snapshot.playing ? _pauseAndSave() : _playByUser(),
+            : MovieAmbientSurface(
+                backdropRef: widget.shareTitle?.backdropRef,
+                posterRef: widget.shareTitle?.posterRef,
+                resolver: widget.ambientResolver,
+                builder: (context, palette) => StreamingPlayerChrome(
+                  keyPrefix: 'movie-player',
+                  ambientAccent: palette.accent,
+                  title: widget.title,
+                  video: _snapshot.initialized && _driver != null
+                      ? _driver!.buildVideo()
+                      : null,
+                  initialized: _snapshot.initialized,
+                  playing: _snapshot.playing,
+                  buffering: _snapshot.buffering,
+                  starting: _starting,
+                  position: _snapshot.position,
+                  duration: _snapshot.duration,
+                  aspectRatio: _snapshot.aspectRatio,
+                  mediaAssetId: _mediaAssetId,
+                  captionText: _snapshot.captionText,
+                  playbackSpeed: _playbackSpeed,
+                  controlsHideDelay: widget.controlsHideDelay,
+                  qualityOptions:
+                      widget.loadPlaybackSessionForQuality == null &&
+                          widget.loadPlaybackSessionForConfiguration == null
+                      ? const []
+                      : PlaybackQuality.values
+                            .map(
+                              (quality) => PlayerQualityOption(
+                                id: quality.apiValue,
+                                label: quality.label,
+                              ),
+                            )
+                            .toList(),
+                  selectedQualityId: _quality.apiValue,
+                  onQualitySelected: (id) {
+                    final quality = PlaybackQuality.values.firstWhere(
+                      (item) => item.apiValue == id,
+                    );
+                    unawaited(_switchQuality(quality));
+                  },
+                  subtitleTracks: _subtitleTracks,
+                  selectedSubtitleId: _selectedSubtitleId,
+                  onSubtitleSelected: (id) => unawaited(_selectSubtitle(id)),
+                  subtitleStyleStore: widget.subtitleStyleStore,
+                  topBarAction: widget.shareTitle == null
+                      ? null
+                      : MovieShareButton(
+                          key: const ValueKey('movie-player-share-control'),
+                          title: widget.shareTitle!,
+                          variant: MovieShareVariant.nowWatching,
+                          shareAction: widget.shareAction,
+                          iconOnly: true,
+                        ),
+                  onBack: _exitPlayer,
+                  onPlayPause: () => unawaited(
+                    _snapshot.playing ? _pauseAndSave() : _playByUser(),
+                  ),
+                  onSeek: (position) => unawaited(_driver?.seekTo(position)),
+                  onPlaybackSpeedChanged: (speed) =>
+                      unawaited(_setPlaybackSpeed(speed)),
+                  onReplay: () => unawaited(_replay()),
                 ),
-                onSeek: (position) => unawaited(_driver?.seekTo(position)),
-                onPlaybackSpeedChanged: (speed) =>
-                    unawaited(_setPlaybackSpeed(speed)),
-                onReplay: () => unawaited(_replay()),
               ),
       ),
     );

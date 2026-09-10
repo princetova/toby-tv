@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/product/application/app_settings_controller.dart';
@@ -29,22 +30,50 @@ class TobyTvApp extends ConsumerWidget {
       themeMode: themeMode,
       routerConfig: router,
       builder: (context, child) {
-        if (child == null ||
-            textPreference == null ||
-            textPreference == TextPreference.system) {
-          return child ?? const SizedBox.shrink();
+        Widget content = child ?? const SizedBox.shrink();
+        if (textPreference != null && textPreference != TextPreference.system) {
+          final systemScale = MediaQuery.textScalerOf(context).scale(1);
+          final minimumScale = textPreference == TextPreference.large
+              ? 1.3
+              : 1.15;
+          content = MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(
+                math.max(systemScale, minimumScale),
+              ),
+            ),
+            child: content,
+          );
         }
-        final systemScale = MediaQuery.textScalerOf(context).scale(1);
-        final minimumScale = textPreference == TextPreference.large
-            ? 1.3
-            : 1.15;
-        return MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            textScaler: TextScaler.linear(math.max(systemScale, minimumScale)),
+        final theme = Theme.of(context);
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          key: const ValueKey('app-system-ui-overlay'),
+          value: tobySystemUiOverlayStyle(theme),
+          child: ColoredBox(
+            color: theme.scaffoldBackgroundColor,
+            child: content,
           ),
-          child: child,
         );
       },
     );
   }
+}
+
+SystemUiOverlayStyle tobySystemUiOverlayStyle(ThemeData theme) {
+  final isDark = theme.brightness == Brightness.dark;
+  final background =
+      theme.extension<TobySemanticColors>()?.pageBackground ??
+      theme.scaffoldBackgroundColor;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+    statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+    systemStatusBarContrastEnforced: false,
+    systemNavigationBarColor: background,
+    systemNavigationBarDividerColor: background,
+    systemNavigationBarIconBrightness: isDark
+        ? Brightness.light
+        : Brightness.dark,
+    systemNavigationBarContrastEnforced: false,
+  );
 }

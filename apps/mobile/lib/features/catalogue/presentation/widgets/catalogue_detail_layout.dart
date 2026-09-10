@@ -3,24 +3,29 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/tokens/app_spacing.dart';
 import '../../domain/catalogue_models.dart';
+import '../../domain/movie_ambient_palette.dart';
 import 'catalogue_artwork.dart';
 
 class CatalogueDetailLayout extends StatelessWidget {
   const CatalogueDetailLayout({
     required this.title,
     required this.action,
+    this.ambientPalette,
     this.children = const [],
     super.key,
   });
 
   final CatalogueTitle title;
   final Widget action;
+  final MovieAmbientPalette? ambientPalette;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) => CustomScrollView(
     slivers: [
-      SliverToBoxAdapter(child: _Hero(title: title)),
+      SliverToBoxAdapter(
+        child: _Hero(title: title, ambientPalette: ambientPalette),
+      ),
       SliverPadding(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.screenHorizontal,
@@ -73,8 +78,9 @@ class CatalogueDetailLayout extends StatelessWidget {
 }
 
 class _Hero extends StatelessWidget {
-  const _Hero({required this.title});
+  const _Hero({required this.title, this.ambientPalette});
   final CatalogueTitle title;
+  final MovieAmbientPalette? ambientPalette;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -87,12 +93,39 @@ class _Hero extends StatelessWidget {
           expiresAt: title.backdropArtworkExpiresAt,
           variant: CatalogueArtworkVariant.backdrop,
         ),
-        const DecoratedBox(
+        if (ambientPalette != null)
+          DecoratedBox(
+            key: const ValueKey('movie-details-ambient-hero-glow'),
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0.72, 0.35),
+                radius: 1.05,
+                colors: [
+                  ambientPalette!.softAccent.withValues(
+                    alpha: Theme.of(context).brightness == Brightness.dark
+                        ? 0.42
+                        : 0.12,
+                  ),
+                  Colors.transparent,
+                ],
+              ),
+            ),
+          ),
+        DecoratedBox(
+          key: const ValueKey('movie-details-hero-fade'),
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Color(0x66000000), Colors.black],
+              colors: [
+                Colors.transparent,
+                const Color(0x8F000000),
+                if (ambientPalette != null &&
+                    Theme.of(context).brightness == Brightness.dark)
+                  ambientPalette!.surfaceTint
+                else
+                  Colors.black,
+              ],
               stops: [0.25, 0.62, 1],
             ),
           ),

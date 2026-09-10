@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../application/catalogue_controller.dart';
+import '../application/movie_ambient_resolver.dart';
 import '../domain/catalogue_models.dart';
+import '../domain/movie_ambient_palette.dart';
 import '../../discovery/data/discovery_repository.dart';
 import '../../discovery/presentation/widgets/my_list_action_button.dart';
 import '../../comments/presentation/movie_comments_section.dart';
@@ -23,6 +25,7 @@ import 'movie_player_screen.dart';
 import 'widgets/catalogue_detail_layout.dart';
 import 'widgets/catalogue_artwork.dart';
 import 'widgets/catalogue_states.dart';
+import 'widgets/movie_ambient_surface.dart';
 
 class MovieDetailsScreen extends ConsumerWidget {
   const MovieDetailsScreen({
@@ -33,6 +36,7 @@ class MovieDetailsScreen extends ConsumerWidget {
     this.myListRepository,
     this.downloadRepository,
     this.shareAction = shareMovie,
+    this.ambientResolver,
     super.key,
   });
   final String slug;
@@ -42,6 +46,7 @@ class MovieDetailsScreen extends ConsumerWidget {
   final DiscoveryRepository? myListRepository;
   final DownloadSessionRepository? downloadRepository;
   final MovieShareAction shareAction;
+  final MovieAmbientResolver? ambientResolver;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -65,13 +70,51 @@ class MovieDetailsScreen extends ConsumerWidget {
               ),
               data: (_) => const SizedBox.shrink(),
             )
-          : _buildDetails(
-              context,
-              ref,
-              visibleTitle,
-              authoritative: authoritativeTitle != null,
-              refreshing: movie.isRefreshing,
-              refreshFailed: movie.hasError,
+          : MovieAmbientSurface(
+              backdropRef: visibleTitle.backdropRef,
+              posterRef: visibleTitle.posterRef,
+              resolver: ambientResolver,
+              builder: (context, palette) => DecoratedBox(
+                key: const ValueKey('movie-details-ambient-surface'),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      palette.surfaceTint,
+                      palette.surfaceTint,
+                      Theme.of(context).scaffoldBackgroundColor,
+                    ],
+                    stops: const [0, 0.48, 0.84],
+                  ),
+                ),
+                child: DecoratedBox(
+                  key: const ValueKey('movie-details-ambient-radial-field'),
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(
+                      center: const Alignment(0.62, -0.82),
+                      radius: 1.18,
+                      colors: [
+                        palette.softAccent.withValues(
+                          alpha: Theme.of(context).brightness == Brightness.dark
+                              ? 0.40
+                              : 0.08,
+                        ),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                  child: _buildDetails(
+                    context,
+                    ref,
+                    visibleTitle,
+                    ambientPalette: palette,
+                    authoritative: authoritativeTitle != null,
+                    refreshing: movie.isRefreshing,
+                    refreshFailed: movie.hasError,
+                  ),
+                ),
+              ),
             ),
     );
   }
@@ -80,6 +123,7 @@ class MovieDetailsScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     CatalogueTitle value, {
+    required MovieAmbientPalette ambientPalette,
     required bool authoritative,
     required bool refreshing,
     required bool refreshFailed,
@@ -116,6 +160,7 @@ class MovieDetailsScreen extends ConsumerWidget {
                           ),
                   shareTitle: value,
                   shareAction: shareAction,
+                  ambientResolver: ambientResolver,
                   driverFactory: driverFactory,
                   loadProgress: discoveryRepository == null
                       ? null
@@ -159,6 +204,7 @@ class MovieDetailsScreen extends ConsumerWidget {
       onRetry: () => ref.invalidate(movieDetailsProvider(slug)),
       child: CatalogueDetailLayout(
         title: value,
+        ambientPalette: ambientPalette,
         action: LayoutBuilder(
           builder: (context, constraints) {
             if (constraints.maxWidth >= 600) {

@@ -30,6 +30,7 @@ class BlindBoxScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Blind Box')),
       body: SafeArea(
+        key: const ValueKey('blind-box-body'),
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 240),
           switchInCurve: Curves.easeOutCubic,
@@ -82,42 +83,57 @@ class _MoodPicker extends StatelessWidget {
   final ValueChanged<BlindBoxMood> onSelected;
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    key: const ValueKey('blind-box-moods'),
-    padding: const EdgeInsets.all(AppSpacing.large),
-    child: Column(
-      children: [
-        const Text('🎁', style: TextStyle(fontSize: 72)),
-        const SizedBox(height: AppSpacing.medium),
-        Text(
-          'Pick a feeling',
-          style: Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      const padding = AppSpacing.large;
+      final minimumHeight = constraints.maxHeight > padding * 2
+          ? constraints.maxHeight - padding * 2
+          : 0.0;
+      return SingleChildScrollView(
+        key: const ValueKey('blind-box-moods'),
+        padding: const EdgeInsets.all(padding),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minimumHeight),
+          child: Center(
+            child: Column(
+              key: const ValueKey('blind-box-mood-group'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('🎁', style: TextStyle(fontSize: 72)),
+                const SizedBox(height: AppSpacing.medium),
+                Text(
+                  'Pick a feeling',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'We’ll find one playable movie for your vibe.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: context.tobyColors.secondaryText),
+                ),
+                const SizedBox(height: AppSpacing.large),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final mood in BlindBoxMood.values)
+                      ActionChip(
+                        key: ValueKey('blind-box-mood-${mood.apiValue}'),
+                        avatar: Text(mood.emoji),
+                        label: Text(mood.label),
+                        onPressed: () => onSelected(mood),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
-        const SizedBox(height: 6),
-        Text(
-          'We’ll find one playable movie for your vibe.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: context.tobyColors.secondaryText),
-        ),
-        const SizedBox(height: AppSpacing.large),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            for (final mood in BlindBoxMood.values)
-              ActionChip(
-                key: ValueKey('blind-box-mood-${mood.apiValue}'),
-                avatar: Text(mood.emoji),
-                label: Text(mood.label),
-                onPressed: () => onSelected(mood),
-              ),
-          ],
-        ),
-      ],
-    ),
+      );
+    },
   );
 }
 
@@ -158,61 +174,86 @@ class _Reveal extends StatelessWidget {
   final VoidCallback onDetails;
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    key: ValueKey('blind-box-reveal-${title.id}'),
-    padding: const EdgeInsets.all(AppSpacing.large),
-    child: Column(
-      children: [
-        Text('${mood.emoji}  Your pick is…'),
-        const SizedBox(height: AppSpacing.medium),
-        SizedBox(
-          width: 230,
-          child: AspectRatio(
-            aspectRatio: CatalogueArtworkVariant.poster.aspectRatio,
-            child: CatalogueArtwork(
-              reference: title.posterRef,
-              expiresAt: title.posterArtworkExpiresAt,
-              borderRadius: 16,
-              cropIndex: title.id.hashCode,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      const padding = AppSpacing.large;
+      final minimumHeight = constraints.maxHeight > padding * 2
+          ? constraints.maxHeight - padding * 2
+          : 0.0;
+      return SingleChildScrollView(
+        key: ValueKey('blind-box-reveal-${title.id}'),
+        padding: const EdgeInsets.all(padding),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minimumHeight),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                key: const ValueKey('blind-box-reveal-group'),
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Text('${mood.emoji}  Your pick is…'),
+                  const SizedBox(height: AppSpacing.medium),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 230),
+                    child: AspectRatio(
+                      aspectRatio: CatalogueArtworkVariant.poster.aspectRatio,
+                      child: CatalogueArtwork(
+                        reference: title.posterRef,
+                        expiresAt: title.posterArtworkExpiresAt,
+                        borderRadius: 16,
+                        cropIndex: title.id.hashCode,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.large),
+                  Text(
+                    title.title.toUpperCase(),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _metadata(title),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: context.tobyColors.secondaryText),
+                  ),
+                  const SizedBox(height: AppSpacing.large),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 280),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FilledButton.icon(
+                          key: const ValueKey('blind-box-play'),
+                          onPressed: onPlay,
+                          icon: const Icon(Icons.play_arrow_rounded),
+                          label: const Text('Play the Pick'),
+                        ),
+                        TextButton(
+                          key: const ValueKey('blind-box-details'),
+                          onPressed: onDetails,
+                          child: const Text('View Details'),
+                        ),
+                        TextButton.icon(
+                          key: const ValueKey('blind-box-shuffle'),
+                          onPressed: onShuffle,
+                          icon: const Icon(Icons.shuffle_rounded),
+                          label: const Text('Shuffle Again'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-        const SizedBox(height: AppSpacing.large),
-        Text(
-          title.title.toUpperCase(),
-          textAlign: TextAlign.center,
-          style: Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          _metadata(title),
-          style: TextStyle(color: context.tobyColors.secondaryText),
-        ),
-        const SizedBox(height: AppSpacing.large),
-        SizedBox(
-          width: 260,
-          child: FilledButton.icon(
-            key: const ValueKey('blind-box-play'),
-            onPressed: onPlay,
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text('Play the Pick'),
-          ),
-        ),
-        TextButton(
-          key: const ValueKey('blind-box-details'),
-          onPressed: onDetails,
-          child: const Text('View Details'),
-        ),
-        TextButton.icon(
-          key: const ValueKey('blind-box-shuffle'),
-          onPressed: onShuffle,
-          icon: const Icon(Icons.shuffle_rounded),
-          label: const Text('Shuffle Again'),
-        ),
-      ],
-    ),
+      );
+    },
   );
 
   static String _metadata(CatalogueTitle title) {

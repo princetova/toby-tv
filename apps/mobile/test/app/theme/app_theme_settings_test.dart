@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -241,6 +242,56 @@ void main() {
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
       ThemeMode.dark,
     );
+  });
+
+  testWidgets('global system bars follow the resolved light and dark theme', (
+    tester,
+  ) async {
+    final store = _MemoryPreferences({'settings.theme': 'light'});
+    final router = GoRouter(
+      routes: [GoRoute(path: '/', builder: (_, _) => const Scaffold())],
+    );
+    addTearDown(router.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        localPreferenceStoreProvider.overrideWithValue(store),
+        appRouterProvider.overrideWithValue(router),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(appSettingsProvider.future);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const TobyTvApp()),
+    );
+    await tester.pumpAndSettle();
+
+    SystemUiOverlayStyle style() => tester
+        .widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+          find.byKey(const ValueKey('app-system-ui-overlay')),
+        )
+        .value;
+
+    expect(
+      style().systemNavigationBarColor,
+      AppTheme.light.extension<TobySemanticColors>()!.pageBackground,
+    );
+    expect(style().systemNavigationBarIconBrightness, Brightness.dark);
+    expect(style().statusBarIconBrightness, Brightness.dark);
+    expect(style().systemNavigationBarContrastEnforced, isFalse);
+
+    await container
+        .read(appSettingsProvider.notifier)
+        .setThemePreference(AppThemePreference.dark);
+    await tester.pumpAndSettle();
+
+    expect(
+      style().systemNavigationBarColor,
+      AppTheme.dark.extension<TobySemanticColors>()!.pageBackground,
+    );
+    expect(style().systemNavigationBarIconBrightness, Brightness.light);
+    expect(style().statusBarIconBrightness, Brightness.light);
+    expect(style().systemNavigationBarContrastEnforced, isFalse);
   });
 
   testWidgets('System mode responds to platform brightness changes', (

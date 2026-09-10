@@ -18,6 +18,49 @@ import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 import '../discovery/discovery_test_repository.dart';
 
 void main() {
+  for (final theme in <(String, ThemeData)>[
+    ('dark', AppTheme.dark),
+    ('light', AppTheme.light),
+  ]) {
+    testWidgets('mood group is centered in the ${theme.$1} usable body', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 800);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(_app(_FakeBlindBoxRepository(), theme: theme.$2));
+      await tester.pumpAndSettle();
+
+      final body = tester.getRect(find.byKey(const ValueKey('blind-box-body')));
+      final group = tester.getRect(
+        find.byKey(const ValueKey('blind-box-mood-group')),
+      );
+      expect((body.center.dy - group.center.dy).abs(), lessThan(1));
+    });
+  }
+
+  testWidgets('small screen and large text scroll without overflowing', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 480);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      _app(_FakeBlindBoxRepository(), textScaler: const TextScaler.linear(2)),
+    );
+    await tester.pumpAndSettle();
+
+    final surprise = find.byKey(const ValueKey('blind-box-mood-SURPRISE'));
+    await tester.ensureVisible(surprise);
+    await tester.pumpAndSettle();
+    expect(surprise, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Home exposes Blind Box beside the notification bell', (
     tester,
   ) async {
@@ -82,6 +125,61 @@ void main() {
     );
     expect(find.text('BIG BUCK BUNNY'), findsOneWidget);
     expect(find.text('Animation • 10m'), findsOneWidget);
+  });
+
+  testWidgets('reveal composition is centered in the usable phone body', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final repository = _FakeBlindBoxRepository(
+      responses: const [
+        BlindBoxPick(mood: BlindBoxMood.funny, item: testDiscoveryMovie),
+      ],
+    );
+    await tester.pumpWidget(_app(repository));
+    await tester.tap(find.byKey(const ValueKey('blind-box-mood-FUNNY')));
+    await tester.pumpAndSettle();
+
+    final body = tester.getRect(find.byKey(const ValueKey('blind-box-body')));
+    final group = tester.getRect(
+      find.byKey(const ValueKey('blind-box-reveal-group')),
+    );
+    final play = tester.getRect(find.byKey(const ValueKey('blind-box-play')));
+    expect((body.center.dx - group.center.dx).abs(), lessThan(1));
+    expect((body.center.dy - group.center.dy).abs(), lessThan(1));
+    expect((group.center.dx - play.center.dx).abs(), lessThan(1));
+    expect(group.width, lessThanOrEqualTo(420));
+  });
+
+  testWidgets('reveal remains scroll-safe on a small large-text screen', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 480);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final repository = _FakeBlindBoxRepository(
+      responses: const [
+        BlindBoxPick(mood: BlindBoxMood.romantic, item: testDiscoveryMovie),
+      ],
+    );
+    await tester.pumpWidget(
+      _app(repository, textScaler: const TextScaler.linear(2)),
+    );
+    final romantic = find.byKey(const ValueKey('blind-box-mood-ROMANTIC'));
+    await tester.ensureVisible(romantic);
+    await tester.pumpAndSettle();
+    await tester.tap(romantic);
+    await tester.pumpAndSettle();
+
+    final shuffle = find.byKey(const ValueKey('blind-box-shuffle'));
+    await tester.ensureVisible(shuffle);
+    await tester.pumpAndSettle();
+    expect(shuffle, findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('rapid mood and Shuffle taps share one request', (tester) async {
@@ -210,10 +308,16 @@ Widget _app(
   BlindBoxRepository repository, {
   BlindBoxTitleAction? onPlay,
   BlindBoxTitleAction? onDetails,
+  ThemeData? theme,
+  TextScaler textScaler = TextScaler.noScaling,
 }) => ProviderScope(
   overrides: [blindBoxRepositoryProvider.overrideWithValue(repository)],
   child: MaterialApp(
-    theme: AppTheme.dark,
+    theme: theme ?? AppTheme.dark,
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+      child: child!,
+    ),
     home: BlindBoxScreen(
       profileId: 'profile-a',
       onPlay: onPlay,

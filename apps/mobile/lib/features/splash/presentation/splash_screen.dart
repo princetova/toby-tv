@@ -104,7 +104,9 @@ class _SplashScreenState extends State<SplashScreen>
         statusBarIconBrightness: Brightness.light,
         statusBarBrightness: Brightness.dark,
         systemNavigationBarColor: AppColors.splashBackground,
+        systemNavigationBarDividerColor: AppColors.splashBackground,
         systemNavigationBarIconBrightness: Brightness.light,
+        systemNavigationBarContrastEnforced: false,
       ),
       child: Scaffold(
         backgroundColor: AppColors.splashBackground,

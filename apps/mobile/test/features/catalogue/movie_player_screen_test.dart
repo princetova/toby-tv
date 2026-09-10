@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
+import 'package:toby_tv/features/catalogue/application/movie_ambient_resolver.dart';
 import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
+import 'package:toby_tv/features/catalogue/domain/movie_ambient_palette.dart';
 import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dart';
 import 'package:toby_tv/features/catalogue/presentation/movie_player_screen.dart';
 import 'package:toby_tv/features/discovery/domain/discovery_models.dart';
@@ -92,6 +94,45 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: SizedBox()));
     await tester.pump();
     expect(driver.closed, isTrue);
+  });
+
+  testWidgets('ambient progress accent does not recreate playback state', (
+    tester,
+  ) async {
+    final driver = FakeMoviePlaybackDriver();
+    final gate = Completer<Color?>();
+    await tester.pumpWidget(
+      _testApp(
+        driver,
+        shareTitle: bigBuckBunny,
+        ambientResolver: MovieAmbientResolver(extractor: (_) => gate.future),
+      ),
+    );
+    await _pumpUi(tester);
+    expect(driver.initializeCalls, 1);
+
+    gate.complete(const Color(0xFFB03020));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+
+    final sliderTheme = tester.widget<SliderTheme>(
+      find
+          .ancestor(
+            of: find.byKey(const ValueKey('movie-player-seek')),
+            matching: find.byType(SliderTheme),
+          )
+          .first,
+    );
+    expect(
+      sliderTheme.data.activeTrackColor,
+      normalizeMovieAmbientPalette(
+        const Color(0xFFB03020),
+        Brightness.dark,
+      ).accent,
+    );
+    expect(driver.initializeCalls, 1);
+    expect(driver.playCalls, 1);
   });
 
   testWidgets('player resumes and force-saves progress on pause', (
@@ -660,6 +701,8 @@ Widget _testApp(
   FakeMoviePlaybackDriver driver, {
   PlayerSystemUiController systemUi = const SystemPlayerSystemUiController(),
   Duration controlsHideDelay = const Duration(milliseconds: 2500),
+  CatalogueTitle? shareTitle,
+  MovieAmbientResolver? ambientResolver,
 }) => MaterialApp(
   theme: AppTheme.dark,
   home: MoviePlayerScreen(
@@ -667,6 +710,8 @@ Widget _testApp(
     titleId: bigBuckBunny.id,
     loadPlaybackSession: () async => _session(),
     driverFactory: (_) => driver,
+    shareTitle: shareTitle,
+    ambientResolver: ambientResolver,
     systemUiController: systemUi,
     controlsHideDelay: controlsHideDelay,
   ),

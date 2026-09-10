@@ -84,6 +84,7 @@ class StreamingPlayerChrome extends StatefulWidget {
     this.onSubtitleSelected,
     this.subtitleStyleStore,
     this.topBarAction,
+    this.ambientAccent = AppColors.brandBlue,
     this.controlsHideDelay = const Duration(milliseconds: 2500),
     this.swipeSeekThreshold = 24,
     super.key,
@@ -122,6 +123,7 @@ class StreamingPlayerChrome extends StatefulWidget {
   final ValueChanged<String?>? onSubtitleSelected;
   final LocalPreferenceStore? subtitleStyleStore;
   final Widget? topBarAction;
+  final Color ambientAccent;
   final Duration controlsHideDelay;
   final double swipeSeekThreshold;
 
@@ -650,6 +652,7 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
                   minimum: 0,
                   maximum: maximum,
                   value: value,
+                  ambientAccent: widget.ambientAccent,
                   onBack: widget.onBack,
                   onPlayPause: _completed
                       ? widget.onReplay ?? widget.onPlayPause
@@ -846,6 +849,7 @@ class _ControlLayer extends StatelessWidget {
     required this.minimum,
     required this.maximum,
     required this.value,
+    required this.ambientAccent,
     required this.onBack,
     required this.onPlayPause,
     required this.onSeekBackward,
@@ -866,6 +870,7 @@ class _ControlLayer extends StatelessWidget {
   final double minimum;
   final double maximum;
   final double value;
+  final Color ambientAccent;
   final VoidCallback onBack;
   final VoidCallback onPlayPause;
   final VoidCallback onSeekBackward;
@@ -975,13 +980,20 @@ class _ControlLayer extends StatelessWidget {
             ],
           ),
           const Spacer(),
-          Slider(
-            key: ValueKey('$keyPrefix-seek'),
-            min: minimum,
-            max: maximum,
-            value: value,
-            onChangeStart: (_) => onInteraction(),
-            onChanged: onSeek,
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: ambientAccent,
+              thumbColor: ambientAccent,
+              overlayColor: ambientAccent.withValues(alpha: 0.18),
+            ),
+            child: Slider(
+              key: ValueKey('$keyPrefix-seek'),
+              min: minimum,
+              max: maximum,
+              value: value,
+              onChangeStart: (_) => onInteraction(),
+              onChanged: onSeek,
+            ),
           ),
           Align(
             alignment: Alignment.centerLeft,
