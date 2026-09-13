@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/admin/application/admin_controller.dart';
 import 'package:toby_tv/features/auth/domain/auth_models.dart';
+import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
 import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 import 'package:toby_tv/features/discovery/domain/discovery_models.dart';
 import 'package:toby_tv/features/discovery/presentation/home_screen.dart';
@@ -14,6 +15,9 @@ import 'package:toby_tv/features/discovery/presentation/search_screen.dart';
 import 'package:toby_tv/features/downloads/application/local_download_manager.dart';
 import 'package:toby_tv/features/downloads/data/local_download_store.dart';
 import 'package:toby_tv/features/downloads/domain/local_download.dart';
+import 'package:toby_tv/features/notifications/application/notification_controller.dart';
+import 'package:toby_tv/features/notifications/data/notification_repository.dart';
+import 'package:toby_tv/features/notifications/domain/notification_models.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 import 'package:toby_tv/features/profile/presentation/downloads_screen.dart';
 import 'package:toby_tv/features/profile/presentation/more_sheet.dart';
@@ -123,6 +127,62 @@ void main() {
     expect(store.loadCalls, 1);
     expect(repository.homeCalls, 1);
   });
+
+  testWidgets(
+    'Categories preserves the exact Home scroll state and notification request',
+    (tester) async {
+      final repository = _CountingDiscoveryRepository();
+      final notifications = _CountingNotificationRepository();
+      await tester.pumpWidget(
+        _app(
+          repository: repository,
+          store: _MemoryDownloadStore(),
+          adminAccess: () async => false,
+          notifications: notifications,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final categories = tester
+          .widget<OutlinedButton>(
+            find.byKey(const ValueKey('home-categories-button')),
+          )
+          .onPressed!;
+      final homeScroll = find
+          .descendant(
+            of: find.byKey(const ValueKey('discovery-home-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final originalScrollState = tester.state<ScrollableState>(homeScroll);
+      await tester.drag(homeScroll, const Offset(0, -320));
+      await tester.pumpAndSettle();
+      final originalOffset = originalScrollState.position.pixels;
+      expect(originalOffset, greaterThan(0));
+
+      categories();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('catalogue-category-list')), findsOne);
+      await tester.tap(
+        find.byKey(const ValueKey('catalogue-categories-close')),
+      );
+      await tester.pumpAndSettle();
+
+      final restoredScroll = find
+          .descendant(
+            of: find.byKey(const ValueKey('discovery-home-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      expect(
+        tester.state<ScrollableState>(restoredScroll),
+        originalScrollState,
+      );
+      expect(originalScrollState.position.pixels, closeTo(originalOffset, 0.1));
+      expect(repository.homeCalls, 1);
+      expect(notifications.unreadCountCalls, 1);
+    },
+  );
 
   testWidgets('More opens before admin access resolves', (tester) async {
     final repository = _CountingDiscoveryRepository();
@@ -265,15 +325,20 @@ Widget _app({
   required _CountingDiscoveryRepository repository,
   required _MemoryDownloadStore store,
   required Future<bool> Function() adminAccess,
+  NotificationRepository? notifications,
 }) => ProviderScope(
   overrides: [
     discoveryRepositoryProvider.overrideWithValue(repository),
+    catalogueControllerProvider.overrideWith(_EmptyCatalogueController.new),
     localDownloadStoreProvider.overrideWithValue(store),
     adminAccessSessionProvider.overrideWithValue((
       'fixture-account',
       'fixture-identity',
     )),
     adminCapabilityLookupProvider.overrideWithValue(adminAccess),
+    notificationRepositoryProvider.overrideWithValue(
+      notifications ?? _CountingNotificationRepository(),
+    ),
   ],
   child: MaterialApp(
     theme: AppTheme.dark,
@@ -303,6 +368,12 @@ class _CountingDiscoveryRepository extends FakeDiscoveryRepository {
     myListCalls++;
     return super.myList(cursor: cursor, limit: limit);
   }
+}
+
+class _EmptyCatalogueController extends CatalogueController {
+  @override
+  Future<CatalogueState> build() async =>
+      const CatalogueState(items: [], genres: [], filter: CatalogueFilter());
 }
 
 class _MemoryDownloadStore implements LocalDownloadStore {
@@ -351,4 +422,27 @@ class _DiscardingByteSink implements LocalDownloadByteSink {
 
   @override
   Future<void> close() async {}
+}
+
+class _CountingNotificationRepository implements NotificationRepository {
+  int unreadCountCalls = 0;
+
+  @override
+  Future<NotificationPage> list({String? cursor}) async =>
+      const NotificationPage(items: []);
+
+  @override
+  Future<int> unreadCount() async {
+    unreadCountCalls++;
+    return 0;
+  }
+
+  @override
+  Future<void> markRead(String id) async {}
+
+  @override
+  Future<void> markAllRead() async {}
+
+  @override
+  Future<void> publishAnnouncement(String title, String message) async {}
 }

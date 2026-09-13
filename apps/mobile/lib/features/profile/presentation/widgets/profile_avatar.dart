@@ -49,6 +49,10 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
         : name.trim().characters.first.toUpperCase();
     final radius = BorderRadius.circular(size * .16);
     final avatarUri = _resolvedHttpsAvatarUri(avatarRef);
+    final decodeDimension = _avatarDecodeDimension(
+      size,
+      MediaQuery.devicePixelRatioOf(context),
+    );
     final initials = Center(
       key: const ValueKey('profile-avatar-initials'),
       child: Text(
@@ -92,9 +96,12 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
         child: avatarUri == null
             ? initials
             : Image(
-                image:
-                    widget.imageProvider?.call(avatarUri) ??
-                    NetworkImage(avatarUri.toString()),
+                image: ResizeImage.resizeIfNeeded(
+                  decodeDimension,
+                  decodeDimension,
+                  widget.imageProvider?.call(avatarUri) ??
+                      NetworkImage(avatarUri.toString()),
+                ),
                 key: ValueKey(
                   'profile-avatar-image-${widget.identityKey ?? name}',
                 ),
@@ -131,4 +138,12 @@ Uri? _resolvedHttpsAvatarUri(String? reference) {
   final uri = Uri.tryParse(trimmed);
   if (uri == null || uri.scheme != 'https' || !uri.hasAuthority) return null;
   return uri;
+}
+
+int _avatarDecodeDimension(double logicalSize, double devicePixelRatio) {
+  const maximumAvatarDimension = 512;
+  final safeRatio = devicePixelRatio.isFinite && devicePixelRatio > 0
+      ? devicePixelRatio
+      : 1.0;
+  return (logicalSize * safeRatio).ceil().clamp(1, maximumAvatarDimension);
 }

@@ -43,6 +43,43 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final controller = ref.read(
       notificationCenterProvider(widget.profileId).notifier,
     );
+    final showEmpty =
+        !state.loading && state.items.isEmpty && state.error == null;
+    final leading = <Widget>[
+      if (state.loading) const LinearProgressIndicator(),
+      if (state.error != null)
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Expanded(child: Text(state.error!)),
+              TextButton(
+                onPressed: controller.refresh,
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      if (showEmpty)
+        const Padding(
+          key: ValueKey('notifications-empty'),
+          padding: EdgeInsets.all(32),
+          child: Text(
+            'You have no notifications yet.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+    ];
+    final trailing = <Widget>[
+      if (state.loadingMore) const Center(child: CircularProgressIndicator()),
+      if (state.nextCursor != null)
+        TextButton(
+          key: const ValueKey('notifications-load-more'),
+          onPressed: state.loadingMore ? null : controller.loadMore,
+          child: const Text('Load more'),
+        ),
+      const SizedBox(height: 32),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: const Text('Notifications'),
@@ -59,49 +96,23 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: controller.refresh,
-          child: ListView(
+          child: ListView.builder(
             key: const ValueKey('notification-feed'),
             physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              if (state.loading) const LinearProgressIndicator(),
-              if (state.error != null)
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(state.error!)),
-                      TextButton(
-                        onPressed: controller.refresh,
-                        child: const Text('Retry'),
-                      ),
-                    ],
-                  ),
-                ),
-              if (!state.loading && state.items.isEmpty && state.error == null)
-                const Padding(
-                  key: ValueKey('notifications-empty'),
-                  padding: EdgeInsets.all(32),
-                  child: Text(
-                    'You have no notifications yet.',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              for (final item in state.items)
-                _NotificationTile(
+            itemCount: leading.length + state.items.length + trailing.length,
+            itemBuilder: (context, index) {
+              if (index < leading.length) return leading[index];
+              final itemIndex = index - leading.length;
+              if (itemIndex < state.items.length) {
+                final item = state.items[itemIndex];
+                return _NotificationTile(
                   key: ValueKey(item.id),
                   item: item,
                   onTap: () => _open(item),
-                ),
-              if (state.loadingMore)
-                const Center(child: CircularProgressIndicator()),
-              if (state.nextCursor != null)
-                TextButton(
-                  key: const ValueKey('notifications-load-more'),
-                  onPressed: state.loadingMore ? null : controller.loadMore,
-                  child: const Text('Load more'),
-                ),
-              const SizedBox(height: 32),
-            ],
+                );
+              }
+              return trailing[itemIndex - state.items.length];
+            },
           ),
         ),
       ),

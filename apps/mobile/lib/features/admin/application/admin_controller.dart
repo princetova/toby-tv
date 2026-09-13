@@ -74,17 +74,23 @@ final adminAccessProvider = NotifierProvider<AdminAccessController, bool>(
 
 class AdminAccessController extends Notifier<bool> {
   Future<void>? _pending;
+  (String, String)? _validatedSession;
   var _generation = 0;
   @override
   bool build() {
     ref.watch(adminAccessSessionProvider);
     _generation++;
     _pending = null;
+    _validatedSession = null;
     ref.onDispose(() => _generation++);
     return false;
   }
 
   Future<void> revalidate() {
+    final session = ref.read(adminAccessSessionProvider);
+    if (session != null && _validatedSession == session) {
+      return Future.value();
+    }
     if (_pending != null) return _pending!;
     late final Future<void> operation;
     operation = _check().whenComplete(() {
@@ -106,13 +112,17 @@ class AdminAccessController extends Notifier<bool> {
         ref.read(adminAccessSessionProvider) == session;
     try {
       final allowed = await ref.read(adminCapabilityLookupProvider)();
-      if (current()) state = allowed;
+      if (current()) {
+        state = allowed;
+        _validatedSession = session;
+      }
     } on AuthApiException catch (error) {
       if (current() &&
           (error.statusCode == 401 ||
               error.statusCode == 403 ||
               const ['FORBIDDEN', 'UNAUTHORIZED'].contains(error.code))) {
         state = false;
+        _validatedSession = session;
       }
       // Network failure is not proof of revocation. Every Admin API still checks access.
     } catch (_) {

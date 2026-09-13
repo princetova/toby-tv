@@ -31,6 +31,59 @@ Future<ui.Image> bitmap(WidgetTester tester, int width) async =>
     }))!;
 
 void main() {
+  testWidgets('small avatars request a device-pixel-aware bounded decode', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controlled = _ControlledImage();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: ProfileAvatar(
+            identityKey: 'owner-a',
+            name: 'A',
+            avatarRef: 'https://example.test/avatar',
+            size: 48,
+            imageProvider: (_) => controlled,
+          ),
+        ),
+      ),
+    );
+
+    final provider = tester.widget<Image>(find.byType(Image)).image;
+    expect(provider, isA<ResizeImage>());
+    expect((provider as ResizeImage).width, 144);
+    expect(provider.height, 144);
+  });
+
+  testWidgets('large high-density avatars cap decoding at upload bounds', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 4;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controlled = _ControlledImage();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: ProfileAvatar(
+            identityKey: 'owner-a',
+            name: 'A',
+            avatarRef: 'https://example.test/avatar',
+            size: 160,
+            imageProvider: (_) => controlled,
+          ),
+        ),
+      ),
+    );
+
+    final provider = tester.widget<Image>(find.byType(Image)).image;
+    expect((provider as ResizeImage).width, 512);
+    expect(provider.height, 512);
+  });
+
   testWidgets(
     'same-owner avatar retains decoded image until replacement is decoded, even on rename',
     (tester) async {

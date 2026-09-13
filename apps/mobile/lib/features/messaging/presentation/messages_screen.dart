@@ -37,6 +37,26 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     });
     final state = ref.watch(messagesProvider);
     final controller = ref.read(messagesProvider.notifier);
+    final leading = <Widget>[
+      if (state.loading) const LinearProgressIndicator(),
+      if (state.error != null) ...[
+        Text(state.error!),
+        TextButton(onPressed: controller.refresh, child: const Text('Retry')),
+      ],
+      if (state.loaded && state.items.isEmpty)
+        const Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('No conversations yet.', textAlign: TextAlign.center),
+        ),
+    ];
+    final trailing = <Widget>[
+      if (state.loadingMore) const Center(child: CircularProgressIndicator()),
+      if (state.nextCursor != null)
+        TextButton(
+          onPressed: state.loadingMore ? null : controller.loadMore,
+          child: const Text('Load more'),
+        ),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: const Text('Messages'),
@@ -51,42 +71,25 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: controller.refresh,
-          child: ListView(
+          child: ListView.builder(
             key: const ValueKey('messages-list'),
             padding: const EdgeInsets.all(20),
             physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              if (state.loading) const LinearProgressIndicator(),
-              if (state.error != null) ...[
-                Text(state.error!),
-                TextButton(
-                  onPressed: controller.refresh,
-                  child: const Text('Retry'),
-                ),
-              ],
-              if (state.loaded && state.items.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text(
-                    'No conversations yet.',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              for (final item in state.items)
-                _ConversationRow(
+            itemCount: leading.length + state.items.length + trailing.length,
+            itemBuilder: (context, index) {
+              if (index < leading.length) return leading[index];
+              final itemIndex = index - leading.length;
+              if (itemIndex < state.items.length) {
+                final item = state.items[itemIndex];
+                return _ConversationRow(
                   key: ValueKey(item.id),
                   item: item,
                   onMessageSent: (message) =>
                       controller.mergeSent(item.peer.publicProfileId, message),
-                ),
-              if (state.loadingMore)
-                const Center(child: CircularProgressIndicator()),
-              if (state.nextCursor != null)
-                TextButton(
-                  onPressed: state.loadingMore ? null : controller.loadMore,
-                  child: const Text('Load more'),
-                ),
-            ],
+                );
+              }
+              return trailing[itemIndex - state.items.length];
+            },
           ),
         ),
       ),

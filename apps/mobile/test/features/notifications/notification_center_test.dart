@@ -219,6 +219,42 @@ void main() {
     );
   });
 
+  testWidgets('notification feed lazily builds off-screen rows', (
+    tester,
+  ) async {
+    final repository = FakeNotificationRepository()
+      ..pages = {
+        null: NotificationPage(
+          items: List.generate(
+            80,
+            (index) => notice(
+              'notification-$index',
+              title: 'Notification $index',
+              read: true,
+            ),
+          ),
+        ),
+      };
+    await tester.pumpWidget(
+      _app(repository, const NotificationsScreen(profileId: _ownerA)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('notification-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('notification-79')), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('notification-79')),
+      500,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('notification-feed')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(find.byKey(const ValueKey('notification-79')), findsOneWidget);
+  });
+
   testWidgets('actionable chat notification marks read and opens requests', (
     tester,
   ) async {

@@ -112,6 +112,61 @@ void main() {
     expect(repository.historyCalls, 1);
   });
 
+  testWidgets('conversation list lazily builds off-screen rows', (
+    tester,
+  ) async {
+    final repository = FakeMessageRepository()
+      ..onConversations = (_) async => ConversationPage(
+        items: List.generate(
+          80,
+          (index) => ConversationSummary(
+            id: 'conversation-$index',
+            peer: MessagePeer(
+              publicProfileId: 'peer-$index',
+              displayName: 'Viewer $index',
+            ),
+            latestMessage: message(
+              'latest-$index',
+              body: 'Message $index',
+              createdAt: DateTime.utc(
+                2026,
+                9,
+                4,
+                12,
+              ).add(Duration(minutes: index)),
+            ),
+            updatedAt: DateTime.utc(
+              2026,
+              9,
+              4,
+              12,
+            ).add(Duration(minutes: index)),
+          ),
+        ),
+      );
+    await tester.pumpWidget(
+      _scope(
+        repository,
+        MaterialApp(theme: AppTheme.dark, home: const MessagesScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('conversation-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('conversation-79')), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('conversation-79')),
+      500,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('messages-list')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(find.byKey(const ValueKey('conversation-79')), findsOneWidget);
+  });
+
   testWidgets('confirmed Send appears once and clears draft', (tester) async {
     final repository = FakeMessageRepository();
     await _pumpConversation(tester, repository);

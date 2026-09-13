@@ -110,19 +110,27 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell>
       return SizedBox.shrink(key: ValueKey('unvisited-destination-$index'));
     }
     return switch (index) {
-      0 =>
-        _showCatalogueBrowse
-            ? CatalogueBrowseScreen(
-                profile: widget.profile,
-                initialShowCategories: true,
-                onExit: _showHome,
-              )
-            : HomeScreen(
-                profile: widget.profile,
-                onShowMyList: () => _activateDestination(2),
-                onShowContinueWatching: _showContinueWatching,
-                onShowCategories: _showCategories,
-              ),
+      0 => IndexedStack(
+        index: _showCatalogueBrowse ? 1 : 0,
+        children: [
+          HomeScreen(
+            profile: widget.profile,
+            onShowMyList: () => _activateDestination(2),
+            onShowContinueWatching: _showContinueWatching,
+            onShowCategories: _showCategories,
+          ),
+          if (_showCatalogueBrowse)
+            CatalogueBrowseScreen(
+              profile: widget.profile,
+              initialShowCategories: true,
+              onExit: _showHome,
+            )
+          else
+            const SizedBox.shrink(
+              key: ValueKey('catalogue-browse-not-visited'),
+            ),
+        ],
+      ),
       1 => const SearchScreen(),
       2 => MyListScreen(onExplore: () => _activateDestination(1)),
       3 => const DownloadsScreen(),
