@@ -472,15 +472,18 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
   void _applyLocally(MovieComment comment, {Set<String>? pendingLikeIds}) {
     final current = state.value;
     if (current == null) return;
-    final threads = <String, CommentThreadState>{};
+    var threads = current.threads;
     for (final entry in current.threads.entries) {
-      threads[entry.key] = entry.value.copyWith(
-        items: _replace(entry.value.items, comment),
-      );
+      final items = _replace(entry.value.items, comment);
+      if (identical(items, entry.value.items)) continue;
+      threads = {...threads, entry.key: entry.value.copyWith(items: items)};
     }
+    final rootItems = _replace(current.items, comment);
     state = AsyncData(
       current.copyWith(
-        items: _ordered(current.sort, _replace(current.items, comment)),
+        items: identical(rootItems, current.items)
+            ? current.items
+            : _ordered(current.sort, rootItems),
         threads: threads,
         pendingLikeIds: pendingLikeIds,
       ),
@@ -533,10 +536,14 @@ List<MovieComment> _merge(
   return List.unmodifiable(byId.values);
 }
 
-List<MovieComment> _replace(List<MovieComment> items, MovieComment updated) =>
-    List.unmodifiable([
-      for (final item in items) item.id == updated.id ? updated : item,
-    ]);
+List<MovieComment> _replace(List<MovieComment> items, MovieComment updated) {
+  final index = items.indexWhere((item) => item.id == updated.id);
+  if (index == -1 || identical(items[index], updated)) return items;
+  return List.unmodifiable([
+    for (var position = 0; position < items.length; position++)
+      position == index ? updated : items[position],
+  ]);
+}
 
 List<MovieComment> _ordered(CommentSort sort, Iterable<MovieComment> comments) {
   final ordered = comments.toList(growable: false);

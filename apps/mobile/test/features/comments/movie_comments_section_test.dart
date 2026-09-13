@@ -377,6 +377,143 @@ void main() {
   });
 
   testWidgets(
+    'liking one root rebuilds only that row and preserves composer chrome',
+    (tester) async {
+      final first = comment('first', body: 'First comment');
+      final second = comment('second', body: 'Second comment');
+      final gate = Completer<MovieComment>();
+      final repository = FakeCommentRepository(
+        onComments: (_, _) async =>
+            CommentPage(items: [first, second], totalCount: 2),
+      )..onSetLiked = (_, _) => gate.future;
+
+      await _pumpSection(tester, repository);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('comment-composer')),
+        'Draft stays here',
+      );
+      final composerBefore = tester.widget<TextField>(
+        find.byKey(const ValueKey('comment-composer')),
+      );
+      final firstBefore = tester.widget(
+        find.byKey(const ValueKey('comment-first')),
+      );
+      final secondBefore = tester.widget(
+        find.byKey(const ValueKey('comment-second')),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('comment-like-first')));
+      await tester.pump();
+
+      expect(
+        identical(
+          tester.widget(find.byKey(const ValueKey('comment-first'))),
+          firstBefore,
+        ),
+        isFalse,
+      );
+      expect(
+        identical(
+          tester.widget(find.byKey(const ValueKey('comment-second'))),
+          secondBefore,
+        ),
+        isTrue,
+      );
+      expect(
+        identical(
+          tester.widget<TextField>(
+            find.byKey(const ValueKey('comment-composer')),
+          ),
+          composerBefore,
+        ),
+        isTrue,
+      );
+      expect(composerBefore.controller!.text, 'Draft stays here');
+
+      gate.complete(first.copyWith(likedByViewer: true, likeCount: 1));
+      await tester.pumpAndSettle();
+      expect(
+        identical(
+          tester.widget(find.byKey(const ValueKey('comment-second'))),
+          secondBefore,
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('one reply thread update leaves another expanded thread stable', (
+    tester,
+  ) async {
+    final firstRoot = comment('first-root', replyCount: 1);
+    final secondRoot = comment('second-root', replyCount: 1);
+    final firstReply = comment(
+      'first-reply',
+      parentCommentId: firstRoot.id,
+      body: 'First reply',
+    );
+    final secondReply = comment(
+      'second-reply',
+      parentCommentId: secondRoot.id,
+      body: 'Second reply',
+    );
+    final gate = Completer<MovieComment>();
+    final repository = FakeCommentRepository(
+      onComments: (_, _) async =>
+          CommentPage(items: [firstRoot, secondRoot], totalCount: 2),
+      onReplies: (rootId, _) async => CommentPage(
+        items: [rootId == firstRoot.id ? firstReply : secondReply],
+      ),
+    )..onSetLiked = (_, _) => gate.future;
+
+    await _pumpSection(tester, repository);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('comment-replies-first-root')));
+    await tester.pumpAndSettle();
+    final secondReplies = find.byKey(
+      const ValueKey('comment-replies-second-root'),
+    );
+    await tester.ensureVisible(secondReplies);
+    await tester.pumpAndSettle();
+    await tester.tap(secondReplies);
+    await tester.pumpAndSettle();
+
+    final secondRootBefore = tester.widget(
+      find.byKey(const ValueKey('comment-second-root')),
+    );
+    final secondReplyBefore = tester.widget(
+      find.byKey(const ValueKey('comment-second-reply')),
+    );
+    final firstReplyLike = find.byKey(
+      const ValueKey('comment-like-first-reply'),
+    );
+    await tester.ensureVisible(firstReplyLike);
+    await tester.pumpAndSettle();
+    await tester.tap(firstReplyLike);
+    await tester.pump();
+
+    expect(
+      identical(
+        tester.widget(find.byKey(const ValueKey('comment-second-root'))),
+        secondRootBefore,
+      ),
+      isTrue,
+    );
+    expect(
+      identical(
+        tester.widget(find.byKey(const ValueKey('comment-second-reply'))),
+        secondReplyBefore,
+      ),
+      isTrue,
+    );
+
+    gate.complete(firstReply.copyWith(likedByViewer: true, likeCount: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Second reply'), findsOneWidget);
+  });
+
+  testWidgets(
     'Movie Details remains usable while comments load independently',
     (tester) async {
       final commentGate = Completer<CommentPage>();

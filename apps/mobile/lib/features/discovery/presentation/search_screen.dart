@@ -53,7 +53,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final search = ref.watch(catalogueSearchProvider);
     return Material(
       key: const ValueKey('search-theme-surface'),
       color: Theme.of(context).scaffoldBackgroundColor,
@@ -131,7 +130,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              Expanded(child: _body(search)),
+              Expanded(
+                child: Consumer(
+                  builder: (context, ref, _) =>
+                      _body(ref.watch(catalogueSearchProvider)),
+                ),
+              ),
             ],
           ),
         ),

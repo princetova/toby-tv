@@ -276,6 +276,60 @@ void main() {
     );
     expect(find.text('Big Buck Bunny'), findsNothing);
   });
+
+  testWidgets(
+    'result transitions retain focused search chrome without duplicate calls',
+    (tester) async {
+      final repository = FakeDiscoveryRepository();
+      final key = repository.searchKey('Big Buck');
+      final gate = Completer<void>();
+      repository.searchGates[key] = gate;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            discoveryRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: MaterialApp(theme: AppTheme.dark, home: const SearchScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final field = find.byKey(const ValueKey('catalogue-search-field'));
+      await tester.tap(field);
+      await tester.enterText(field, 'Big Buck');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      final fieldBefore = tester.widget<TextField>(field);
+      final editableBefore = tester.state<EditableTextState>(
+        find.byType(EditableText),
+      );
+      final focusNode = tester
+          .widget<EditableText>(find.byType(EditableText))
+          .focusNode;
+      final headerBefore = tester.widget<Text>(find.text('Search'));
+      expect(focusNode.hasFocus, isTrue);
+      expect(repository.searchCallsByKey[key], 1);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(identical(tester.widget<TextField>(field), fieldBefore), isTrue);
+      expect(
+        identical(
+          tester.state<EditableTextState>(find.byType(EditableText)),
+          editableBefore,
+        ),
+        isTrue,
+      );
+      expect(
+        identical(tester.widget<Text>(find.text('Search')), headerBefore),
+        isTrue,
+      );
+      expect(focusNode.hasFocus, isTrue);
+      expect(fieldBefore.controller!.text, 'Big Buck');
+      expect(repository.searchCallsByKey[key], 1);
+    },
+  );
 }
 
 ProviderContainer _container(FakeDiscoveryRepository repository) =>

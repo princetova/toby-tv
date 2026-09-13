@@ -64,31 +64,31 @@ class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
         setState(() => _selectedMedia = null);
       }
     });
-    final comments = ref.watch(movieCommentsProvider(widget.titleId));
+    final phase = ref.watch(
+      movieCommentsProvider(widget.titleId).select((comments) {
+        if (comments.value != null) return _CommentsPhase.loaded;
+        return comments.hasError
+            ? _CommentsPhase.error
+            : _CommentsPhase.loading;
+      }),
+    );
     return Semantics(
       container: true,
       label: 'Movie comments',
       child: Padding(
         padding: const EdgeInsets.only(top: AppSpacing.extraLarge),
-        child: comments.when(
-          loading: () => const _CommentsLoading(),
-          error: (_, _) => _CommentsInitialError(
+        child: switch (phase) {
+          _CommentsPhase.loading => const _CommentsLoading(),
+          _CommentsPhase.error => _CommentsInitialError(
             onRetry: () => ref
                 .read(movieCommentsProvider(widget.titleId).notifier)
                 .retry(),
           ),
-          data: (state) => Column(
+          _CommentsPhase.loaded => Column(
             key: const ValueKey('movie-comments-section'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _CommentsHeader(
-                count: state.totalCount,
-                sort: state.sort,
-                refreshing: state.isRefreshing,
-                onSort: (sort) => ref
-                    .read(movieCommentsProvider(widget.titleId).notifier)
-                    .switchSort(sort),
-              ),
+              _CommentsHeaderView(titleId: widget.titleId),
               const SizedBox(height: AppSpacing.medium),
               TextField(
                 key: const ValueKey('comment-composer'),
@@ -137,53 +137,162 @@ class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
                   ),
                 ],
               ),
-              if (state.refreshFailed)
-                _InlineFailure(
-                  message: 'Comments could not be refreshed.',
-                  onRetry: () => ref
-                      .read(movieCommentsProvider(widget.titleId).notifier)
-                      .retry(),
-                ),
               const SizedBox(height: AppSpacing.medium),
-              if (state.items.isEmpty)
-                const _CommentsEmpty()
-              else
-                for (final comment in state.items) ...[
-                  _CommentTile(
-                    titleId: widget.titleId,
-                    comment: comment,
-                    root: comment,
-                    thread: state.threads[comment.id],
-                    likePending: state.pendingLikeIds.contains(comment.id),
-                    onMessage: _message,
-                  ),
-                  const Divider(height: AppSpacing.large),
-                ],
-              if (state.nextCursor != null)
-                OutlinedButton(
-                  key: const ValueKey('comments-load-more'),
-                  onPressed: state.isLoadingMore
-                      ? null
-                      : () => ref
-                            .read(
-                              movieCommentsProvider(widget.titleId).notifier,
-                            )
-                            .loadMore(),
-                  child: Text(
-                    state.isLoadingMore ? 'Loading…' : 'Load more comments',
-                  ),
-                ),
-              if (state.loadMoreFailed)
-                _InlineFailure(
-                  message: 'More comments could not be loaded.',
-                  onRetry: () => ref
-                      .read(movieCommentsProvider(widget.titleId).notifier)
-                      .loadMore(),
-                ),
+              _CommentsFeed(titleId: widget.titleId, onMessage: _message),
             ],
           ),
-        ),
+        },
       ),
+    );
+  }
+}
+
+enum _CommentsPhase { loading, error, loaded }
+
+class _CommentsHeaderView extends ConsumerWidget {
+  const _CommentsHeaderView({required this.titleId});
+
+  final String titleId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final header = ref.watch(
+      movieCommentsProvider(titleId).select((comments) {
+        final state = comments.value;
+        return state == null
+            ? null
+            : (
+                count: state.totalCount,
+                sort: state.sort,
+                refreshing: state.isRefreshing,
+              );
+      }),
+    );
+    if (header == null) return const SizedBox.shrink();
+    return _CommentsHeader(
+      count: header.count,
+      sort: header.sort,
+      refreshing: header.refreshing,
+      onSort: (sort) =>
+          ref.read(movieCommentsProvider(titleId).notifier).switchSort(sort),
+    );
+  }
+}
+
+class _CommentsFeed extends ConsumerWidget {
+  const _CommentsFeed({required this.titleId, required this.onMessage});
+
+  final String titleId;
+  final ValueChanged<String> onMessage;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shape = ref.watch(
+      movieCommentsProvider(titleId).select((comments) {
+        final state = comments.value;
+        return state == null
+            ? null
+            : (
+                rootIds: state.items
+                    .map((comment) => comment.id)
+                    .join('\u0000'),
+                refreshFailed: state.refreshFailed,
+                nextCursor: state.nextCursor,
+                isLoadingMore: state.isLoadingMore,
+                loadMoreFailed: state.loadMoreFailed,
+              );
+      }),
+    );
+    if (shape == null) return const SizedBox.shrink();
+    final rootIds = shape.rootIds.isEmpty
+        ? const <String>[]
+        : shape.rootIds.split('\u0000');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (shape.refreshFailed)
+          _InlineFailure(
+            message: 'Comments could not be refreshed.',
+            onRetry: () =>
+                ref.read(movieCommentsProvider(titleId).notifier).retry(),
+          ),
+        if (rootIds.isEmpty)
+          const _CommentsEmpty()
+        else
+          for (final commentId in rootIds) ...[
+            _RootCommentRow(
+              key: ValueKey('comment-row-$commentId'),
+              titleId: titleId,
+              commentId: commentId,
+              onMessage: onMessage,
+            ),
+            const Divider(height: AppSpacing.large),
+          ],
+        if (shape.nextCursor != null)
+          OutlinedButton(
+            key: const ValueKey('comments-load-more'),
+            onPressed: shape.isLoadingMore
+                ? null
+                : () => ref
+                      .read(movieCommentsProvider(titleId).notifier)
+                      .loadMore(),
+            child: Text(
+              shape.isLoadingMore ? 'Loading…' : 'Load more comments',
+            ),
+          ),
+        if (shape.loadMoreFailed)
+          _InlineFailure(
+            message: 'More comments could not be loaded.',
+            onRetry: () =>
+                ref.read(movieCommentsProvider(titleId).notifier).loadMore(),
+          ),
+      ],
+    );
+  }
+}
+
+class _RootCommentRow extends ConsumerWidget {
+  const _RootCommentRow({
+    required this.titleId,
+    required this.commentId,
+    required this.onMessage,
+    super.key,
+  });
+
+  final String titleId;
+  final String commentId;
+  final ValueChanged<String> onMessage;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final row = ref.watch(
+      movieCommentsProvider(titleId).select((comments) {
+        final state = comments.value;
+        MovieComment? comment;
+        if (state != null) {
+          for (final candidate in state.items) {
+            if (candidate.id == commentId) {
+              comment = candidate;
+              break;
+            }
+          }
+        }
+        return (
+          comment: comment,
+          likePending: state?.pendingLikeIds.contains(commentId) ?? false,
+          repliesExpanded: state?.threads.containsKey(commentId) ?? false,
+        );
+      }),
+    );
+    final comment = row.comment;
+    if (comment == null) return const SizedBox.shrink();
+    return _CommentTile(
+      titleId: titleId,
+      comment: comment,
+      root: comment,
+      repliesExpanded: row.repliesExpanded,
+      likePending: row.likePending,
+      onMessage: onMessage,
     );
   }
 }
@@ -247,16 +356,16 @@ class _CommentTile extends ConsumerWidget {
     required this.root,
     required this.onMessage,
     required this.likePending,
-    this.thread,
+    this.repliesExpanded = false,
     this.reply = false,
   });
 
   final String titleId;
   final MovieComment comment;
   final MovieComment root;
-  final CommentThreadState? thread;
   final ValueChanged<String> onMessage;
   final bool likePending;
+  final bool repliesExpanded;
   final bool reply;
 
   @override
@@ -373,18 +482,18 @@ class _CommentTile extends ConsumerWidget {
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 key: ValueKey('comment-replies-${comment.id}'),
-                onPressed: thread == null
+                onPressed: !repliesExpanded
                     ? () => controller.loadReplies(comment.id)
                     : null,
                 icon: const Icon(Icons.keyboard_arrow_down_rounded),
                 label: Text(
-                  thread == null
+                  !repliesExpanded
                       ? '${comment.replyCount} ${comment.replyCount == 1 ? 'reply' : 'replies'}'
                       : 'Replies',
                 ),
               ),
             ),
-            if (thread != null) _Replies(titleId: titleId, root: root),
+            if (repliesExpanded) _Replies(titleId: titleId, root: root),
           ],
         ],
       ),
@@ -499,14 +608,29 @@ class _Replies extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(movieCommentsProvider(titleId)).value;
-    final thread = state?.threads[root.id];
+    final replies = ref.watch(
+      movieCommentsProvider(titleId).select((comments) {
+        final state = comments.value;
+        final thread = state?.threads[root.id];
+        final pendingIds = thread == null || state == null
+            ? ''
+            : thread.items
+                  .where((comment) => state.pendingLikeIds.contains(comment.id))
+                  .map((comment) => comment.id)
+                  .join('\u0000');
+        return (thread: thread, pendingIds: pendingIds);
+      }),
+    );
+    final thread = replies.thread;
     if (thread == null || thread.isLoading) {
       return const Padding(
         padding: EdgeInsets.all(AppSpacing.small),
         child: LinearProgressIndicator(),
       );
     }
+    final pendingLikeIds = replies.pendingIds.isEmpty
+        ? const <String>{}
+        : replies.pendingIds.split('\u0000').toSet();
     final controller = ref.read(movieCommentsProvider(titleId).notifier);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -522,7 +646,7 @@ class _Replies extends ConsumerWidget {
             comment: comment,
             root: root,
             reply: true,
-            likePending: state?.pendingLikeIds.contains(comment.id) ?? false,
+            likePending: pendingLikeIds.contains(comment.id),
             onMessage: (message) => ScaffoldMessenger.of(
               context,
             ).showSnackBar(SnackBar(content: Text(message))),
