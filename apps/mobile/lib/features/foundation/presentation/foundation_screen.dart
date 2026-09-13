@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,6 +12,8 @@ import '../../profile/application/viewing_profile_controller.dart';
 import '../../profile/presentation/profile_app_shell.dart';
 import '../../profile/presentation/profile_entry_screen.dart';
 import '../../profile/presentation/profile_loading_screen.dart';
+
+const profileSelectionTransitionDuration = Duration(milliseconds: 280);
 
 class FoundationScreen extends ConsumerStatefulWidget {
   const FoundationScreen({
@@ -32,16 +36,28 @@ class _FoundationScreenState extends ConsumerState<FoundationScreen> {
   Future<void> _selectProfile() async {
     if (_transitioning) return;
     setState(() => _transitioning = true);
-    await Future<void>.delayed(const Duration(milliseconds: 650));
-    if (mounted) {
-      ref.invalidate(homeDiscoveryProvider);
-      ref.invalidate(myListControllerProvider);
-      ref.invalidate(myListMembershipProvider);
-      setState(() {
-        _selected = true;
-        _transitioning = false;
-      });
+
+    // Clear every owner-scoped discovery view before starting the next Home
+    // generation. Home can load behind the short profile transition, while My
+    // List remains lazy until its destination is actually opened.
+    ref.invalidate(homeDiscoveryProvider);
+    ref.invalidate(myListControllerProvider);
+    ref.invalidate(myListMembershipProvider);
+    unawaited(
+      ref
+          .read(homeDiscoveryProvider.future)
+          .then<void>((_) {}, onError: (_, _) {}),
+    );
+
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    if (!reducedMotion) {
+      await Future<void>.delayed(profileSelectionTransitionDuration);
     }
+    if (!mounted) return;
+    setState(() {
+      _selected = true;
+      _transitioning = false;
+    });
   }
 
   @override
@@ -77,7 +93,7 @@ class _FoundationScreenState extends ConsumerState<FoundationScreen> {
         return AnimatedSwitcher(
           duration: reducedMotion
               ? Duration.zero
-              : const Duration(milliseconds: 280),
+              : profileSelectionTransitionDuration,
           switchInCurve: Curves.easeOutCubic,
           switchOutCurve: Curves.easeInCubic,
           transitionBuilder: (child, animation) => FadeTransition(
