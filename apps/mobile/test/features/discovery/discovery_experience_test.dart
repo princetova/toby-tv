@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
+import 'package:toby_tv/features/comments/application/comment_controller.dart';
 import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dart';
 import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 import 'package:toby_tv/features/discovery/application/playback_progress_coordinator.dart';
@@ -19,6 +20,7 @@ import 'package:toby_tv/features/notifications/data/notification_repository.dart
 import 'package:toby_tv/features/notifications/domain/notification_models.dart';
 
 import '../catalogue/catalogue_test_repository.dart';
+import '../comments/comment_test_repository.dart';
 import 'discovery_test_repository.dart';
 
 const profile = ViewingProfile(id: 'profile-1', name: 'Toby Viewer');
@@ -398,6 +400,7 @@ Widget _app(
 }) => ProviderScope(
   overrides: [
     discoveryRepositoryProvider.overrideWithValue(repository),
+    commentRepositoryProvider.overrideWithValue(FakeCommentRepository()),
     notificationRepositoryProvider.overrideWithValue(
       const _EmptyNotificationRepository(),
     ),

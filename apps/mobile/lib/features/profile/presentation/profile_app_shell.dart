@@ -199,7 +199,6 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell>
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(messageRealtimeProvider);
     final screens = List<Widget>.generate(4, _buildDestination);
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -207,6 +206,7 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell>
       body: Stack(
         children: [
           IndexedStack(index: _index, children: screens),
+          const _MessageRealtimeSessionAnchor(),
           const Positioned(
             top: 0,
             left: 0,
@@ -219,6 +219,20 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell>
         currentIndex: _index,
         onSelected: _selectDestination,
       ),
+    );
+  }
+}
+
+class _MessageRealtimeSessionAnchor extends ConsumerWidget {
+  const _MessageRealtimeSessionAnchor();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Keep the owner-scoped realtime session alive without rebuilding the
+    // entire navigation shell for message, receipt, or unread events.
+    ref.watch(messageRealtimeProvider.select((state) => state.connected));
+    return const SizedBox.shrink(
+      key: ValueKey('message-realtime-session-anchor'),
     );
   }
 }

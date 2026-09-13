@@ -10,6 +10,7 @@ import '../../catalogue/presentation/widgets/catalogue_home_widgets.dart';
 import '../../profile/domain/viewing_profile.dart';
 import '../../notifications/presentation/notification_bell.dart';
 import '../../blind_box/presentation/blind_box_screen.dart';
+import '../../mood_vibes/presentation/mood_vibe_discovery_screen.dart';
 import '../application/discovery_controller.dart';
 import '../domain/discovery_models.dart';
 import 'discovery_navigation.dart';
@@ -141,6 +142,7 @@ class _HomeContent extends ConsumerWidget {
                 ),
               ),
             ),
+            SliverToBoxAdapter(child: MoodVibeHomeEntry(ownerKey: profile.id)),
             if (discovery.continueWatching.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(

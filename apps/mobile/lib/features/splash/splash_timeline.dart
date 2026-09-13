@@ -56,6 +56,7 @@ abstract final class SplashTimeline {
   static const totalMilliseconds = orbHoldEnd + diamondRevealMilliseconds;
 
   static const totalDuration = Duration(milliseconds: totalMilliseconds);
+
   static const reducedMotionDuration = Duration(milliseconds: 650);
 
   static final barTransition = _interval(

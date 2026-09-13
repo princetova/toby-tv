@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -141,6 +142,39 @@ void main() {
   });
 
   testWidgets(
+    'profile selection starts one Home request during the transition',
+    (tester) async {
+      final gate = Completer<void>();
+      final repository = FakeDiscoveryRepository(homeGate: gate);
+      final controller = _ProfileController();
+      await tester.pumpWidget(
+        _harness(controller, onSignOut: () {}, discoveryRepository: repository),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
+      await tester.pump();
+
+      expect(find.byType(ProfileLoadingScreen), findsOneWidget);
+      expect(repository.homeCalls, 1);
+
+      await tester.pump(
+        profileSelectionTransitionDuration + const Duration(milliseconds: 1),
+      );
+      expect(find.byType(ProfileAppShell), findsOneWidget);
+      expect(repository.homeCalls, 1);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(repository.homeCalls, 1);
+      expect(
+        find.byKey(const ValueKey('discovery-home-scroll')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'profile selection clears stale My List without eagerly loading the tab',
     (tester) async {
       final repository = FakeDiscoveryRepository()
@@ -200,7 +234,10 @@ void main() {
     final navigation = find.byType(TobyBottomNavigation);
     expect(navigation, findsOneWidget);
     for (final label in ['Home', 'Search', 'My List', 'Downloads', 'More']) {
-      expect(find.text(label), label == 'Home' ? findsWidgets : findsOneWidget);
+      expect(
+        find.descendant(of: navigation, matching: find.text(label)),
+        findsOneWidget,
+      );
     }
     final safeArea = tester.widget<SafeArea>(
       find.descendant(of: navigation, matching: find.byType(SafeArea)).first,
@@ -396,6 +433,8 @@ void main() {
 
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Account'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Account'));
     await tester.pumpAndSettle();
     expect(find.byType(AccountScreen), findsOneWidget);
@@ -467,6 +506,7 @@ Widget _harness(
   ViewingProfileController controller, {
   required VoidCallback onSignOut,
   CatalogueController? catalogueController,
+  FakeDiscoveryRepository? discoveryRepository,
   double textScale = 1,
 }) {
   final resolvedCatalogueController =
@@ -477,7 +517,9 @@ Widget _harness(
       catalogueControllerProvider.overrideWith(
         () => resolvedCatalogueController,
       ),
-      discoveryRepositoryProvider.overrideWithValue(FakeDiscoveryRepository()),
+      discoveryRepositoryProvider.overrideWithValue(
+        discoveryRepository ?? FakeDiscoveryRepository(),
+      ),
     ],
     child: MaterialApp(
       theme: AppTheme.dark,

@@ -262,6 +262,27 @@ void main() {
     expect(title.artworkExpiresAt, DateTime.parse('2026-08-09T12:05:00.000Z'));
   });
 
+  test('artwork decode size follows rendered pixels and remains bounded', () {
+    expect(
+      catalogueArtworkDecodeSize(
+        const BoxConstraints.tightFor(width: 120, height: 180),
+        3,
+      ),
+      (width: 360, height: null),
+    );
+    expect(
+      catalogueArtworkDecodeSize(
+        const BoxConstraints.tightFor(width: 1200, height: 900),
+        4,
+      ),
+      (width: 2048, height: null),
+    );
+    expect(catalogueArtworkDecodeSize(const BoxConstraints(maxHeight: 90), 2), (
+      width: null,
+      height: 180,
+    ));
+  });
+
   testWidgets('hero actions are bounded and cards open existing details', (
     tester,
   ) async {
