@@ -26,6 +26,26 @@ void main() {
   tearDown(() => container.dispose());
 
   test(
+    'initial realtime connection performs one deduplicated unread reconciliation',
+    () async {
+      final unreadGate = Completer<int>();
+      repository.unreadGate = unreadGate;
+      container.listen(messageRealtimeProvider, (_, _) {});
+      await Future<void>.delayed(Duration.zero);
+
+      expect(repository.unreadCalls, 1);
+      final realtime = container.read(messageRealtimeProvider.notifier);
+      final first = realtime.reconcile();
+      final second = realtime.reconcile();
+      expect(repository.unreadCalls, 1);
+
+      unreadGate.complete(4);
+      await Future.wait([first, second]);
+      expect(container.read(messageRealtimeProvider).totalUnreadCount, 4);
+    },
+  );
+
+  test(
     'conversation list loads lazily and overlapping pages deduplicate',
     () async {
       repository.onConversations = (cursor) async => cursor == null

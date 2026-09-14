@@ -74,6 +74,7 @@ final messageRealtimeProvider =
 class MessageRealtimeController extends Notifier<MessageRealtimeState> {
   StreamSubscription<MessageRealtimeEvent>? _subscription;
   Future<void>? _connectionRequest;
+  Future<void>? _reconcileRequest;
   Timer? _reconnectTimer;
   MessageRepository? _repository;
   String? _owner;
@@ -90,6 +91,7 @@ class MessageRealtimeController extends Notifier<MessageRealtimeState> {
     _subscription?.cancel();
     _subscription = null;
     _connectionRequest = null;
+    _reconcileRequest = null;
     _reconnectTimer?.cancel();
     _reconnectAttempt = 0;
     _hasConnected = false;
@@ -106,8 +108,7 @@ class MessageRealtimeController extends Notifier<MessageRealtimeState> {
     if (_repository != null) {
       scheduleMicrotask(() {
         if (ref.mounted) {
-          unawaited(reconcile());
-          unawaited(_connect());
+          unawaited(_connectAndReconcile());
         }
       });
     }
@@ -116,6 +117,11 @@ class MessageRealtimeController extends Notifier<MessageRealtimeState> {
 
   Future<void> _connect() => _connectionRequest ??= _openConnection()
       .whenComplete(() => _connectionRequest = null);
+
+  Future<void> _connectAndReconcile() async {
+    await _connect();
+    await reconcile();
+  }
 
   Future<void> _openConnection() async {
     if (_paused || _repository == null || _subscription != null) return;
@@ -132,7 +138,6 @@ class MessageRealtimeController extends Notifier<MessageRealtimeState> {
             ? state.reconciliationSequence + 1
             : state.reconciliationSequence,
       );
-      unawaited(reconcile());
       _subscription = stream.listen(
         (event) {
           if (!_current(generation)) return;
@@ -187,13 +192,26 @@ class MessageRealtimeController extends Notifier<MessageRealtimeState> {
     _reconnectTimer = Timer(Duration(seconds: seconds), () {
       _reconnectTimer = null;
       if (_current(generation)) {
-        unawaited(reconcile());
-        unawaited(_connect());
+        unawaited(_connectAndReconcile());
       }
     });
   }
 
-  Future<void> reconcile() async {
+  Future<void> reconcile() {
+    final activeRequest = _reconcileRequest;
+    if (activeRequest != null) return activeRequest;
+
+    late final Future<void> request;
+    request = _reconcileUnread().whenComplete(() {
+      if (identical(_reconcileRequest, request)) {
+        _reconcileRequest = null;
+      }
+    });
+    _reconcileRequest = request;
+    return request;
+  }
+
+  Future<void> _reconcileUnread() async {
     final generation = _generation;
     final sequence = state.sequence;
     try {
@@ -264,8 +282,7 @@ class MessageRealtimeController extends Notifier<MessageRealtimeState> {
   void resume() {
     if (!_paused) return;
     _paused = false;
-    unawaited(reconcile());
-    unawaited(_connect());
+    unawaited(_connectAndReconcile());
   }
 
   bool _current(int generation) =>

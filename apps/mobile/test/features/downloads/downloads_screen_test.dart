@@ -85,6 +85,41 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
   });
 
+  testWidgets(
+    'completed card shares and retains one playability check across rebuilds',
+    (tester) async {
+      const path = '/private/offline/movie.mp4';
+      final store = _MemoryStore(
+        records: [completeRecord(path)],
+        existingPaths: {path},
+      );
+      final rebuild = ValueNotifier<int>(0);
+      addTearDown(rebuild.dispose);
+
+      await tester.pumpWidget(
+        _app(
+          store,
+          ValueListenableBuilder<int>(
+            valueListenable: rebuild,
+            builder: (_, _, _) => const DownloadsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        store.fileExistsCalls,
+        2,
+        reason:
+            'one manifest reconciliation plus one shared card check are expected',
+      );
+
+      rebuild.value += 1;
+      await tester.pumpAndSettle();
+      expect(store.fileExistsCalls, 2);
+      expect(find.text('Available offline'), findsOneWidget);
+    },
+  );
+
   testWidgets('Downloads exposes the owner-scoped Storage screen', (
     tester,
   ) async {
@@ -221,12 +256,16 @@ class _MemoryStore implements LocalDownloadStore {
   List<LocalDownloadRecord> records;
   final Set<String> existingPaths;
   final Map<String, List<int>> parts = {};
+  var fileExistsCalls = 0;
 
   @override
   bool get supported => true;
 
   @override
-  Future<bool> fileExists(String path) async => existingPaths.contains(path);
+  Future<bool> fileExists(String path) async {
+    fileExistsCalls += 1;
+    return existingPaths.contains(path);
+  }
 
   @override
   Future<int?> fileLength(String path) async =>

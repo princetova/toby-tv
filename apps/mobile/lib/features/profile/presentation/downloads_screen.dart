@@ -68,6 +68,7 @@ class DownloadsScreen extends ConsumerWidget {
           else
             for (final item in downloads.records)
               _DownloadCard(
+                key: ValueKey(item.id),
                 item: item,
                 manager: manager,
                 offlineDriverFactory: offlineDriverFactory,
@@ -171,6 +172,7 @@ class _DownloadCard extends StatefulWidget {
     required this.onRetry,
     required this.onCancel,
     required this.onDelete,
+    super.key,
   });
   final LocalDownloadRecord item;
   final LocalDownloadManager manager;
@@ -185,11 +187,12 @@ class _DownloadCard extends StatefulWidget {
 
 class _DownloadCardState extends State<_DownloadCard> {
   late Future<int?> _actualBytes;
+  late Future<bool> _isPlayable;
 
   @override
   void initState() {
     super.initState();
-    _actualBytes = widget.manager.actualBytes(widget.item);
+    _refreshFileState();
   }
 
   @override
@@ -202,8 +205,18 @@ class _DownloadCardState extends State<_DownloadCard> {
         oldItem.status != item.status ||
         oldItem.bytesReceived != item.bytesReceived ||
         oldItem.localFilePath != item.localFilePath) {
-      _actualBytes = widget.manager.actualBytes(item);
+      _refreshFileState();
     }
+  }
+
+  void _refreshFileState() {
+    final item = widget.item;
+    _actualBytes = widget.manager.actualBytes(item);
+    _isPlayable =
+        item.status == LocalDownloadStatus.complete &&
+            item.localFilePath != null
+        ? widget.manager.isPlayable(item)
+        : Future<bool>.value(false);
   }
 
   @override
@@ -240,7 +253,7 @@ class _DownloadCardState extends State<_DownloadCard> {
             const SizedBox(height: AppSpacing.small),
             if (item.status == LocalDownloadStatus.complete)
               FutureBuilder<bool>(
-                future: manager.isPlayable(item),
+                future: _isPlayable,
                 builder: (context, snapshot) => Text(
                   snapshot.connectionState != ConnectionState.done
                       ? 'Checking offline file…'
@@ -303,7 +316,7 @@ class _DownloadCardState extends State<_DownloadCard> {
                 if (item.status == LocalDownloadStatus.complete &&
                     item.localFilePath != null)
                   FutureBuilder<bool>(
-                    future: manager.isPlayable(item),
+                    future: _isPlayable,
                     builder: (context, snapshot) => TextButton(
                       onPressed: snapshot.data == true
                           ? () => Navigator.of(context).push<void>(

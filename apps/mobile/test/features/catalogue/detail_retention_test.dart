@@ -7,7 +7,9 @@ import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
 import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dart';
 import 'package:toby_tv/features/catalogue/presentation/series_details_screen.dart';
+import 'package:toby_tv/features/comments/application/comment_controller.dart';
 
+import '../comments/comment_test_repository.dart';
 import 'catalogue_test_repository.dart';
 
 void main() {
@@ -260,7 +262,10 @@ ProviderContainer _container(
 );
 
 Widget _app(FakeCatalogueRepository repository) => ProviderScope(
-  overrides: [catalogueRepositoryProvider.overrideWithValue(repository)],
+  overrides: [
+    catalogueRepositoryProvider.overrideWithValue(repository),
+    commentRepositoryProvider.overrideWithValue(FakeCommentRepository()),
+  ],
   child: MaterialApp(theme: AppTheme.dark, home: const _DetailsLauncher()),
 );
 
