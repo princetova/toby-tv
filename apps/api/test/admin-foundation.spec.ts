@@ -37,6 +37,8 @@ describe('administrator authorization foundation', () => {
     expect(hasAdminCapability('SUPER_ADMIN', 'MANAGE_ARTWORK')).toBe(true);
     expect(hasAdminCapability('CONTENT_ADMIN', 'MANAGE_ARTWORK')).toBe(true);
     expect(hasAdminCapability('RIGHTS_REVIEWER', 'MANAGE_ARTWORK')).toBe(false);
+    expect(hasAdminCapability('SUPER_ADMIN', 'MANAGE_DISCOVERY_METADATA')).toBe(true);
+    expect(hasAdminCapability('CONTENT_ADMIN', 'MANAGE_DISCOVERY_METADATA')).toBe(false);
   });
 
   it('permits only the intended lifecycle transitions', () => {

@@ -7,6 +7,7 @@ import '../application/admin_controller.dart';
 import '../domain/admin_models.dart';
 import 'admin_artwork_panel.dart';
 import 'admin_captions_panel.dart';
+import '../../mood_vibes/presentation/admin_title_mood_vibes_panel.dart';
 
 class AdminTitleEditorScreen extends ConsumerStatefulWidget {
   const AdminTitleEditorScreen({
@@ -173,6 +174,13 @@ class _AdminTitleEditorScreenState
                   },
                 ),
                 const SizedBox(height: AppSpacing.extraLarge),
+                if (widget.role == AdminRole.superAdmin) ...[
+                  AdminTitleMoodVibesPanel(
+                    titleId: title.id,
+                    onChanged: _reload,
+                  ),
+                  const SizedBox(height: AppSpacing.extraLarge),
+                ],
                 AdminArtworkPanel(
                   title: title,
                   editable: widget.role != AdminRole.rightsReviewer,

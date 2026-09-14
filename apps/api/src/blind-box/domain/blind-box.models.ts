@@ -1,3 +1,5 @@
+import { seededMoodVibeIds } from '../../mood-vibes/domain/seeded-mood-vibe-identities.js';
+
 export const blindBoxMoods = [
   'CHILL',
   'FUNNY',
@@ -10,20 +12,22 @@ export const blindBoxMoods = [
 
 export type BlindBoxMood = (typeof blindBoxMoods)[number];
 
-export const blindBoxMoodGenres: Readonly<Record<BlindBoxMood, readonly string[]>> = {
-  CHILL: ['comedy', 'comedies', 'romance', 'family', 'kids-family', 'drama'],
-  FUNNY: ['comedy', 'comedies'],
-  SCARY: ['horror', 'thriller', 'thrillers'],
-  MIND_BENDING: [
-    'mystery',
-    'science-fiction',
-    'sci-fi',
-    'psychological',
-    'thriller',
-    'thrillers',
+export const blindBoxMoodVibeIds: Readonly<
+  Record<BlindBoxMood, readonly string[]>
+> = {
+  CHILL: [
+    seededMoodVibeIds.comfortWatch,
+    seededMoodVibeIds.easyWatch,
+    seededMoodVibeIds.rainyNight,
   ],
-  ROMANTIC: ['romance'],
-  INTENSE: ['action', 'thriller', 'thrillers', 'crime'],
+  FUNNY: [seededMoodVibeIds.needALaugh],
+  SCARY: [seededMoodVibeIds.keepMeAwake],
+  MIND_BENDING: [
+    seededMoodVibeIds.mindBending,
+    seededMoodVibeIds.weirdAndUnpredictable,
+  ],
+  ROMANTIC: [seededMoodVibeIds.dateNight],
+  INTENSE: [seededMoodVibeIds.adrenaline],
   SURPRISE: [],
 };
 

@@ -12,6 +12,7 @@ import 'admin_title_editor_screen.dart';
 import 'comment_reports_screen.dart';
 import '../../notifications/presentation/announcement_dialog.dart';
 import '../../micro_reviews/presentation/admin_micro_review_tags_screen.dart';
+import '../../mood_vibes/presentation/admin_mood_vibes_screen.dart';
 
 class AdminDashboardScreen extends ConsumerStatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -97,6 +98,15 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                 ),
               ),
               icon: const Icon(Icons.people_alt_outlined),
+            ),
+          if (dashboard.asData?.value.role == AdminRole.superAdmin)
+            IconButton(
+              key: const ValueKey('admin-mood-vibes-entry'),
+              tooltip: 'Catalogue discovery Mood & Vibes',
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(builder: (_) => const AdminMoodVibesScreen()),
+              ),
+              icon: const Icon(Icons.auto_awesome_outlined),
             ),
           if (dashboard.asData?.value.role == AdminRole.superAdmin)
             TextButton.icon(

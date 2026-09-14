@@ -14,7 +14,7 @@ import {
 } from '../../playback/domain/playback.ports.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import {
-  blindBoxMoodGenres,
+  blindBoxMoodVibeIds,
   type BlindBoxMood,
   type BlindBoxPickPresentation,
 } from '../domain/blind-box.models.js';
@@ -115,7 +115,7 @@ export class BlindBoxService {
     now: Date,
   ): Promise<CandidateRow[]> {
     const pivot = randomUUID();
-    const genres = blindBoxMoodGenres[mood];
+    const vibeIds = blindBoxMoodVibeIds[mood];
     const base: Prisma.CatalogueTitleWhereInput = {
       kind: 'MOVIE',
       playbackProvider: 'MUX',
@@ -128,9 +128,16 @@ export class BlindBoxService {
           protectedPlaybackRef: { not: null },
         },
       },
-      ...(genres.length === 0
+      ...(vibeIds.length === 0
         ? {}
-        : { genres: { some: { genre: { slug: { in: [...genres] } } } } }),
+        : {
+            moodVibes: {
+              some: {
+                vibeId: { in: [...vibeIds] },
+                vibe: { enabled: true },
+              },
+            },
+          }),
     };
     const query = (id: Prisma.UuidFilter<'CatalogueTitle'>) =>
       tx.catalogueTitle.findMany({

@@ -9,6 +9,10 @@ import 'package:toby_tv/features/admin/presentation/admin_create_title_screen.da
 import 'package:toby_tv/features/admin/presentation/admin_dashboard_screen.dart';
 import 'package:toby_tv/features/admin/presentation/admin_title_editor_screen.dart';
 import 'package:toby_tv/features/profile/presentation/more_sheet.dart';
+import 'package:toby_tv/features/mood_vibes/application/mood_vibe_controller.dart';
+import 'package:toby_tv/features/mood_vibes/data/mood_vibe_repository.dart';
+import 'package:toby_tv/features/mood_vibes/domain/mood_vibe_models.dart';
+import 'package:toby_tv/features/mood_vibes/presentation/admin_mood_vibes_screen.dart';
 
 void main() {
   testWidgets('admin entry is omitted unless server access was confirmed', (
@@ -186,6 +190,18 @@ void main() {
     expect(find.text('Immutable audit timeline'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('SUPER_ADMIN can open Catalogue Discovery Mood & Vibes', (
+    tester,
+  ) async {
+    await _pumpDashboard(tester);
+    final entry = find.byKey(const ValueKey('admin-mood-vibes-entry'));
+    await tester.ensureVisible(entry);
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    expect(find.byType(AdminMoodVibesScreen), findsOneWidget);
+    expect(find.text('Rainy Night'), findsOneWidget);
+  });
 }
 
 Future<void> _pumpDashboard(
@@ -199,6 +215,9 @@ Future<void> _pumpDashboard(
         adminRepositoryProvider.overrideWithValue(
           repository ?? _FakeAdminRepository(),
         ),
+        moodVibeRepositoryProvider.overrideWithValue(
+          _DashboardMoodVibeRepository(),
+        ),
       ],
       child: MaterialApp(
         theme: theme ?? AppTheme.dark,
@@ -207,6 +226,64 @@ Future<void> _pumpDashboard(
     ),
   );
   await tester.pumpAndSettle();
+}
+
+class _DashboardMoodVibeRepository implements MoodVibeRepository {
+  static const values = [
+    MoodVibe(
+      id: 'vibe-rain',
+      emoji: '🌧️',
+      label: 'Rainy Night',
+      description: 'Moody stories.',
+      enabled: true,
+      displayOrder: 10,
+    ),
+  ];
+
+  @override
+  Future<List<MoodVibe>> enabledVocabulary() async => values;
+
+  @override
+  Future<MoodVibeTitlePage> titles(
+    String vibeId, {
+    String? cursor,
+    int limit = 20,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<List<MoodVibe>> adminVocabulary() async => values;
+
+  @override
+  Future<MoodVibe> create({
+    required String emoji,
+    required String label,
+    required String? description,
+    required int displayOrder,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<MoodVibe> update(
+    String vibeId, {
+    required String emoji,
+    required String label,
+    required String? description,
+    required bool enabled,
+    required int displayOrder,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<AdminTitleMoodVibes> title(String titleId) async =>
+      AdminTitleMoodVibes(
+        titleId: titleId,
+        vocabulary: values,
+        selectedVibeIds: const {},
+      );
+
+  @override
+  Future<AdminTitleMoodVibes> replaceTitle(
+    String titleId,
+    Set<String> vibeIds,
+  ) => throw UnimplementedError();
 }
 
 class _FakeAdminRepository implements AdminRepository {

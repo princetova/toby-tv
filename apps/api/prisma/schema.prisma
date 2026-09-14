@@ -398,6 +398,7 @@ model CatalogueTitle {
   notifications         Notification[]
   microReviewSelections MovieMicroReviewSelection[]
   blindBoxPicks         BlindBoxPick[]
+  moodVibes             TitleMoodVibe[]
 
   @@index([kind, publicationState, releaseYear(sort: Desc), id])
   @@index([publicationState, availableFrom, availableUntil])
@@ -542,6 +543,33 @@ model MovieMicroReviewSelection {
   @@index([profileId, titleId])
   @@index([tagId, titleId])
   @@map("movie_micro_review_selections")
+}
+
+model MoodVibe {
+  id           String          @id @default(uuid()) @db.Uuid
+  emoji        String          @db.VarChar(16)
+  label        String          @unique @db.VarChar(80)
+  description  String?         @db.VarChar(200)
+  enabled      Boolean         @default(true)
+  displayOrder Int             @default(0) @map("display_order")
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  titles       TitleMoodVibe[]
+
+  @@index([enabled, displayOrder, id])
+  @@map("mood_vibes")
+}
+
+model TitleMoodVibe {
+  titleId   String         @map("title_id") @db.Uuid
+  vibeId    String         @map("vibe_id") @db.Uuid
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  title     CatalogueTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  vibe      MoodVibe       @relation(fields: [vibeId], references: [id], onDelete: Restrict)
+
+  @@id([titleId, vibeId])
+  @@index([vibeId, titleId])
+  @@map("title_mood_vibes")
 }
 
 model BlindBoxPick {
