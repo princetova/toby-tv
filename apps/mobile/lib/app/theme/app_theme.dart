@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../design_system/tokens/app_colors.dart';
+import '../../design_system/tokens/app_radius.dart';
 
 @immutable
 class TobySemanticColors extends ThemeExtension<TobySemanticColors> {
@@ -197,17 +198,22 @@ abstract final class AppTheme {
       scaffoldBackgroundColor: scaffoldBackground,
       extensions: [semanticColors],
     );
+    final textTheme = _textTheme(baseTheme.textTheme).apply(
+      bodyColor: colorScheme.onSurface,
+      displayColor: colorScheme.onSurface,
+    );
 
     return baseTheme.copyWith(
-      textTheme: baseTheme.textTheme.apply(
-        bodyColor: colorScheme.onSurface,
-        displayColor: colorScheme.onSurface,
-      ),
+      textTheme: textTheme,
       appBarTheme: AppBarTheme(
         backgroundColor: scaffoldBackground,
         foregroundColor: colorScheme.onSurface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
+        toolbarHeight: 64,
+        titleTextStyle: textTheme.titleLarge,
       ),
       dividerTheme: DividerThemeData(
         color: semanticColors.subtleBorder,
@@ -217,10 +223,18 @@ abstract final class AppTheme {
         backgroundColor: semanticColors.layeredSurface,
         surfaceTintColor: Colors.transparent,
         modalBarrierColor: Colors.black.withValues(alpha: 0.6),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppRadius.large),
+          ),
+        ),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: semanticColors.layeredSurface,
         surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.large),
+        ),
       ),
       cardTheme: CardThemeData(
         color: semanticColors.layeredSurface,
@@ -228,7 +242,7 @@ abstract final class AppTheme {
         shadowColor: Colors.transparent,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadius.medium),
           side: BorderSide(color: semanticColors.outline),
         ),
       ),
@@ -236,16 +250,20 @@ abstract final class AppTheme {
         filled: true,
         fillColor: semanticColors.elevatedSurface,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadius.medium),
           borderSide: BorderSide(color: semanticColors.subtleBorder),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadius.medium),
           borderSide: BorderSide(color: semanticColors.subtleBorder),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadius.medium),
           borderSide: BorderSide(color: colorScheme.primary, width: 2),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
         ),
       ),
       switchTheme: SwitchThemeData(
@@ -266,6 +284,13 @@ abstract final class AppTheme {
         textColor: semanticColors.primaryText,
         selectedColor: colorScheme.primary,
         selectedTileColor: semanticColors.selectedSurface,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+        titleTextStyle: textTheme.bodyLarge?.copyWith(
+          fontWeight: FontWeight.w600,
+        ),
+        subtitleTextStyle: textTheme.bodyMedium?.copyWith(
+          color: semanticColors.secondaryText,
+        ),
       ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         backgroundColor: semanticColors.navigationBackground,
@@ -298,8 +323,95 @@ abstract final class AppTheme {
           foregroundColor: semanticColors.primaryText,
           side: BorderSide(color: semanticColors.outline),
           surfaceTintColor: Colors.transparent,
+          minimumSize: const Size(44, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.medium),
+          ),
+          textStyle: textTheme.labelLarge,
         ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(44, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.medium),
+          ),
+          textStyle: textTheme.labelLarge,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(44, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          textStyle: textTheme.labelLarge,
+        ),
+      ),
+      chipTheme: baseTheme.chipTheme.copyWith(
+        backgroundColor: semanticColors.layeredSurface,
+        selectedColor: semanticColors.selectedSurface,
+        side: BorderSide(color: semanticColors.outline),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.medium),
+        ),
+        labelStyle: textTheme.labelLarge,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       ),
     );
   }
+
+  static TextTheme _textTheme(TextTheme base) => base.copyWith(
+    displayLarge: base.displayLarge?.copyWith(
+      fontWeight: FontWeight.w800,
+      height: 1,
+      letterSpacing: -1.2,
+    ),
+    displayMedium: base.displayMedium?.copyWith(
+      fontWeight: FontWeight.w800,
+      height: 1.03,
+      letterSpacing: -0.9,
+    ),
+    displaySmall: base.displaySmall?.copyWith(
+      fontWeight: FontWeight.w800,
+      height: 1.06,
+      letterSpacing: -0.7,
+    ),
+    headlineLarge: base.headlineLarge?.copyWith(
+      fontWeight: FontWeight.w800,
+      height: 1.08,
+      letterSpacing: -0.55,
+    ),
+    headlineMedium: base.headlineMedium?.copyWith(
+      fontWeight: FontWeight.w800,
+      height: 1.1,
+      letterSpacing: -0.4,
+    ),
+    headlineSmall: base.headlineSmall?.copyWith(
+      fontWeight: FontWeight.w700,
+      height: 1.14,
+      letterSpacing: -0.25,
+    ),
+    titleLarge: base.titleLarge?.copyWith(
+      fontWeight: FontWeight.w700,
+      height: 1.18,
+      letterSpacing: -0.2,
+    ),
+    titleMedium: base.titleMedium?.copyWith(
+      fontWeight: FontWeight.w700,
+      height: 1.22,
+    ),
+    titleSmall: base.titleSmall?.copyWith(
+      fontWeight: FontWeight.w700,
+      height: 1.24,
+    ),
+    bodyLarge: base.bodyLarge?.copyWith(height: 1.45),
+    bodyMedium: base.bodyMedium?.copyWith(height: 1.42),
+    bodySmall: base.bodySmall?.copyWith(height: 1.36),
+    labelLarge: base.labelLarge?.copyWith(
+      fontWeight: FontWeight.w700,
+      letterSpacing: 0.1,
+    ),
+    labelMedium: base.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+  );
 }

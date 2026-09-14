@@ -72,7 +72,7 @@ class ContinueWatchingScreen extends ConsumerWidget {
                   : () => ref
                         .read(continueWatchingControllerProvider.notifier)
                         .loadMore(),
-              child: Text(state.isLoadingMore ? 'Loadingâ€¦' : 'More progress'),
+              child: Text(state.isLoadingMore ? 'Loading…' : 'More progress'),
             ),
           );
         }

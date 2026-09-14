@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../catalogue/domain/catalogue_models.dart';
 import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
@@ -72,9 +73,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 ),
                 child: Text(
                   'Search',
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  ),
+                  style: Theme.of(context).textTheme.headlineMedium,
                 ),
               ),
               Padding(
@@ -107,7 +106,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     filled: true,
                     fillColor: context.tobyColors.elevatedSurface,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
+                      borderRadius: BorderRadius.circular(AppRadius.medium),
                       borderSide: BorderSide.none,
                     ),
                   ),
@@ -203,7 +202,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                 .read(catalogueSearchProvider.notifier)
                                 .loadMore(),
                       child: Text(
-                        state.isLoadingMore ? 'Loadingâ€¦' : 'More results',
+                        state.isLoadingMore ? 'Loading…' : 'More results',
                       ),
                     ),
                   );
@@ -243,7 +242,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       children: [
         const Text(
           'Recent searches',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
         for (final query in _recentSearches)
@@ -279,7 +278,7 @@ class _SearchRefreshFailure extends StatelessWidget {
     ),
     child: Row(
       children: [
-        const Expanded(child: Text('Couldnâ€™t refresh these results.')),
+        const Expanded(child: Text('Couldn’t refresh these results.')),
         TextButton(onPressed: onRetry, child: const Text('Retry')),
       ],
     ),

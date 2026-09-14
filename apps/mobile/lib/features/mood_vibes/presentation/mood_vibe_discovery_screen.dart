@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../catalogue/domain/catalogue_models.dart';
 import '../../catalogue/presentation/widgets/catalogue_title_card.dart';
@@ -27,7 +28,7 @@ class MoodVibeHomeEntry extends StatelessWidget {
       label: 'Explore movies by mood and vibe',
       child: InkWell(
         key: const ValueKey('home-mood-vibe-entry'),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.medium),
         onTap: () => Navigator.of(context).push<void>(
           MaterialPageRoute(
             builder: (_) => MoodVibeBrowserScreen(ownerKey: ownerKey),
@@ -36,8 +37,10 @@ class MoodVibeHomeEntry extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: context.tobyColors.layeredSurface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: context.tobyColors.outline),
+            borderRadius: BorderRadius.circular(AppRadius.medium),
+            border: Border.all(
+              color: context.tobyColors.outline.withValues(alpha: 0.82),
+            ),
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -51,8 +54,7 @@ class MoodVibeHomeEntry extends StatelessWidget {
                     children: [
                       Text(
                         'What are you in the mood for?',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 3),
                       Text(
@@ -108,7 +110,8 @@ class MoodVibeBrowserScreen extends ConsumerWidget {
                   builder: (context, constraints) {
                     final largeText =
                         MediaQuery.textScalerOf(context).scale(1) > 1.25;
-                    final compact = constraints.maxWidth < 400 || largeText;
+                    final narrow = constraints.maxWidth < 400;
+                    final compact = narrow || largeText;
                     final columns = compact
                         ? 1
                         : constraints.maxWidth >= 680
@@ -123,7 +126,11 @@ class MoodVibeBrowserScreen extends ConsumerWidget {
                         crossAxisCount: columns,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 12,
-                        mainAxisExtent: compact ? 240 : 150,
+                        mainAxisExtent: largeText
+                            ? 220
+                            : narrow
+                            ? 138
+                            : 150,
                       ),
                       itemCount: items.length,
                       itemBuilder: (context, index) => _VibeTile(
@@ -330,13 +337,15 @@ class _VibeTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => InkWell(
     key: ValueKey('mood-vibe-${vibe.id}'),
-    borderRadius: BorderRadius.circular(16),
+    borderRadius: BorderRadius.circular(AppRadius.medium),
     onTap: onTap,
     child: DecoratedBox(
       decoration: BoxDecoration(
         color: context.tobyColors.layeredSurface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: context.tobyColors.outline),
+        borderRadius: BorderRadius.circular(AppRadius.medium),
+        border: Border.all(
+          color: context.tobyColors.outline.withValues(alpha: 0.82),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(15),
@@ -350,7 +359,7 @@ class _VibeTile extends StatelessWidget {
               vibe.label,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+              style: Theme.of(context).textTheme.titleSmall,
             ),
             if (vibe.description case final description?) ...[
               const SizedBox(height: 5),
@@ -358,9 +367,8 @@ class _VibeTile extends StatelessWidget {
                 description,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: context.tobyColors.secondaryText,
-                  fontSize: 12,
                 ),
               ),
             ],

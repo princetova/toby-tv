@@ -62,9 +62,11 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: theme,
-          home: const Scaffold(body: MoreSheet(showAdmin: true)),
+        ProviderScope(
+          child: MaterialApp(
+            theme: theme,
+            home: const Scaffold(body: MoreSheet(showAdmin: true)),
+          ),
         ),
       );
       await tester.pump();
@@ -174,13 +176,16 @@ void main() {
     );
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light,
-        home: Scaffold(
-          body: const MoreSheet(),
-          bottomNavigationBar: TobyBottomNavigation(
-            currentIndex: 0,
-            onSelected: (_) {},
+      ProviderScope(
+        key: UniqueKey(),
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: const MoreSheet(),
+            bottomNavigationBar: TobyBottomNavigation(
+              currentIndex: 0,
+              onSelected: (_) {},
+            ),
           ),
         ),
       ),
@@ -230,15 +235,18 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: const TextScaler.linear(2)),
-          child: child!,
+      ProviderScope(
+        key: UniqueKey(),
+        child: MaterialApp(
+          theme: AppTheme.light,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: const Scaffold(body: MoreSheet(showAdmin: true)),
         ),
-        home: const Scaffold(body: MoreSheet(showAdmin: true)),
       ),
     );
     await tester.pump();

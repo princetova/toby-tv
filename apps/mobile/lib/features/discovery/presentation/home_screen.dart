@@ -201,14 +201,7 @@ class _HomeContent extends ConsumerWidget {
           children: [
             const TobyHomeBrand(),
             const SizedBox(width: 9),
-            Text(
-              'Home',
-              style: TextStyle(
-                color: context.tobyColors.primaryText,
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
+            Text('Home', style: Theme.of(context).textTheme.titleLarge),
             const Spacer(),
             HomeNotificationBell(profileId: profile.id),
             IconButton(
@@ -225,7 +218,8 @@ class _HomeContent extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpacing.medium),
         Wrap(
-          spacing: 9,
+          spacing: AppSpacing.small,
+          runSpacing: AppSpacing.small,
           children: [
             OutlinedButton(
               onPressed: () => Navigator.of(context).push<void>(
@@ -269,7 +263,7 @@ class _HomeContent extends ConsumerWidget {
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Couldnâ€™t update My List. Try again.')),
+        const SnackBar(content: Text('Couldn’t update My List. Try again.')),
       );
     }
   }

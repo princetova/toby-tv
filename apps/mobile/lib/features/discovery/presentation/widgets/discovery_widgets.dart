@@ -96,7 +96,7 @@ class DiscoveryTitleTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${title.releaseYear}  â€¢  ${title.kind.label}',
+                    '${title.releaseYear}  •  ${title.kind.label}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

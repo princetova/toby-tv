@@ -29,19 +29,20 @@ class TobyBottomNavigation extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: context.tobyColors.navigationBackground,
-          borderRadius: BorderRadius.circular(17),
-          border: Border.all(color: context.tobyColors.subtleBorder),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: context.tobyColors.subtleBorder.withValues(alpha: 0.72),
+          ),
           boxShadow: [
             BoxShadow(
-              color: scheme.shadow.withValues(alpha: 0.18),
-              blurRadius: 18,
-              spreadRadius: 1,
-              offset: Offset(0, 8),
+              color: scheme.shadow.withValues(alpha: 0.14),
+              blurRadius: 22,
+              offset: const Offset(0, 10),
             ),
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(17),
+          borderRadius: BorderRadius.circular(18),
           child: SizedBox(
             height: 66,
             child: Material(
@@ -92,20 +93,25 @@ class _NavigationItem extends StatelessWidget {
       label: label,
       child: InkWell(
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
-          decoration: BoxDecoration(
-            color: selected
-                ? context.tobyColors.selectedSurface
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(13),
-          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: color, size: selected ? 26 : 25),
-              const SizedBox(height: 2),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                width: selected ? 38 : 34,
+                height: 29,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? context.tobyColors.selectedSurface
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: color, size: selected ? 24 : 23),
+              ),
+              const SizedBox(height: 3),
               Expanded(
                 child: Center(
                   child: FittedBox(
@@ -115,10 +121,10 @@ class _NavigationItem extends StatelessWidget {
                       maxLines: 1,
                       style: TextStyle(
                         color: color,
-                        fontSize: 10.5,
+                        fontSize: 10,
                         height: 1,
                         fontWeight: selected
-                            ? FontWeight.w800
+                            ? FontWeight.w700
                             : FontWeight.w600,
                       ),
                     ),

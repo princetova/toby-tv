@@ -65,7 +65,7 @@ class MyListScreen extends ConsumerWidget {
       if (state.items.isEmpty) {
         return DiscoveryMessageState(
           title: 'Save something for later',
-          message: 'Add movies or series from Home and theyâ€™ll stay here.',
+          message: 'Add movies or series from Home and they’ll stay here.',
           icon: Icons.bookmark_add_outlined,
           actionLabel: 'Explore TOBY TV',
           onAction: onExplore,
@@ -99,7 +99,7 @@ class MyListScreen extends ConsumerWidget {
                               .read(myListControllerProvider.notifier)
                               .loadMore(),
                     child: Text(
-                      state.isLoadingMore ? 'Loadingâ€¦' : 'More titles',
+                      state.isLoadingMore ? 'Loading…' : 'More titles',
                     ),
                   ),
                 );

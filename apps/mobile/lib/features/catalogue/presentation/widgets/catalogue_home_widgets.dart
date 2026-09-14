@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/components/branding/toby_wordmark.dart';
 import '../../../../design_system/tokens/app_colors.dart';
+import '../../../../design_system/tokens/app_radius.dart';
+import '../../../../design_system/tokens/app_spacing.dart';
 import '../../domain/catalogue_models.dart';
 import 'catalogue_artwork.dart';
 
@@ -40,15 +42,17 @@ class CatalogueFeaturedHero extends StatelessWidget {
           key: const ValueKey('catalogue-featured-hero'),
           height: height,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(17),
-            border: Border.all(color: context.tobyColors.outline),
+            borderRadius: BorderRadius.circular(AppRadius.large),
+            border: Border.all(
+              color: context.tobyColors.outline.withValues(alpha: 0.82),
+            ),
             boxShadow: [
               BoxShadow(
                 color: Theme.of(
                   context,
                 ).colorScheme.shadow.withValues(alpha: 0.18),
-                blurRadius: 16,
-                offset: const Offset(0, 8),
+                blurRadius: 20,
+                offset: const Offset(0, 10),
               ),
             ],
           ),
@@ -190,7 +194,9 @@ class CatalogueHomeRail extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.screenHorizontal,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -199,12 +205,7 @@ class CatalogueHomeRail extends StatelessWidget {
                     title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.tobyColors.primaryText,
-                      fontSize: 14,
-                      height: 1.18,
-                      fontWeight: FontWeight.w800,
-                    ),
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
                 if (onSeeAll != null)
@@ -231,7 +232,9 @@ class CatalogueHomeRail extends StatelessWidget {
               height: cardHeight,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 18),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.screenHorizontal,
+                ),
                 itemCount: titles.length,
                 separatorBuilder: (_, _) => const SizedBox(width: 8),
                 itemBuilder: (context, index) => SizedBox(
@@ -276,7 +279,9 @@ class _HeroAction extends StatelessWidget {
       backgroundColor: background,
       foregroundColor: foreground,
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.medium),
+      ),
     ),
     icon: Icon(icon, size: 24),
     label: FittedBox(
