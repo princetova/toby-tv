@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../profile/presentation/widgets/profile_avatar.dart';
 import '../application/message_controller.dart';
 import '../domain/message_models.dart';
@@ -58,6 +59,9 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
         ),
     ];
     return Scaffold(
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF03060A)
+          : context.tobyColors.pageBackground,
       appBar: AppBar(
         title: const Text('Messages'),
         actions: [
@@ -73,7 +77,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
           onRefresh: controller.refresh,
           child: ListView.builder(
             key: const ValueKey('messages-list'),
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
             physics: const AlwaysScrollableScrollPhysics(),
             itemCount: leading.length + state.items.length + trailing.length,
             itemBuilder: (context, index) {
@@ -108,52 +112,77 @@ class _ConversationRow extends StatelessWidget {
   final ValueChanged<PrivateTextMessage> onMessageSent;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    leading: ProfileAvatar(
-      identityKey: item.peer.publicProfileId,
-      name: item.peer.displayName,
-      avatarRef: item.peer.avatarRef,
-      size: 48,
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      border: Border(
+        bottom: BorderSide(
+          color: context.tobyColors.subtleBorder.withValues(alpha: 0.44),
+        ),
+      ),
     ),
-    title: Text(item.peer.displayName),
-    subtitle: Text(
-      item.latestMessage.previewLabel,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    ),
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (item.unreadCount > 0) ...[
-          Container(
-            key: ValueKey('conversation-unread-${item.id}'),
-            width: item.unreadCount > 99 ? 36 : 22,
-            height: 22,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              color: Colors.redAccent,
-              borderRadius: BorderRadius.all(Radius.circular(11)),
-            ),
-            child: Text(
-              item.unreadCount > 99 ? '99+' : '${item.unreadCount}',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-              ),
+    child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+      leading: ProfileAvatar(
+        identityKey: item.peer.publicProfileId,
+        name: item.peer.displayName,
+        avatarRef: item.peer.avatarRef,
+        size: 48,
+        showBorder: false,
+      ),
+      title: Text(
+        item.peer.displayName,
+        style: TextStyle(
+          fontWeight: item.unreadCount > 0 ? FontWeight.w800 : FontWeight.w600,
+        ),
+      ),
+      subtitle: Text(
+        item.latestMessage.previewLabel,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            _shortTime(item.updatedAt),
+            style: TextStyle(
+              color: item.unreadCount > 0
+                  ? Theme.of(context).colorScheme.primary
+                  : context.tobyColors.subduedText,
+              fontSize: 12,
             ),
           ),
-          const SizedBox(width: 8),
+          if (item.unreadCount > 0) ...[
+            const SizedBox(height: 6),
+            Container(
+              key: ValueKey('conversation-unread-${item.id}'),
+              constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 5),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primary,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                item.unreadCount > 99 ? '99+' : '${item.unreadCount}',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
         ],
-        Text(_shortTime(item.updatedAt)),
-      ],
-    ),
-    onTap: () => Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => PrivateConversationScreen(
-          publicProfileId: item.peer.publicProfileId,
-          initialPeer: item.peer,
-          onMessageSent: onMessageSent,
+      ),
+      onTap: () => Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => PrivateConversationScreen(
+            publicProfileId: item.peer.publicProfileId,
+            initialPeer: item.peer,
+            onMessageSent: onMessageSent,
+          ),
         ),
       ),
     ),

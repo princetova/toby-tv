@@ -10,6 +10,7 @@ import 'package:toby_tv/features/notifications/domain/notification_models.dart';
 import 'package:toby_tv/features/notifications/presentation/notification_bell.dart';
 import 'package:toby_tv/features/notifications/presentation/notifications_screen.dart';
 import 'package:toby_tv/features/messaging/application/message_controller.dart';
+import 'package:toby_tv/features/profile/presentation/widgets/profile_avatar.dart';
 
 import '../chat_requests/chat_request_test_repository.dart';
 import '../messaging/message_test_repository.dart';
@@ -219,6 +220,44 @@ void main() {
     );
   });
 
+  testWidgets('member notifications use unboxed rows and borderless avatars', (
+    tester,
+  ) async {
+    final repository = FakeNotificationRepository()
+      ..pages = {
+        null: NotificationPage(
+          items: [
+            notice(
+              'member',
+              actor: const NotificationActor(
+                publicProfileId: 'daniel-public',
+                displayName: 'Daniel',
+                avatarRef: 'not-an-approved-url',
+              ),
+            ),
+          ],
+        ),
+      };
+    await tester.pumpWidget(
+      _app(repository, const NotificationsScreen(profileId: _ownerA)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<ProfileAvatar>(find.byType(ProfileAvatar)).showBorder,
+      false,
+    );
+    final tileMaterial = tester.widget<Material>(
+      find
+          .ancestor(
+            of: find.text('Daniel liked your comment.'),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(tileMaterial.shape, isNull);
+  });
+
   testWidgets('notification feed lazily builds off-screen rows', (
     tester,
   ) async {
@@ -415,6 +454,7 @@ TobyNotification notice(
   String title = 'Comment liked',
   String body = 'liked your comment.',
   bool read = false,
+  NotificationActor? actor,
   NotificationAction? action,
 }) => TobyNotification(
   id: id,
@@ -423,6 +463,7 @@ TobyNotification notice(
   body: body,
   read: read,
   createdAt: DateTime.utc(2026, 9, 4),
+  actor: actor,
   action: action,
 );
 

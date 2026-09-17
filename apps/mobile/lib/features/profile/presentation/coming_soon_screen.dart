@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../design_system/components/surfaces/toby_presentation.dart';
 import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../product/application/coming_soon_controller.dart';
@@ -12,54 +13,62 @@ class ComingSoonScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final upcoming = ref.watch(comingSoonProvider);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Coming Soon')),
-      body: SafeArea(
-        child: upcoming.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, _) => _MessageState(
-            icon: Icons.cloud_off_rounded,
-            title: 'Upcoming titles are unavailable',
-            message: 'Check your connection and try again.',
-            actionLabel: 'Retry',
-            onAction: () => ref.read(comingSoonProvider.notifier).retry(),
-          ),
-          data: (state) => state.titles.isEmpty
-              ? const _MessageState(
-                  icon: Icons.movie_filter_outlined,
-                  title: 'Nothing announced yet',
-                  message:
-                      'New TOBY TV releases will appear here when their dates are confirmed.',
-                )
-              : RefreshIndicator(
-                  onRefresh: () =>
-                      ref.read(comingSoonProvider.notifier).retry(),
-                  child: ListView(
-                    padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
-                    children: [
-                      Text(
-                        'Next on TOBY TV',
-                        style: Theme.of(context).textTheme.headlineMedium,
-                      ),
-                      const SizedBox(height: AppSpacing.small),
-                      Text(
-                        'Dates and availability remain subject to rights and publication approval.',
-                        style: TextStyle(color: context.tobyColors.subduedText),
-                      ),
-                      const SizedBox(height: AppSpacing.large),
-                      for (final title in state.titles)
-                        _UpcomingCard(
-                          title: title,
-                          reminded: state.reminders.contains(title.id),
-                          onReminderChanged: (value) => ref
-                              .read(comingSoonProvider.notifier)
-                              .setReminder(title.id, value),
+    return TobyPresentation(
+      builder: (context) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Coming Soon')),
+          body: SafeArea(
+            child: upcoming.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (_, _) => _MessageState(
+                icon: Icons.cloud_off_rounded,
+                title: 'Upcoming titles are unavailable',
+                message: 'Check your connection and try again.',
+                actionLabel: 'Retry',
+                onAction: () => ref.read(comingSoonProvider.notifier).retry(),
+              ),
+              data: (state) => state.titles.isEmpty
+                  ? const _MessageState(
+                      icon: Icons.movie_filter_outlined,
+                      title: 'Nothing announced yet',
+                      message:
+                          'New TOBY TV releases will appear here when their dates are confirmed.',
+                    )
+                  : RefreshIndicator(
+                      onRefresh: () =>
+                          ref.read(comingSoonProvider.notifier).retry(),
+                      child: ListView(
+                        padding: const EdgeInsets.all(
+                          AppSpacing.screenHorizontal,
                         ),
-                    ],
-                  ),
-                ),
-        ),
-      ),
+                        children: [
+                          Text(
+                            'Next on TOBY TV',
+                            style: Theme.of(context).textTheme.headlineMedium,
+                          ),
+                          const SizedBox(height: AppSpacing.small),
+                          Text(
+                            'Dates and availability remain subject to rights and publication approval.',
+                            style: TextStyle(
+                              color: context.tobyColors.subduedText,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.large),
+                          for (final title in state.titles)
+                            _UpcomingCard(
+                              title: title,
+                              reminded: state.reminders.contains(title.id),
+                              onReminderChanged: (value) => ref
+                                  .read(comingSoonProvider.notifier)
+                                  .setReminder(title.id, value),
+                            ),
+                        ],
+                      ),
+                    ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -79,14 +88,8 @@ class _UpcomingCard extends StatelessWidget {
     margin: const EdgeInsets.only(bottom: AppSpacing.medium),
     padding: const EdgeInsets.all(AppSpacing.medium),
     decoration: BoxDecoration(
-      gradient: LinearGradient(
-        colors: [
-          context.tobyColors.layeredSurface,
-          context.tobyColors.elevatedSurface,
-        ],
-      ),
-      borderRadius: BorderRadius.circular(AppRadius.large),
-      border: Border.all(color: context.tobyColors.subtleBorder),
+      color: context.tobyColors.layeredSurface,
+      borderRadius: BorderRadius.circular(AppRadius.medium),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -106,15 +109,18 @@ class _UpcomingCard extends StatelessWidget {
           color: context.tobyColors.subtleBorder,
           height: AppSpacing.large,
         ),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Remind me'),
-          subtitle: Text(
-            'Saved on this device',
-            style: TextStyle(color: context.tobyColors.subduedText),
+        Material(
+          color: Colors.transparent,
+          child: SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Remind me'),
+            subtitle: Text(
+              'Saved on this device',
+              style: TextStyle(color: context.tobyColors.subduedText),
+            ),
+            value: reminded,
+            onChanged: onReminderChanged,
           ),
-          value: reminded,
-          onChanged: onReminderChanged,
         ),
       ],
     ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../design_system/components/surfaces/toby_presentation.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../catalogue/domain/catalogue_models.dart';
 import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
@@ -27,38 +28,44 @@ class BlindBoxScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(blindBoxProvider(profileId));
     final controller = ref.read(blindBoxProvider(profileId).notifier);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Blind Box')),
-      body: SafeArea(
-        key: const ValueKey('blind-box-body'),
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 240),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          child: state.mood == null
-              ? _MoodPicker(onSelected: controller.select)
-              : state.loading
-              ? _Opening(mood: state.mood!)
-              : state.error != null
-              ? _ErrorState(
-                  message: state.error!,
-                  onRetry: controller.shuffle,
-                  onChooseAnother: controller.chooseAnotherMood,
-                )
-              : state.pick?.item == null
-              ? _EmptyState(
-                  onChooseAnother: controller.chooseAnotherMood,
-                  onSurprise: () => controller.select(BlindBoxMood.surprise),
-                )
-              : _Reveal(
-                  title: state.pick!.item!,
-                  mood: state.mood!,
-                  onShuffle: controller.shuffle,
-                  onPlay: () => _play(context, ref, state.pick!.item!),
-                  onDetails: () => _details(context, ref, state.pick!.item!),
-                ),
-        ),
-      ),
+    return TobyPresentation(
+      builder: (context) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Blind Box')),
+          body: SafeArea(
+            key: const ValueKey('blind-box-body'),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 240),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: state.mood == null
+                  ? _MoodPicker(onSelected: controller.select)
+                  : state.loading
+                  ? _Opening(mood: state.mood!)
+                  : state.error != null
+                  ? _ErrorState(
+                      message: state.error!,
+                      onRetry: controller.shuffle,
+                      onChooseAnother: controller.chooseAnotherMood,
+                    )
+                  : state.pick?.item == null
+                  ? _EmptyState(
+                      onChooseAnother: controller.chooseAnotherMood,
+                      onSurprise: () =>
+                          controller.select(BlindBoxMood.surprise),
+                    )
+                  : _Reveal(
+                      title: state.pick!.item!,
+                      mood: state.mood!,
+                      onShuffle: controller.shuffle,
+                      onPlay: () => _play(context, ref, state.pick!.item!),
+                      onDetails: () =>
+                          _details(context, ref, state.pick!.item!),
+                    ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -99,7 +106,7 @@ class _MoodPicker extends StatelessWidget {
               key: const ValueKey('blind-box-mood-group'),
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('🎁', style: TextStyle(fontSize: 72)),
+                const _MysteryMark(),
                 const SizedBox(height: AppSpacing.medium),
                 Text(
                   'Pick a feeling',
@@ -123,6 +130,12 @@ class _MoodPicker extends StatelessWidget {
                       ActionChip(
                         key: ValueKey('blind-box-mood-${mood.apiValue}'),
                         avatar: Text(mood.emoji),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                        backgroundColor: context.tobyColors.layeredSurface,
+                        side: BorderSide.none,
                         label: Text(mood.label),
                         onPressed: () => onSelected(mood),
                       ),
@@ -134,6 +147,25 @@ class _MoodPicker extends StatelessWidget {
         ),
       );
     },
+  );
+}
+
+class _MysteryMark extends StatelessWidget {
+  const _MysteryMark();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 112,
+    height: 112,
+    decoration: BoxDecoration(
+      color: context.tobyColors.layeredSurface,
+      borderRadius: BorderRadius.circular(28),
+    ),
+    child: Icon(
+      Icons.card_giftcard_rounded,
+      size: 52,
+      color: Theme.of(context).colorScheme.primary,
+    ),
   );
 }
 
@@ -193,7 +225,12 @@ class _Reveal extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Text('${mood.emoji}  Your pick is…'),
+                  Text(
+                    '${mood.emoji}  Your pick is…',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.labelLarge?.copyWith(letterSpacing: 1.2),
+                  ),
                   const SizedBox(height: AppSpacing.medium),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 230),

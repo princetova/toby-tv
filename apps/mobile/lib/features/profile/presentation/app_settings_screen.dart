@@ -18,7 +18,9 @@ class AppSettingsScreen extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       key: const ValueKey('app-settings-theme-surface'),
-      backgroundColor: context.tobyColors.pageBackground,
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF03060A)
+          : context.tobyColors.pageBackground,
       appBar: AppBar(title: const Text('App Settings')),
       body: SafeArea(
         child: settings.when(
@@ -248,11 +250,12 @@ class _SettingsGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: context.tobyColors.layeredSurface,
+    color: context.tobyColors.layeredSurface.withValues(
+      alpha: Theme.of(context).brightness == Brightness.dark ? 0.36 : 0.66,
+    ),
     surfaceTintColor: Colors.transparent,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadius.large),
-      side: BorderSide(color: context.tobyColors.subtleBorder),
     ),
     clipBehavior: Clip.antiAlias,
     child: Column(
@@ -302,7 +305,7 @@ class _ThemeSelector extends StatelessWidget {
         LayoutBuilder(
           builder: (context, constraints) {
             final stackChoices =
-                constraints.maxWidth < 520 ||
+                constraints.maxWidth < 300 ||
                 MediaQuery.textScalerOf(context).scale(1) > 1.35;
             final choices = [
               for (final preference in AppThemePreference.values)
@@ -393,7 +396,7 @@ class _ThemeChoiceState extends State<_ThemeChoice> {
         },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
-          constraints: const BoxConstraints(minHeight: 64, minWidth: 48),
+          constraints: const BoxConstraints(minHeight: 56, minWidth: 48),
           decoration: BoxDecoration(
             color: widget.selected
                 ? context.tobyColors.selectedSurface
@@ -402,7 +405,7 @@ class _ThemeChoiceState extends State<_ThemeChoice> {
             border: Border.all(
               color: _focused || widget.selected
                   ? scheme.primary
-                  : context.tobyColors.subtleBorder,
+                  : Colors.transparent,
               width: _focused ? 2.5 : 1,
             ),
           ),

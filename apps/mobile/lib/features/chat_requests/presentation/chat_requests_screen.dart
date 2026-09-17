@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../app/theme/app_theme.dart';
 import '../../profile/presentation/public_profile_screen.dart';
 import '../../profile/presentation/widgets/profile_avatar.dart';
 import '../application/chat_request_controller.dart';
@@ -40,6 +41,9 @@ class _ChatRequestsScreenState extends ConsumerState<ChatRequestsScreen> {
     final controller = ref.read(chatRequestsProvider.notifier);
     final items = state.incoming?.items;
     return Scaffold(
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF03060A)
+          : context.tobyColors.pageBackground,
       appBar: AppBar(
         title: const Text('Chat Requests'),
         actions: [
@@ -119,7 +123,14 @@ class _RequestCard extends StatelessWidget {
             PublicProfileScreen(publicProfileId: item.publicProfileId),
       ),
     );
-    return Card(
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: context.tobyColors.subtleBorder.withValues(alpha: 0.46),
+          ),
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -136,6 +147,7 @@ class _RequestCard extends StatelessWidget {
                     name: item.displayName,
                     avatarRef: item.avatarRef,
                     size: 48,
+                    showBorder: false,
                   ),
                 ),
               ),

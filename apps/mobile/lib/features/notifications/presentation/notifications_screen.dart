@@ -81,6 +81,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       const SizedBox(height: 32),
     ];
     return Scaffold(
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF03060A)
+          : context.tobyColors.pageBackground,
       appBar: AppBar(
         title: const Text('Notifications'),
         actions: [
@@ -99,6 +102,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           child: ListView.builder(
             key: const ValueKey('notification-feed'),
             physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
             itemCount: leading.length + state.items.length + trailing.length,
             itemBuilder: (context, index) {
               if (index < leading.length) return leading[index];
@@ -165,43 +169,92 @@ class _NotificationTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final actor = item.actor;
     final system = item.type == TobyNotificationType.systemAnnouncement;
-    return Material(
-      color: item.read
-          ? Colors.transparent
-          : context.tobyColors.layeredSurface.withValues(alpha: 0.65),
-      child: ListTile(
-        onTap: onTap,
-        minLeadingWidth: 48,
-        leading: system
-            ? Image.asset(
-                'assets/branding/toby_tv_monogram.png',
-                width: 40,
-                height: 40,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) =>
-                    const Icon(Icons.live_tv_rounded, size: 36),
-              )
-            : ProfileAvatar(
-                name: actor?.displayName ?? 'TOBY TV member',
-                avatarRef: actor?.avatarRef,
-                size: 40,
-              ),
-        title: Text(
-          actor == null || system
-              ? item.title
-              : '${actor.displayName} ${item.body}',
-          style: TextStyle(
-            fontWeight: item.read ? FontWeight.w500 : FontWeight.w800,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: item.read
+            ? Colors.transparent
+            : Theme.of(context).colorScheme.primary.withValues(alpha: 0.075),
+        border: Border(
+          left: BorderSide(
+            color: item.read
+                ? Colors.transparent
+                : Theme.of(context).colorScheme.primary,
+            width: 2,
+          ),
+          bottom: BorderSide(
+            color: context.tobyColors.subtleBorder.withValues(alpha: 0.44),
           ),
         ),
-        subtitle: Text(
-          system ? item.body : _relativeTime(item.createdAt),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: ListTile(
+          onTap: onTap,
+          minLeadingWidth: 48,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 10,
+          ),
+          leading: system
+              ? Image.asset(
+                  'assets/branding/toby_tv_monogram.png',
+                  width: 40,
+                  height: 40,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) =>
+                      const Icon(Icons.live_tv_rounded, size: 36),
+                )
+              : ProfileAvatar(
+                  name: actor?.displayName ?? 'TOBY TV member',
+                  avatarRef: actor?.avatarRef,
+                  size: 40,
+                  showBorder: false,
+                ),
+          title: actor == null || system
+              ? Text(
+                  item.title,
+                  style: TextStyle(
+                    fontWeight: item.read ? FontWeight.w600 : FontWeight.w700,
+                  ),
+                )
+              : Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: actor.displayName,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      TextSpan(
+                        text: ' ${item.body}',
+                        style: TextStyle(
+                          fontWeight: item.read
+                              ? FontWeight.w400
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+          subtitle: system
+              ? Text(item.body, maxLines: 2, overflow: TextOverflow.ellipsis)
+              : Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Text(
+                    _relativeTime(item.createdAt),
+                    style: TextStyle(
+                      color: context.tobyColors.subduedText,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+          trailing: item.read
+              ? null
+              : Icon(
+                  Icons.circle,
+                  size: 8,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
         ),
-        trailing: item.read
-            ? null
-            : const Icon(Icons.circle, size: 9, color: Colors.redAccent),
       ),
     );
   }

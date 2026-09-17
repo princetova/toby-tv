@@ -8,6 +8,7 @@ import '../../auth/domain/auth_models.dart';
 import '../../profile/application/viewing_profile_controller.dart';
 import '../../social_media/domain/social_media_asset.dart';
 import '../data/message_repository.dart';
+import '../data/message_send_timing.dart';
 import '../domain/message_models.dart';
 
 final messagingOwnerProvider = Provider<String?>((ref) {
@@ -556,6 +557,8 @@ class PrivateConversationController extends Notifier<PrivateConversationState> {
   Future<void>? _refreshRequest;
   Future<void>? _moreRequest;
   Future<PrivateTextMessage?>? _sendRequest;
+  final _textRequests = <String, Future<PrivateTextMessage?>>{};
+  var _pendingSends = 0;
   final _actionRequests = <String, Future<Object?>>{};
   final _forwardOperationIds = <String, String>{};
   Future<void>? _readRequest;
@@ -570,6 +573,8 @@ class PrivateConversationController extends Notifier<PrivateConversationState> {
     _refreshRequest = null;
     _moreRequest = null;
     _sendRequest = null;
+    _textRequests.clear();
+    _pendingSends = 0;
     _actionRequests.clear();
     _forwardOperationIds.clear();
     _readRequest = null;
@@ -658,24 +663,39 @@ class PrivateConversationController extends Notifier<PrivateConversationState> {
   }
 
   Future<PrivateTextMessage?> send(String value, {String? replyToMessageId}) {
-    final active = _sendRequest;
-    if (active != null) return active;
     final body = value.trim();
     if (body.isEmpty || body.length > 2000) return Future.value(null);
+    final key = 'TEXT:$body:${replyToMessageId ?? ''}';
+    final active = _textRequests[key];
+    if (active != null) return active;
+    String? retryId;
+    for (final item in state.items) {
+      if (item.deliveryState == PrivateMessageDeliveryState.failed &&
+          item.body == body &&
+          item.replyTo?.id == replyToMessageId) {
+        retryId = item.clientOperationId;
+        break;
+      }
+    }
     late final Future<PrivateTextMessage?> operation;
     operation =
         _sendContent(
-          'TEXT:$body:${replyToMessageId ?? ''}',
+          key,
           (repository, operationId) => repository.send(
             recipientPublicProfileId: publicProfileId,
             clientOperationId: operationId,
             body: body,
             replyToMessageId: replyToMessageId,
           ),
+          optimistic: (operationId) =>
+              _optimisticText(operationId, body, replyToMessageId),
+          fixedOperationId: retryId ?? _uuidV4(),
         ).whenComplete(() {
-          if (identical(_sendRequest, operation)) _sendRequest = null;
+          if (identical(_textRequests[key], operation)) {
+            _textRequests.remove(key);
+          }
         });
-    return _sendRequest = operation;
+    return _textRequests[key] = operation;
   }
 
   Future<PrivateTextMessage?> sendMedia(
@@ -717,6 +737,32 @@ class PrivateConversationController extends Notifier<PrivateConversationState> {
             recipientPublicProfileId: publicProfileId,
             clientOperationId: operationId,
             imageUploadId: imageUploadId,
+            replyToMessageId: replyToMessageId,
+          ),
+        ).whenComplete(() {
+          if (identical(_sendRequest, operation)) _sendRequest = null;
+        });
+    return _sendRequest = operation;
+  }
+
+  Future<PrivateTextMessage?> sendImages(
+    List<String> imageUploadIds, {
+    String? replyToMessageId,
+  }) {
+    final active = _sendRequest;
+    if (active != null) return active;
+    if (imageUploadIds.isEmpty || imageUploadIds.length > 10) {
+      return Future.value(null);
+    }
+    final key = 'IMAGES:${imageUploadIds.join(',')}:${replyToMessageId ?? ''}';
+    late final Future<PrivateTextMessage?> operation;
+    operation =
+        _sendContent(
+          key,
+          (repository, operationId) => repository.sendImages(
+            recipientPublicProfileId: publicProfileId,
+            clientOperationId: operationId,
+            imageUploadIds: imageUploadIds,
             replyToMessageId: replyToMessageId,
           ),
         ).whenComplete(() {
@@ -867,39 +913,69 @@ class PrivateConversationController extends Notifier<PrivateConversationState> {
 
   Future<PrivateTextMessage?> _sendContent(
     String operationKey,
-    Future<PrivateTextMessage> Function(MessageRepository, String) request,
-  ) async {
+    Future<PrivateTextMessage> Function(MessageRepository, String) request, {
+    PrivateTextMessage Function(String operationId)? optimistic,
+    String? fixedOperationId,
+  }) async {
     final generation = _generation;
-    if (_operationKey != operationKey || _operationId == null) {
+    if (fixedOperationId == null &&
+        (_operationKey != operationKey || _operationId == null)) {
       _operationKey = operationKey;
       _operationId = _uuidV4();
     }
-    state = state.copyWith(sending: true, clearError: true);
+    final operationId = fixedOperationId ?? _operationId!;
+    _pendingSends++;
+    final optimisticMessage = optimistic?.call(operationId);
+    state = state.copyWith(
+      sending: true,
+      clearError: true,
+      items: optimisticMessage == null
+          ? state.items
+          : [
+              optimisticMessage,
+              for (final item in state.items)
+                if (item.clientOperationId != operationId) item,
+            ],
+    );
+    if (optimisticMessage != null) {
+      MessageSendTiming.current?.mark('T1 pending state published');
+    }
     try {
       final repository = _repository;
       if (repository == null || !state.canSend) {
         throw StateError('Messaging unavailable');
       }
-      final confirmed = await request(repository, _operationId!);
+      final confirmed = await request(repository, operationId);
       if (!_current(generation)) return null;
+      final replacementIndex = state.items.indexWhere(
+        (item) => item.clientOperationId == operationId,
+      );
       state = state.copyWith(
         items: [
-          confirmed,
-          for (final item in state.items)
-            if (item.id != confirmed.id) item,
+          if (replacementIndex < 0) confirmed,
+          for (var index = 0; index < state.items.length; index++)
+            if (index == replacementIndex)
+              confirmed
+            else if (state.items[index].id != confirmed.id &&
+                state.items[index].clientOperationId != operationId)
+              state.items[index],
         ],
-        sending: false,
+        sending: _pendingSends > 1,
       );
-      _operationKey = null;
-      _operationId = null;
+      if (fixedOperationId == null) {
+        _operationKey = null;
+        _operationId = null;
+      }
+      MessageSendTiming.current?.mark('T9 canonical reconciled');
       return confirmed;
     } on AuthApiException catch (error) {
       if (_current(generation)) {
         state = state.copyWith(
-          sending: false,
+          sending: _pendingSends > 1,
           canSend: error.code == 'MESSAGING_UNAVAILABLE'
               ? false
               : state.canSend,
+          items: _markOperationFailed(operationId),
           error: error.code == 'MESSAGING_UNAVAILABLE'
               ? 'Messaging is unavailable for this profile.'
               : 'Message not sent. Check your connection and try again.',
@@ -909,13 +985,56 @@ class PrivateConversationController extends Notifier<PrivateConversationState> {
     } catch (_) {
       if (_current(generation)) {
         state = state.copyWith(
-          sending: false,
+          sending: _pendingSends > 1,
+          items: _markOperationFailed(operationId),
           error: 'Message not sent. Check your connection and try again.',
         );
       }
       return null;
+    } finally {
+      if (_current(generation)) _pendingSends--;
     }
   }
+
+  PrivateTextMessage _optimisticText(
+    String operationId,
+    String body,
+    String? replyToMessageId,
+  ) {
+    PrivateMessageReplyPreview? reply;
+    if (replyToMessageId != null) {
+      for (final item in state.items) {
+        if (item.id == replyToMessageId) {
+          reply = PrivateMessageReplyPreview(
+            id: item.id,
+            type: item.type,
+            body: item.type == PrivateMessageType.text ? item.body : '',
+            isMine: item.isMine,
+            unavailable: item.deletedForEveryone,
+          );
+          break;
+        }
+      }
+    }
+    return PrivateTextMessage(
+      id: 'local-$operationId',
+      clientOperationId: operationId,
+      body: body,
+      replyTo: reply,
+      createdAt: DateTime.now().toUtc(),
+      isMine: true,
+      deliveryState: PrivateMessageDeliveryState.pending,
+    );
+  }
+
+  List<PrivateTextMessage> _markOperationFailed(String operationId) => [
+    for (final item in state.items)
+      if (item.clientOperationId == operationId &&
+          item.deliveryState == PrivateMessageDeliveryState.pending)
+        item.copyWith(deliveryState: PrivateMessageDeliveryState.failed)
+      else
+        item,
+  ];
 
   void restrict() => state = state.copyWith(
     canSend: false,
@@ -926,7 +1045,10 @@ class PrivateConversationController extends Notifier<PrivateConversationState> {
     final message = event.message;
     if (message == null) return;
     final byId = <String, PrivateTextMessage>{
-      for (final item in state.items) item.id: item,
+      for (final item in state.items)
+        if (item.clientOperationId == null ||
+            item.clientOperationId != message.clientOperationId)
+          item.id: item,
       message.id: message,
     };
     final items = byId.values.toList(growable: false)

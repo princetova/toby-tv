@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
 import '../application/discovery_controller.dart';
@@ -63,13 +64,7 @@ class MyListScreen extends ConsumerWidget {
     ),
     data: (state) {
       if (state.items.isEmpty) {
-        return DiscoveryMessageState(
-          title: 'Save something for later',
-          message: 'Add movies or series from Home and they’ll stay here.',
-          icon: Icons.bookmark_add_outlined,
-          actionLabel: 'Explore TOBY TV',
-          onAction: onExplore,
-        );
+        return _MyListEmptyState(onExplore: onExplore);
       }
       return LayoutBuilder(
         builder: (context, constraints) {
@@ -135,5 +130,95 @@ class MyListScreen extends ConsumerWidget {
         const SnackBar(content: Text('Couldn’t update My List. Try again.')),
       );
     }
+  }
+}
+
+class _MyListEmptyState extends StatelessWidget {
+  const _MyListEmptyState({required this.onExplore});
+
+  final VoidCallback onExplore;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(28, 18, 28, 112),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight - 130),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(30),
+                  gradient: RadialGradient(
+                    center: const Alignment(0, -0.75),
+                    radius: 1.25,
+                    colors: [
+                      Theme.of(context).colorScheme.primary.withValues(
+                        alpha: dark ? 0.18 : 0.10,
+                      ),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(26, 42, 26, 38),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 82,
+                        height: 82,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: context.tobyColors.layeredSurface.withValues(
+                            alpha: 0.72,
+                          ),
+                          border: Border.all(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.primary.withValues(alpha: 0.30),
+                          ),
+                        ),
+                        child: Icon(
+                          Icons.bookmark_add_outlined,
+                          size: 38,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      Text(
+                        'Your next favourites live here',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 9),
+                      Text(
+                        'Save movies and series as you explore. They’ll be ready whenever you come back.',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: context.tobyColors.subduedText,
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      FilledButton.icon(
+                        onPressed: onExplore,
+                        icon: const Icon(Icons.explore_outlined),
+                        label: const Text('Explore TOBY TV'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_theme.dart';
-import '../../../../design_system/components/branding/toby_wordmark.dart';
 import '../../../../design_system/tokens/app_colors.dart';
 import '../../../../design_system/tokens/app_radius.dart';
 import '../../../../design_system/tokens/app_spacing.dart';
@@ -12,8 +11,22 @@ class TobyHomeBrand extends StatelessWidget {
   const TobyHomeBrand({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      const TobyWordmark(width: 48, alignment: Alignment.centerLeft);
+  Widget build(BuildContext context) => Semantics(
+    image: true,
+    label: 'TOBY TV',
+    child: ExcludeSemantics(
+      child: SizedBox.square(
+        key: const ValueKey('toby-home-monogram'),
+        dimension: 38,
+        child: Image.asset(
+          'assets/branding/toby_tv_monogram.png',
+          alignment: Alignment.center,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+        ),
+      ),
+    ),
+  );
 }
 
 class CatalogueFeaturedHero extends StatelessWidget {

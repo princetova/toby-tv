@@ -10,12 +10,14 @@ export interface MessageProfile {
 
 export interface PrivateMessageRecord {
   id: string;
+  clientOperationId: string;
   conversationId: string;
   senderProfileId: string;
   type: 'TEXT' | 'IMAGE' | 'GIF' | 'STICKER';
   body: string;
   media: SocialMediaAsset | null;
   image?: PrivateMessageImageAsset | null;
+  images?: PrivateMessageImageAsset[];
   replyTo?: PrivateMessageReplyPreview | null;
   editedAt?: Date | null;
   deletedForEveryoneAt?: Date | null;
@@ -55,6 +57,7 @@ export interface PrivateMessageContent {
   readonly body: string;
   readonly media: SocialMediaAsset | null;
   readonly imageUploadId?: string;
+  readonly imageUploadIds?: string[];
   readonly replyToMessageId?: string | null;
   readonly forwardedFromMessageId?: string | null;
 }
@@ -64,6 +67,7 @@ export interface PrivateMessageIdentity {
   readonly body: string;
   readonly mediaSource: 'TENOR' | 'TOBY_TV' | null;
   readonly mediaId: string | null;
+  readonly imageUploadIds?: string[];
   readonly replyToMessageId?: string | null;
   readonly forwardedFromMessageId?: string | null;
 }

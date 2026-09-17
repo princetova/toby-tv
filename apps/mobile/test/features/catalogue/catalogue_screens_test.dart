@@ -57,10 +57,17 @@ void main() {
     );
     final homeBrand = find.byType(TobyHomeBrand);
     expect(homeBrand, findsOneWidget);
-    final wordmark = tester.widget<TobyWordmark>(
-      find.descendant(of: homeBrand, matching: find.byType(TobyWordmark)),
+    final monogram = tester.widget<Image>(
+      find.descendant(of: homeBrand, matching: find.byType(Image)),
     );
-    expect(wordmark.width, greaterThanOrEqualTo(48));
+    expect(
+      monogram.image,
+      const AssetImage('assets/branding/toby_tv_monogram.png'),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('toby-home-monogram'))),
+      const Size.square(38),
+    );
     expect(find.text('TT'), findsNothing);
 
     final expectedTitles = [

@@ -165,24 +165,26 @@ class MemoryMessageStore implements MessageStore {
         messages: [],
       } satisfies MemoryConversation);
     this.conversationsByPair.set(pair, conversation);
+    const imageUploadIds = input.content.imageUploadIds ??
+      (input.content.imageUploadId ? [input.content.imageUploadId] : []);
+    const images = imageUploadIds.map((uploadId) => ({
+      uploadId,
+      previewRef: `https://cdn.example.test/${uploadId}.png?v=1`,
+      mediaRef: `https://cdn.example.test/${uploadId}.png?v=1`,
+      width: 1200,
+      height: 900,
+      altText: 'Photo',
+    }));
     const message: PrivateMessageRecord = {
       id: randomUUID(),
+      clientOperationId: input.clientOperationId,
       conversationId: conversation.id,
       senderProfileId: input.senderId,
       type: input.content.type,
       body: input.content.body,
       media: input.content.media,
-      image:
-        input.content.type === 'IMAGE' && input.content.imageUploadId
-          ? {
-              uploadId: input.content.imageUploadId,
-              previewRef: 'https://cdn.example.test/photo.png?v=1',
-              mediaRef: 'https://cdn.example.test/photo.png?v=1',
-              width: 1200,
-              height: 900,
-              altText: 'Photo',
-            }
-          : null,
+      image: input.content.type === 'IMAGE' ? images[0] ?? null : null,
+      images: input.content.type === 'IMAGE' ? images : [],
       replyTo: input.content.replyToMessageId
         ? this.messageForId(input.content.replyToMessageId, input.senderId)
         : null,
@@ -470,7 +472,14 @@ class MemoryMessageStore implements MessageStore {
       type: content.type,
       body: content.body,
       mediaSource: content.media?.source ?? null,
-      mediaId: content.imageUploadId ?? content.media?.mediaId ?? null,
+      mediaId:
+        content.imageUploadIds?.[0] ??
+        content.imageUploadId ??
+        content.media?.mediaId ??
+        null,
+      imageUploadIds:
+        content.imageUploadIds ??
+        (content.imageUploadId ? [content.imageUploadId] : []),
       replyToMessageId: content.replyToMessageId ?? null,
       forwardedFromMessageId: content.forwardedFromMessageId ?? null,
     });
@@ -482,6 +491,7 @@ class MemoryMessageStore implements MessageStore {
       identity.body,
       identity.mediaSource ?? '',
       identity.mediaId ?? '',
+      (identity.imageUploadIds ?? []).join(','),
       identity.replyToMessageId ?? '',
       identity.forwardedFromMessageId ?? '',
     ].join(':');
@@ -591,6 +601,21 @@ const sendImage = (
 });
 
 describe('private text messaging', () => {
+  it('keeps grouped image ordering compatible with message ON DELETE SET NULL', () => {
+    const migration = readFileSync(
+      new URL(
+        '../prisma/migrations/20260918000200_grouped_image_set_null_safety/migration.sql',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    expect(migration).toContain('"message_order" IS NULL OR "message_order" BETWEEN 0 AND 9');
+    expect(migration).toContain('"message_id" IS NULL OR "message_order" IS NOT NULL');
+    expect(migration).not.toMatch(/DROP\s+(TABLE|COLUMN)|TRUNCATE|DELETE\s+FROM|UPDATE\s+"/i);
+    const schema = readFileSync(new URL('../prisma/schema.prisma', import.meta.url), 'utf8');
+    expect(schema).toMatch(/message\s+PrivateMessage\?\s+@relation\([^\n]+onDelete: SetNull/);
+  });
+
   it('allows a connected pair, derives sender and returns safe confirmed text', async () => {
     const { store, service, a, b } = fixture();
     store.accepted.add(store.pair(a.id, b.id));
@@ -721,6 +746,56 @@ describe('private text messaging', () => {
       (await service.markRead(identity('b'), a.publicId, first.id)).receipt
         .readThrough!.messageId,
     ).toBe(first.id);
+  });
+
+  it('sends multiple approved images as one ordered idempotent message', async () => {
+    const { store, service, realtime, a, b } = fixture();
+    store.accepted.add(store.pair(a.id, b.id));
+    const publish = vi.spyOn(realtime, 'publish');
+    const imageUploadIds = [randomUUID(), randomUUID(), randomUUID()];
+    const input = {
+      recipientPublicProfileId: b.publicId,
+      clientOperationId: randomUUID(),
+      type: 'IMAGE' as const,
+      imageUploadIds,
+    };
+
+    const first = await service.send(identity('a'), input);
+    const retried = await service.send(identity('a'), input);
+
+    expect(first).toMatchObject({
+      type: 'IMAGE',
+      image: { uploadId: imageUploadIds[0] },
+    });
+    expect(first.images.map((image) => image.uploadId)).toEqual(imageUploadIds);
+    expect(retried.id).toBe(first.id);
+    expect(
+      store.conversationsByPair.get(store.pair(a.id, b.id))!.messages,
+    ).toHaveLength(1);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects duplicate or oversized grouped image selections', async () => {
+    const { store, service, a, b } = fixture();
+    store.accepted.add(store.pair(a.id, b.id));
+    const repeated = randomUUID();
+
+    await expect(
+      service.send(identity('a'), {
+        recipientPublicProfileId: b.publicId,
+        clientOperationId: randomUUID(),
+        type: 'IMAGE',
+        imageUploadIds: [repeated, repeated],
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      service.send(identity('a'), {
+        recipientPublicProfileId: b.publicId,
+        clientOperationId: randomUUID(),
+        type: 'IMAGE',
+        imageUploadIds: Array.from({ length: 11 }, () => randomUUID()),
+      }),
+    ).rejects.toMatchObject({ status: 400 });
   });
 
   it('rechecks messaging permission before final IMAGE creation', async () => {
@@ -1288,6 +1363,21 @@ describe('private text messaging', () => {
     expect(sql.match(/CREATE (?:UNIQUE )?INDEX/g)!.length).toBeGreaterThanOrEqual(6);
     expect(sql).not.toMatch(/DROP TABLE|TRUNCATE|DELETE FROM|DROP COLUMN|ALTER COLUMN/i);
   });
+
+  it('grouped-image migration preserves rows while replacing one-to-one ownership', () => {
+    const sql = readFileSync(
+      'prisma/migrations/20260918000100_grouped_private_message_images/migration.sql',
+      'utf8',
+    );
+    expect(sql).toContain('ADD COLUMN "message_order" INTEGER');
+    expect(sql).toContain('SET "message_order" = 0');
+    expect(sql).toContain('DROP INDEX "private_message_image_uploads_message_id_key"');
+    expect(sql).toContain(
+      'private_message_image_uploads_message_id_message_order_id_idx',
+    );
+    expect(sql).toContain('private_message_image_uploads_message_order_check');
+    expect(sql).not.toMatch(/DROP TABLE|TRUNCATE|DELETE FROM|DROP COLUMN|ALTER COLUMN/i);
+  });
 });
 
 describe('private message persistence events', () => {
@@ -1387,12 +1477,12 @@ describe('private message persistence events', () => {
       $queryRaw: vi.fn(async () => [{ id: randomUUID() }]),
       profileBlock: { count: vi.fn(async () => 0) },
       privateMessageImageUpload: {
-        findFirst: vi.fn(async () => ({
+        findMany: vi.fn(async () => [{
           id: uploadId,
           approvedRef: 'https://cdn.example.test/social/messages/images/a.png?v=1',
           width: 1200,
           height: 900,
-        })),
+        }]),
         updateMany: vi.fn(async () => ({ count: 1 })),
       },
       privateMessage: {
@@ -1481,7 +1571,7 @@ describe('private message persistence events', () => {
     const transaction = {
       $queryRaw: vi.fn(async () => [{ id: randomUUID() }]),
       profileBlock: { count: vi.fn(async () => 0) },
-      privateMessageImageUpload: { findFirst: vi.fn(async () => null) },
+      privateMessageImageUpload: { findMany: vi.fn(async () => []) },
       privateMessage: { findUnique: vi.fn(async () => null) },
     };
     const prisma = {

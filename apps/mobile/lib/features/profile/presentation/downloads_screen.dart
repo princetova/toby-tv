@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
-import '../../../design_system/tokens/app_radius.dart';
+import '../../../design_system/components/surfaces/toby_presentation.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../downloads/application/local_download_manager.dart';
 import '../../downloads/domain/local_download.dart';
@@ -25,59 +25,73 @@ class DownloadsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final downloads = ref.watch(localDownloadManagerProvider);
     final manager = ref.read(localDownloadManagerProvider.notifier);
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.screenHorizontal,
-          AppSpacing.large,
-          AppSpacing.screenHorizontal,
-          120,
-        ),
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Downloads',
-                  style: Theme.of(context).textTheme.headlineMedium,
+    return TobyPresentation(
+      builder: (context) {
+        return ColoredBox(
+          color: context.tobyColors.pageBackground,
+          child: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.screenHorizontal,
+                AppSpacing.large,
+                AppSpacing.screenHorizontal,
+                120,
+              ),
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Downloads',
+                        style: Theme.of(context).textTheme.headlineMedium,
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: const ValueKey('downloads-open-storage'),
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => const SmartStorageScreen(),
+                        ),
+                      ),
+                      icon: const Icon(Icons.storage_rounded),
+                      label: const Text('Storage'),
+                    ),
+                  ],
                 ),
-              ),
-              TextButton.icon(
-                key: const ValueKey('downloads-open-storage'),
-                onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(builder: (_) => const SmartStorageScreen()),
+                const SizedBox(height: AppSpacing.small),
+                const TobySectionIntro(
+                  eyebrow: 'Your offline collection',
+                  title: 'Stories to take with you',
+                  description:
+                      'Ready on your device. Even when you’re offline.',
                 ),
-                icon: const Icon(Icons.storage_rounded),
-                label: const Text('Storage'),
-              ),
-            ],
+                const SizedBox(height: AppSpacing.large),
+                if (!downloads.supported) const _CapabilityNotice(),
+                if (downloads.loading)
+                  const Center(child: CircularProgressIndicator())
+                else if (downloads.error != null)
+                  _DownloadsError(
+                    message: downloads.error!,
+                    onRetry: manager.reload,
+                  )
+                else if (downloads.records.isEmpty)
+                  const _EmptyDownloads()
+                else
+                  for (final item in downloads.records)
+                    _DownloadCard(
+                      key: ValueKey(item.id),
+                      item: item,
+                      manager: manager,
+                      offlineDriverFactory: offlineDriverFactory,
+                      onRetry: () => manager.retry(item.id),
+                      onCancel: () => manager.cancel(item.id),
+                      onDelete: () => _confirmDelete(context, manager, item),
+                    ),
+              ],
+            ),
           ),
-          const SizedBox(height: AppSpacing.small),
-          Text(
-            'Watch saved titles when an offline download is available.',
-            style: TextStyle(color: context.tobyColors.subduedText),
-          ),
-          const SizedBox(height: AppSpacing.large),
-          if (!downloads.supported) const _CapabilityNotice(),
-          if (downloads.loading)
-            const Center(child: CircularProgressIndicator())
-          else if (downloads.error != null)
-            _DownloadsError(message: downloads.error!, onRetry: manager.reload)
-          else if (downloads.records.isEmpty)
-            const _EmptyDownloads()
-          else
-            for (final item in downloads.records)
-              _DownloadCard(
-                key: ValueKey(item.id),
-                item: item,
-                manager: manager,
-                offlineDriverFactory: offlineDriverFactory,
-                onRetry: () => manager.retry(item.id),
-                onCancel: () => manager.cancel(item.id),
-                onDelete: () => _confirmDelete(context, manager, item),
-              ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -115,8 +129,8 @@ class _CapabilityNotice extends StatelessWidget {
     margin: const EdgeInsets.only(bottom: AppSpacing.large),
     padding: const EdgeInsets.all(AppSpacing.medium),
     decoration: BoxDecoration(
-      color: context.tobyColors.infoSurface,
-      borderRadius: BorderRadius.circular(AppRadius.large),
+      color: context.tobyColors.layeredSurface,
+      borderRadius: BorderRadius.circular(12),
     ),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -145,8 +159,8 @@ class _EmptyDownloads extends StatelessWidget {
       children: [
         Icon(
           Icons.download_done_rounded,
-          size: 64,
-          color: context.tobyColors.subduedText,
+          size: 52,
+          color: Theme.of(context).colorScheme.primary,
         ),
         const SizedBox(height: AppSpacing.medium),
         Text(
@@ -155,7 +169,7 @@ class _EmptyDownloads extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.small),
         Text(
-          'Movies saved on this device will appear here.',
+          'Save an available movie from its details page.\nYour offline collection starts there.',
           style: TextStyle(color: context.tobyColors.subduedText),
           textAlign: TextAlign.center,
         ),
@@ -228,12 +242,43 @@ class _DownloadCardState extends State<_DownloadCard> {
     final onCancel = widget.onCancel;
     final onDelete = widget.onDelete;
     return Card(
+      elevation: 0,
+      color: context.tobyColors.layeredSurface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.medium),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(item.title, style: Theme.of(context).textTheme.titleMedium),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 54,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    color: context.tobyColors.elevatedSurface,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    item.status == LocalDownloadStatus.complete
+                        ? Icons.offline_pin_outlined
+                        : Icons.movie_outlined,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      item.title,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 4),
             FutureBuilder<int?>(
               future: _actualBytes,

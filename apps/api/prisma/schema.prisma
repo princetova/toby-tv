@@ -252,31 +252,31 @@ model PrivateConversationParticipant {
 }
 
 model PrivateMessage {
-  id                     String                     @id @default(uuid()) @db.Uuid
-  conversationId         String                     @map("conversation_id") @db.Uuid
-  senderProfileId        String                     @map("sender_profile_id") @db.Uuid
-  clientOperationId      String                     @map("client_operation_id") @db.Uuid
-  type                   PrivateMessageType         @default(TEXT)
-  body                   String                     @db.VarChar(2000)
-  mediaSource            SocialMediaSource?         @map("media_source")
-  mediaId                String?                    @map("media_id") @db.VarChar(128)
-  mediaPreviewRef        String?                    @map("media_preview_ref") @db.VarChar(2048)
-  mediaRef               String?                    @map("media_ref") @db.VarChar(2048)
-  mediaWidth             Int?                       @map("media_width")
-  mediaHeight            Int?                       @map("media_height")
-  mediaAltText           String?                    @map("media_alt_text") @db.VarChar(160)
-  replyToMessageId       String?                    @map("reply_to_message_id") @db.Uuid
-  forwardedFromMessageId String?                    @map("forwarded_from_message_id") @db.Uuid
-  editedAt               DateTime?                  @map("edited_at") @db.Timestamptz(3)
-  deletedForEveryoneAt   DateTime?                  @map("deleted_for_everyone_at") @db.Timestamptz(3)
-  createdAt              DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
-  conversation           PrivateConversation        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  sender                 ViewingProfile             @relation("PrivateMessageSender", fields: [senderProfileId], references: [id], onDelete: Cascade)
-  imageUpload            PrivateMessageImageUpload?
-  replyTo                PrivateMessage?            @relation("PrivateMessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
-  replies                PrivateMessage[]           @relation("PrivateMessageReplies")
-  forwardedFrom          PrivateMessage?            @relation("PrivateMessageForwards", fields: [forwardedFromMessageId], references: [id], onDelete: SetNull)
-  forwards               PrivateMessage[]           @relation("PrivateMessageForwards")
+  id                     String                      @id @default(uuid()) @db.Uuid
+  conversationId         String                      @map("conversation_id") @db.Uuid
+  senderProfileId        String                      @map("sender_profile_id") @db.Uuid
+  clientOperationId      String                      @map("client_operation_id") @db.Uuid
+  type                   PrivateMessageType          @default(TEXT)
+  body                   String                      @db.VarChar(2000)
+  mediaSource            SocialMediaSource?          @map("media_source")
+  mediaId                String?                     @map("media_id") @db.VarChar(128)
+  mediaPreviewRef        String?                     @map("media_preview_ref") @db.VarChar(2048)
+  mediaRef               String?                     @map("media_ref") @db.VarChar(2048)
+  mediaWidth             Int?                        @map("media_width")
+  mediaHeight            Int?                        @map("media_height")
+  mediaAltText           String?                     @map("media_alt_text") @db.VarChar(160)
+  replyToMessageId       String?                     @map("reply_to_message_id") @db.Uuid
+  forwardedFromMessageId String?                     @map("forwarded_from_message_id") @db.Uuid
+  editedAt               DateTime?                   @map("edited_at") @db.Timestamptz(3)
+  deletedForEveryoneAt   DateTime?                   @map("deleted_for_everyone_at") @db.Timestamptz(3)
+  createdAt              DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  conversation           PrivateConversation         @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender                 ViewingProfile              @relation("PrivateMessageSender", fields: [senderProfileId], references: [id], onDelete: Cascade)
+  imageUploads           PrivateMessageImageUpload[]
+  replyTo                PrivateMessage?             @relation("PrivateMessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
+  replies                PrivateMessage[]            @relation("PrivateMessageReplies")
+  forwardedFrom          PrivateMessage?             @relation("PrivateMessageForwards", fields: [forwardedFromMessageId], references: [id], onDelete: SetNull)
+  forwards               PrivateMessage[]            @relation("PrivateMessageForwards")
   reactions              PrivateMessageReaction[]
   preferences            PrivateMessagePreference[]
 
@@ -338,7 +338,8 @@ model PrivateMessageImageUpload {
   approvedAt          DateTime?       @map("approved_at") @db.Timestamptz(3)
   cancelledAt         DateTime?       @map("cancelled_at") @db.Timestamptz(3)
   usedAt              DateTime?       @map("used_at") @db.Timestamptz(3)
-  messageId           String?         @unique @map("message_id") @db.Uuid
+  messageId           String?         @map("message_id") @db.Uuid
+  messageOrder        Int?            @map("message_order")
   sender              ViewingProfile  @relation("PrivateImageUploadSender", fields: [senderProfileId], references: [id], onDelete: Cascade)
   recipient           ViewingProfile  @relation("PrivateImageUploadRecipient", fields: [recipientProfileId], references: [id], onDelete: Cascade)
   message             PrivateMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
@@ -346,6 +347,7 @@ model PrivateMessageImageUpload {
   @@index([senderProfileId, expiresAt])
   @@index([recipientProfileId, expiresAt])
   @@index([senderProfileId, recipientProfileId, approvedAt])
+  @@index([messageId, messageOrder, id])
   @@map("private_message_image_uploads")
 }
 

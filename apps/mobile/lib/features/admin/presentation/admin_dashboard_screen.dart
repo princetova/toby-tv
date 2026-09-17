@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../design_system/components/surfaces/toby_presentation.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../application/admin_controller.dart';
@@ -72,237 +73,251 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final dashboard = ref.watch(adminDashboardProvider);
-    return Scaffold(
-      key: const ValueKey('admin-theme-surface'),
-      backgroundColor: context.tobyColors.pageBackground,
-      appBar: AppBar(
-        title: const Text(
-          'TOBY TV Admin',
-          style: TextStyle(fontWeight: FontWeight.w800),
-        ),
-        actions: [
-          if (dashboard.asData?.value.role == AdminRole.superAdmin)
-            IconButton(
-              key: const ValueKey('admin-publish-announcement'),
-              tooltip: 'Publish announcement',
-              onPressed: () => showAnnouncementDialog(context),
-              icon: const Icon(Icons.campaign_outlined),
+    return TobyPresentation(
+      builder: (context) {
+        return Scaffold(
+          key: const ValueKey('admin-theme-surface'),
+          backgroundColor: context.tobyColors.pageBackground,
+          appBar: AppBar(
+            title: Text(
+              MediaQuery.sizeOf(context).width < 600
+                  ? 'Admin'
+                  : 'TOBY TV Admin',
+              style: const TextStyle(fontWeight: FontWeight.w800),
             ),
-          if (dashboard.asData?.value.role == AdminRole.superAdmin)
-            IconButton(
-              key: const ValueKey('admin-community-entry'),
-              tooltip: 'Community micro-review tags',
-              onPressed: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(
-                  builder: (_) => const AdminMicroReviewTagsScreen(),
+            actions: [
+              if (dashboard.asData?.value.role == AdminRole.superAdmin)
+                IconButton(
+                  key: const ValueKey('admin-publish-announcement'),
+                  tooltip: 'Publish announcement',
+                  onPressed: () => showAnnouncementDialog(context),
+                  icon: const Icon(Icons.campaign_outlined),
                 ),
+              if (dashboard.asData?.value.role == AdminRole.superAdmin)
+                IconButton(
+                  key: const ValueKey('admin-community-entry'),
+                  tooltip: 'Community micro-review tags',
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => const AdminMicroReviewTagsScreen(),
+                    ),
+                  ),
+                  icon: const Icon(Icons.people_alt_outlined),
+                ),
+              if (dashboard.asData?.value.role == AdminRole.superAdmin)
+                IconButton(
+                  key: const ValueKey('admin-mood-vibes-entry'),
+                  tooltip: 'Catalogue discovery Mood & Vibes',
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => const AdminMoodVibesScreen(),
+                    ),
+                  ),
+                  icon: const Icon(Icons.auto_awesome_outlined),
+                ),
+              if (dashboard.asData?.value.role == AdminRole.superAdmin)
+                IconButton(
+                  key: const ValueKey('admin-reports-entry'),
+                  tooltip: 'Comment reports',
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => const CommentReportsScreen(),
+                    ),
+                  ),
+                  icon: const Icon(Icons.flag_outlined),
+                ),
+              IconButton(
+                tooltip: 'Refresh dashboard',
+                onPressed: _reload,
+                icon: const Icon(Icons.refresh_rounded),
               ),
-              icon: const Icon(Icons.people_alt_outlined),
-            ),
-          if (dashboard.asData?.value.role == AdminRole.superAdmin)
-            IconButton(
-              key: const ValueKey('admin-mood-vibes-entry'),
-              tooltip: 'Catalogue discovery Mood & Vibes',
-              onPressed: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(builder: (_) => const AdminMoodVibesScreen()),
-              ),
-              icon: const Icon(Icons.auto_awesome_outlined),
-            ),
-          if (dashboard.asData?.value.role == AdminRole.superAdmin)
-            TextButton.icon(
-              key: const ValueKey('admin-reports-entry'),
-              onPressed: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(builder: (_) => const CommentReportsScreen()),
-              ),
-              icon: const Icon(Icons.flag_outlined),
-              label: const Text('Reports'),
-            ),
-          IconButton(
-            tooltip: 'Refresh dashboard',
-            onPressed: _reload,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color.alphaBlend(
-                Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
-                context.tobyColors.pageBackground,
-              ),
-              context.tobyColors.pageBackground,
-              context.tobyColors.pageBackground,
             ],
           ),
-        ),
-        child: SafeArea(
-          top: false,
-          child: dashboard.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (_, _) => _AdminError(onRetry: _reload),
-            data: (summary) => RefreshIndicator(
-              onRefresh: () async => _reload(),
-              child: ListView(
-                padding: const EdgeInsets.all(AppSpacing.large),
-                children: [
-                  Text(
-                    'Content operations',
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      color: context.tobyColors.primaryText,
-                      fontWeight: FontWeight.w800,
-                    ),
+          body: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.alphaBlend(
+                    Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: 0.025),
+                    context.tobyColors.pageBackground,
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    _roleLabel(summary.role),
-                    style: TextStyle(color: context.tobyColors.secondaryText),
-                  ),
-                  const SizedBox(height: AppSpacing.large),
-                  _SummaryGrid(counts: summary.counts),
-                  if (summary.role != AdminRole.rightsReviewer) ...[
-                    const SizedBox(height: AppSpacing.extraLarge),
-                    AdminMediaIngestionPanel(
-                      key: ValueKey(
-                        'admin-media-ingestion-$_ingestionPanelRevision',
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: AppSpacing.extraLarge),
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: AppSpacing.medium,
-                    runSpacing: AppSpacing.small,
-                    children: [
-                      Text(
-                        'Catalogue',
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(
-                              color: context.tobyColors.primaryText,
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                      if (summary.role != AdminRole.rightsReviewer)
-                        FilledButton.icon(
-                          key: const ValueKey('admin-new-title'),
-                          onPressed: _createTitle,
-                          icon: const Icon(Icons.add_rounded),
-                          label: const Text('New title'),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.medium),
-                  Wrap(
-                    spacing: AppSpacing.small,
-                    runSpacing: AppSpacing.small,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 360,
-                        child: TextField(
-                          key: const ValueKey('admin-catalogue-search'),
-                          controller: _search,
-                          style: TextStyle(
-                            color: context.tobyColors.primaryText,
-                          ),
-                          textInputAction: TextInputAction.search,
-                          onSubmitted: (_) => _reload(),
-                          decoration: const InputDecoration(
-                            prefixIcon: Icon(Icons.search),
-                            hintText: 'Search titles',
-                          ),
-                        ),
-                      ),
-                      DropdownButton<String?>(
-                        value: _state,
-                        dropdownColor: context.tobyColors.layeredSurface,
-                        hint: const Text('All states'),
-                        items: const [
-                          DropdownMenuItem(
-                            value: null,
-                            child: Text('All states'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'DRAFT',
-                            child: Text('Draft'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'IN_REVIEW',
-                            child: Text('In review'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'APPROVED',
-                            child: Text('Approved'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'PUBLISHED',
-                            child: Text('Published'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'UNPUBLISHED',
-                            child: Text('Unpublished'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'ARCHIVED',
-                            child: Text('Archived'),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          _state = value;
-                          _reload();
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.medium),
-                  FutureBuilder<List<AdminCatalogueItem>>(
-                    future: _catalogue,
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState != ConnectionState.done) {
-                        return const Padding(
-                          padding: EdgeInsets.all(48),
-                          child: Center(child: CircularProgressIndicator()),
-                        );
-                      }
-                      if (snapshot.hasError) {
-                        return _AdminError(onRetry: _reload);
-                      }
-                      final items = snapshot.data ?? const [];
-                      if (items.isEmpty) return const _AdminEmpty();
-                      return LayoutBuilder(
-                        builder: (context, constraints) {
-                          if (constraints.maxWidth >= 760) {
-                            return _CatalogueTable(
-                              items: items,
-                              role: summary.role,
-                              onChanged: _reload,
-                            );
-                          }
-                          return Column(
-                            children: items
-                                .map(
-                                  (item) => _CatalogueCard(
-                                    item: item,
-                                    role: summary.role,
-                                    onChanged: _reload,
-                                  ),
-                                )
-                                .toList(),
-                          );
-                        },
-                      );
-                    },
-                  ),
+                  context.tobyColors.pageBackground,
+                  context.tobyColors.pageBackground,
                 ],
               ),
             ),
+            child: SafeArea(
+              top: false,
+              child: dashboard.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (_, _) => _AdminError(onRetry: _reload),
+                data: (summary) => RefreshIndicator(
+                  onRefresh: () async => _reload(),
+                  child: ListView(
+                    padding: const EdgeInsets.all(AppSpacing.large),
+                    children: [
+                      const TobySectionIntro(
+                        eyebrow: 'Studio',
+                        title: 'Content operations',
+                        description:
+                            'Manage the catalogue. Prepare media. Publish with confidence.',
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _roleLabel(summary.role),
+                        style: TextStyle(
+                          color: context.tobyColors.secondaryText,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.large),
+                      _SummaryGrid(counts: summary.counts),
+                      if (summary.role != AdminRole.rightsReviewer) ...[
+                        const SizedBox(height: AppSpacing.extraLarge),
+                        AdminMediaIngestionPanel(
+                          key: ValueKey(
+                            'admin-media-ingestion-$_ingestionPanelRevision',
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: AppSpacing.extraLarge),
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AppSpacing.medium,
+                        runSpacing: AppSpacing.small,
+                        children: [
+                          Text(
+                            'Catalogue',
+                            style: Theme.of(context).textTheme.headlineSmall
+                                ?.copyWith(
+                                  color: context.tobyColors.primaryText,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                          if (summary.role != AdminRole.rightsReviewer)
+                            FilledButton.icon(
+                              key: const ValueKey('admin-new-title'),
+                              onPressed: _createTitle,
+                              icon: const Icon(Icons.add_rounded),
+                              label: const Text('New title'),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.medium),
+                      Wrap(
+                        spacing: AppSpacing.small,
+                        runSpacing: AppSpacing.small,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 360,
+                            child: TextField(
+                              key: const ValueKey('admin-catalogue-search'),
+                              controller: _search,
+                              style: TextStyle(
+                                color: context.tobyColors.primaryText,
+                              ),
+                              textInputAction: TextInputAction.search,
+                              onSubmitted: (_) => _reload(),
+                              decoration: const InputDecoration(
+                                prefixIcon: Icon(Icons.search),
+                                hintText: 'Search titles',
+                              ),
+                            ),
+                          ),
+                          DropdownButton<String?>(
+                            value: _state,
+                            dropdownColor: context.tobyColors.layeredSurface,
+                            hint: const Text('All states'),
+                            items: const [
+                              DropdownMenuItem(
+                                value: null,
+                                child: Text('All states'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'DRAFT',
+                                child: Text('Draft'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'IN_REVIEW',
+                                child: Text('In review'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'APPROVED',
+                                child: Text('Approved'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'PUBLISHED',
+                                child: Text('Published'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'UNPUBLISHED',
+                                child: Text('Unpublished'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'ARCHIVED',
+                                child: Text('Archived'),
+                              ),
+                            ],
+                            onChanged: (value) {
+                              _state = value;
+                              _reload();
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.medium),
+                      FutureBuilder<List<AdminCatalogueItem>>(
+                        future: _catalogue,
+                        builder: (context, snapshot) {
+                          if (snapshot.connectionState !=
+                              ConnectionState.done) {
+                            return const Padding(
+                              padding: EdgeInsets.all(48),
+                              child: Center(child: CircularProgressIndicator()),
+                            );
+                          }
+                          if (snapshot.hasError) {
+                            return _AdminError(onRetry: _reload);
+                          }
+                          final items = snapshot.data ?? const [];
+                          if (items.isEmpty) return const _AdminEmpty();
+                          return LayoutBuilder(
+                            builder: (context, constraints) {
+                              if (constraints.maxWidth >= 760) {
+                                return _CatalogueTable(
+                                  items: items,
+                                  role: summary.role,
+                                  onChanged: _reload,
+                                );
+                              }
+                              return Column(
+                                children: items
+                                    .map(
+                                      (item) => _CatalogueCard(
+                                        item: item,
+                                        role: summary.role,
+                                        onChanged: _reload,
+                                      ),
+                                    )
+                                    .toList(),
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -328,9 +343,12 @@ class _SummaryGrid extends StatelessWidget {
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = constraints.maxWidth >= 900
+        final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.25;
+        final width = largeText
+            ? constraints.maxWidth
+            : constraints.maxWidth >= 900
             ? (constraints.maxWidth - 48) / 5
-            : constraints.maxWidth >= 520
+            : constraints.maxWidth >= 340
             ? (constraints.maxWidth - 12) / 2
             : constraints.maxWidth;
         return Wrap(
@@ -346,8 +364,7 @@ class _SummaryGrid extends StatelessWidget {
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
                       color: context.tobyColors.layeredSurface,
-                      border: Border.all(color: context.tobyColors.outline),
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
                       children: [

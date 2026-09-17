@@ -6,6 +6,7 @@ import '../../auth/data/firebase_auth_gateway.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../social_media/domain/social_media_asset.dart';
 import '../domain/message_models.dart';
+import 'message_send_timing.dart';
 
 abstract interface class MessageRepository {
   Future<ConversationPage> conversations({String? cursor});
@@ -26,6 +27,12 @@ abstract interface class MessageRepository {
     required String recipientPublicProfileId,
     required String clientOperationId,
     required String imageUploadId,
+    String? replyToMessageId,
+  });
+  Future<PrivateTextMessage> sendImages({
+    required String recipientPublicProfileId,
+    required String clientOperationId,
+    required List<String> imageUploadIds,
     String? replyToMessageId,
   });
   Future<PrivateTextMessage> edit({
@@ -119,7 +126,7 @@ class HttpMessageRepository implements MessageRepository {
         bearerToken: token,
         acceptedStatuses: const {200, 201},
       ),
-    ),
+    ).copyWith(clientOperationId: clientOperationId),
   );
 
   @override
@@ -147,7 +154,7 @@ class HttpMessageRepository implements MessageRepository {
         bearerToken: token,
         acceptedStatuses: const {200, 201},
       ),
-    ),
+    ).copyWith(clientOperationId: clientOperationId),
   );
 
   @override
@@ -170,7 +177,30 @@ class HttpMessageRepository implements MessageRepository {
         bearerToken: token,
         acceptedStatuses: const {200, 201},
       ),
-    ),
+    ).copyWith(clientOperationId: clientOperationId),
+  );
+
+  @override
+  Future<PrivateTextMessage> sendImages({
+    required String recipientPublicProfileId,
+    required String clientOperationId,
+    required List<String> imageUploadIds,
+    String? replyToMessageId,
+  }) => _authorized(
+    (token) async => PrivateTextMessage.fromJson(
+      await _client.post(
+        'messages',
+        {
+          'recipientPublicProfileId': recipientPublicProfileId,
+          'clientOperationId': clientOperationId,
+          'type': 'IMAGE',
+          'imageUploadIds': imageUploadIds,
+          'replyToMessageId': ?replyToMessageId,
+        },
+        bearerToken: token,
+        acceptedStatuses: const {200, 201},
+      ),
+    ).copyWith(clientOperationId: clientOperationId),
   );
 
   @override
@@ -352,11 +382,21 @@ class HttpMessageRepository implements MessageRepository {
   }
 
   Future<T> _authorized<T>(Future<T> Function(String token) request) async {
+    final timing = MessageSendTiming.current;
+    timing?.mark('T3 repository start');
     try {
-      return await request(await _firebase.getIdToken());
+      final token = await _firebase.getIdToken();
+      timing?.mark('T4 token ready');
+      final response = await request(token);
+      timing?.mark('T8 response parsed');
+      return response;
     } on AuthApiException catch (error) {
       if (error.statusCode != 401) rethrow;
-      return request(await _firebase.getIdToken(forceRefresh: true));
+      final token = await _firebase.getIdToken(forceRefresh: true);
+      timing?.mark('T4 token refreshed after 401');
+      final response = await request(token);
+      timing?.mark('T8 response parsed after retry');
+      return response;
     }
   }
 }

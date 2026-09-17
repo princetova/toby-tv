@@ -17,12 +17,14 @@ PrivateTextMessage message(
   PrivateMessageType type = PrivateMessageType.text,
   SocialMediaAsset? media,
   PrivateMessageImageAsset? image,
+  List<PrivateMessageImageAsset> images = const [],
 }) => PrivateTextMessage(
   id: id,
   body: body,
   type: type,
   media: media,
   image: image,
+  images: images,
   createdAt: createdAt ?? DateTime.utc(2026, 9, 4, 12),
   isMine: isMine,
 );
@@ -122,6 +124,7 @@ class FakeMessageRepository implements MessageRepository {
     if (replyToMessageId != null) {
       result = result.copyWith(replyTo: _replyPreview(replyToMessageId));
     }
+    result = result.copyWith(clientOperationId: clientOperationId);
     actionMessages[result.id] = result;
     return result;
   }
@@ -155,6 +158,7 @@ class FakeMessageRepository implements MessageRepository {
     if (replyToMessageId != null) {
       result = result.copyWith(replyTo: _replyPreview(replyToMessageId));
     }
+    result = result.copyWith(clientOperationId: clientOperationId);
     actionMessages[result.id] = result;
     return result;
   }
@@ -192,6 +196,50 @@ class FakeMessageRepository implements MessageRepository {
     if (replyToMessageId != null) {
       result = result.copyWith(replyTo: _replyPreview(replyToMessageId));
     }
+    result = result.copyWith(clientOperationId: clientOperationId);
+    actionMessages[result.id] = result;
+    return result;
+  }
+
+  @override
+  Future<PrivateTextMessage> sendImages({
+    required String recipientPublicProfileId,
+    required String clientOperationId,
+    required List<String> imageUploadIds,
+    String? replyToMessageId,
+  }) async {
+    sendCalls++;
+    operations.add(clientOperationId);
+    sentImageUploads.addAll(imageUploadIds);
+    if (imageUploadIds.length == 1 && onSendImage != null) {
+      var result = await onSendImage!(
+        recipientPublicProfileId,
+        clientOperationId,
+        imageUploadIds.single,
+      );
+      result = result.copyWith(clientOperationId: clientOperationId);
+      actionMessages[result.id] = result;
+      return result;
+    }
+    final assets = [
+      for (final uploadId in imageUploadIds)
+        PrivateMessageImageAsset(
+          uploadId: uploadId,
+          previewRef: 'https://cdn.example.test/$uploadId.png',
+          mediaRef: 'https://cdn.example.test/$uploadId.png',
+          width: 1200,
+          height: 900,
+        ),
+    ];
+    final result = message(
+      'message-$sendCalls',
+      body: '',
+      type: PrivateMessageType.image,
+      image: assets.first,
+      images: assets,
+      isMine: true,
+      createdAt: DateTime.utc(2026, 9, 4, 12, sendCalls),
+    ).copyWith(clientOperationId: clientOperationId);
     actionMessages[result.id] = result;
     return result;
   }

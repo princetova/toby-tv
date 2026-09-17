@@ -63,29 +63,21 @@ Future<Uint8List> resizeProfilePhoto(Uint8List bytes) async {
   if (bytes.isEmpty || bytes.length > 20 * 1024 * 1024) {
     throw avatarUploadFailure;
   }
-  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-  ui.ImageDescriptor? descriptor;
   ui.Codec? codec;
   ui.Image? image;
   try {
-    descriptor = await ui.ImageDescriptor.encoded(buffer);
-    if (descriptor.width > 12000 ||
-        descriptor.height > 12000 ||
-        descriptor.width * descriptor.height > 48000000) {
-      throw avatarUploadFailure;
-    }
-    final scale =
-        512 /
-        (descriptor.width > descriptor.height
-            ? descriptor.width
-            : descriptor.height);
-    codec = await descriptor.instantiateCodec(
-      targetWidth: scale < 1
-          ? (descriptor.width * scale).round().clamp(1, 512)
-          : descriptor.width,
-      targetHeight: scale < 1
-          ? (descriptor.height * scale).round().clamp(1, 512)
-          : descriptor.height,
+    codec = await ui.instantiateImageCodecWithSize(
+      await ui.ImmutableBuffer.fromUint8List(bytes),
+      getTargetSize: (width, height) {
+        if (width > 12000 || height > 12000 || width * height > 48000000) {
+          throw avatarUploadFailure;
+        }
+        final scale = 512 / (width > height ? width : height);
+        return ui.TargetImageSize(
+          width: scale < 1 ? (width * scale).round().clamp(1, 512) : width,
+          height: scale < 1 ? (height * scale).round().clamp(1, 512) : height,
+        );
+      },
     );
     image = (await codec.getNextFrame()).image;
     final encoded = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -99,8 +91,6 @@ Future<Uint8List> resizeProfilePhoto(Uint8List bytes) async {
   } finally {
     image?.dispose();
     codec?.dispose();
-    descriptor?.dispose();
-    buffer.dispose();
   }
 }
 

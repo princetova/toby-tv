@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../design_system/components/surfaces/toby_presentation.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../application/admin_controller.dart';
 import '../domain/admin_models.dart';
@@ -68,150 +69,158 @@ class _AdminTitleEditorScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Title operations'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh title',
-            onPressed: _reload,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
-      body: FutureBuilder<(AdminTitleDetail, List<AdminAuditEvent>)>(
-        future: _data,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError || snapshot.data == null) {
-            return Center(
-              child: FilledButton(
+    return TobyPresentation(
+      builder: (context) {
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Title operations'),
+            actions: [
+              IconButton(
+                tooltip: 'Refresh title',
                 onPressed: _reload,
-                child: const Text('Retry'),
+                icon: const Icon(Icons.refresh_rounded),
               ),
-            );
-          }
-          final (title, audit) = snapshot.data!;
-          return AbsorbPointer(
-            absorbing: _busy,
-            child: ListView(
-              padding: const EdgeInsets.all(AppSpacing.large),
-              children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  runSpacing: 12,
-                  children: [
-                    SizedBox(
-                      width: 620,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title.title,
-                            style: Theme.of(context).textTheme.headlineMedium
-                                ?.copyWith(
-                                  color: context.tobyColors.primaryText,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '${title.releaseYear} • ${title.maturityRating}',
-                            style: TextStyle(
-                              color: context.tobyColors.secondaryText,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    _StatusChip(value: title.state),
-                  ],
-                ),
-                if (_busy)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 12),
-                    child: LinearProgressIndicator(),
+            ],
+          ),
+          body: FutureBuilder<(AdminTitleDetail, List<AdminAuditEvent>)>(
+            future: _data,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError || snapshot.data == null) {
+                return Center(
+                  child: FilledButton(
+                    onPressed: _reload,
+                    child: const Text('Retry'),
                   ),
-                const SizedBox(height: AppSpacing.extraLarge),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final wide = constraints.maxWidth >= 860;
-                    final metadata = _MetadataPanel(
+                );
+              }
+              final (title, audit) = snapshot.data!;
+              return AbsorbPointer(
+                absorbing: _busy,
+                child: ListView(
+                  padding: const EdgeInsets.all(AppSpacing.large),
+                  children: [
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      runSpacing: 12,
+                      children: [
+                        SizedBox(
+                          width: 620,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title.title,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineMedium
+                                    ?.copyWith(
+                                      color: context.tobyColors.primaryText,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                '${title.releaseYear} • ${title.maturityRating}',
+                                style: TextStyle(
+                                  color: context.tobyColors.secondaryText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        _StatusChip(value: title.state),
+                      ],
+                    ),
+                    if (_busy)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 12),
+                        child: LinearProgressIndicator(),
+                      ),
+                    const SizedBox(height: AppSpacing.extraLarge),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final wide = constraints.maxWidth >= 860;
+                        final metadata = _MetadataPanel(
+                          title: title,
+                          editable: widget.role != AdminRole.rightsReviewer,
+                          onSave: (input) => _run(
+                            () => ref
+                                .read(adminRepositoryProvider)
+                                .updateMetadata(title.id, input),
+                          ),
+                        );
+                        final rights = _RightsPanel(
+                          title: title,
+                          role: widget.role,
+                          onCreate: () => _showRightsForm(title),
+                          onLifecycle: (action, input) =>
+                              _confirmAndRun(title, action, input),
+                        );
+                        if (!wide) {
+                          return Column(
+                            children: [
+                              metadata,
+                              const SizedBox(height: 18),
+                              rights,
+                            ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: metadata),
+                            const SizedBox(width: 18),
+                            Expanded(child: rights),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.extraLarge),
+                    if (widget.role == AdminRole.superAdmin) ...[
+                      AdminTitleMoodVibesPanel(
+                        titleId: title.id,
+                        onChanged: _reload,
+                      ),
+                      const SizedBox(height: AppSpacing.extraLarge),
+                    ],
+                    AdminArtworkPanel(
                       title: title,
                       editable: widget.role != AdminRole.rightsReviewer,
-                      onSave: (input) => _run(
-                        () => ref
-                            .read(adminRepositoryProvider)
-                            .updateMetadata(title.id, input),
+                      onChanged: _reload,
+                    ),
+                    const SizedBox(height: AppSpacing.extraLarge),
+                    AdminCaptionsPanel(
+                      titleId: title.id,
+                      editable: widget.role != AdminRole.rightsReviewer,
+                    ),
+                    const SizedBox(height: AppSpacing.extraLarge),
+                    Text(
+                      'Immutable audit timeline',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: context.tobyColors.primaryText,
+                        fontWeight: FontWeight.w700,
                       ),
-                    );
-                    final rights = _RightsPanel(
-                      title: title,
-                      role: widget.role,
-                      onCreate: () => _showRightsForm(title),
-                      onLifecycle: (action, input) =>
-                          _confirmAndRun(title, action, input),
-                    );
-                    if (!wide) {
-                      return Column(
-                        children: [
-                          metadata,
-                          const SizedBox(height: 18),
-                          rights,
-                        ],
-                      );
-                    }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: metadata),
-                        const SizedBox(width: 18),
-                        Expanded(child: rights),
-                      ],
-                    );
-                  },
+                    ),
+                    const SizedBox(height: 12),
+                    if (audit.isEmpty)
+                      Text(
+                        'No administrative actions have been recorded.',
+                        style: TextStyle(
+                          color: context.tobyColors.secondaryText,
+                        ),
+                      )
+                    else
+                      ...audit.map((event) => _AuditTile(event: event)),
+                  ],
                 ),
-                const SizedBox(height: AppSpacing.extraLarge),
-                if (widget.role == AdminRole.superAdmin) ...[
-                  AdminTitleMoodVibesPanel(
-                    titleId: title.id,
-                    onChanged: _reload,
-                  ),
-                  const SizedBox(height: AppSpacing.extraLarge),
-                ],
-                AdminArtworkPanel(
-                  title: title,
-                  editable: widget.role != AdminRole.rightsReviewer,
-                  onChanged: _reload,
-                ),
-                const SizedBox(height: AppSpacing.extraLarge),
-                AdminCaptionsPanel(
-                  titleId: title.id,
-                  editable: widget.role != AdminRole.rightsReviewer,
-                ),
-                const SizedBox(height: AppSpacing.extraLarge),
-                Text(
-                  'Immutable audit timeline',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: context.tobyColors.primaryText,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (audit.isEmpty)
-                  Text(
-                    'No administrative actions have been recorded.',
-                    style: TextStyle(color: context.tobyColors.secondaryText),
-                  )
-                else
-                  ...audit.map((event) => _AuditTile(event: event)),
-              ],
-            ),
-          );
-        },
-      ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
@@ -622,8 +631,7 @@ class _Panel extends StatelessWidget {
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
       color: context.tobyColors.layeredSurface,
-      border: Border.all(color: context.tobyColors.outline),
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(12),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,

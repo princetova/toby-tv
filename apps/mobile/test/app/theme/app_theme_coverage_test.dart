@@ -70,13 +70,19 @@ void main() {
         ),
       );
       await tester.pump();
+      final moreSurface = tester
+          .widget<Material>(
+            find.byKey(const ValueKey('more-sheet-theme-surface')),
+          )
+          .color!;
+      expect(moreSurface.a, lessThan(1));
       expect(
-        tester
-            .widget<Material>(
-              find.byKey(const ValueKey('more-sheet-theme-surface')),
-            )
-            .color,
-        tokens.layeredSurface,
+        moreSurface.computeLuminance(),
+        testCase.$1 == 'Dark' ? lessThan(0.02) : greaterThan(0.8),
+      );
+      expect(
+        find.byKey(const ValueKey('more-sheet-backdrop-filter')),
+        findsOneWidget,
       );
 
       await _pumpDiscovery(tester, theme, const SearchScreen());
@@ -86,7 +92,9 @@ void main() {
               find.byKey(const ValueKey('search-theme-surface')),
             )
             .color,
-        tokens.pageBackground,
+        Theme.of(
+          tester.element(find.byKey(const ValueKey('search-theme-surface'))),
+        ).extension<TobySemanticColors>()!.pageBackground,
       );
 
       await _pumpDiscovery(tester, theme, const MyListScreen(onExplore: _noop));
@@ -115,7 +123,9 @@ void main() {
               find.byKey(const ValueKey('account-theme-surface')),
             )
             .backgroundColor,
-        tokens.pageBackground,
+        Theme.of(
+          tester.element(find.byKey(const ValueKey('account-theme-surface'))),
+        ).extension<TobySemanticColors>()!.pageBackground,
       );
 
       await tester.pumpWidget(

@@ -11,6 +11,7 @@ import 'package:toby_tv/features/mood_vibes/domain/mood_vibe_models.dart';
 import 'package:toby_tv/features/mood_vibes/presentation/mood_vibe_discovery_screen.dart';
 
 import '../catalogue/catalogue_test_repository.dart';
+import '../../support/ui_capture.dart';
 
 const rain = MoodVibe(
   id: 'vibe-rain',
@@ -104,13 +105,18 @@ Widget testApp(Widget child, FakeMoodVibeDiscoveryRepository repository) =>
           FakeCatalogueRepository(items: const [bigBuckBunny, lumenDrift]),
         ),
       ],
-      child: MaterialApp(theme: AppTheme.dark, home: child),
+      child: MaterialApp(
+        theme: AppTheme.dark,
+        builder: captureBuilder,
+        home: child,
+      ),
     );
 
 void main() {
   testWidgets('Home entry opens the enabled Mood & Vibe browser', (
     tester,
   ) async {
+    prepareUiCapture(tester);
     final repository = FakeMoodVibeDiscoveryRepository();
     await tester.pumpWidget(
       testApp(
@@ -125,6 +131,7 @@ void main() {
     expect(find.text('Rainy Night'), findsOneWidget);
     expect(find.text('Mind-Bending'), findsOneWidget);
     expect(repository.vocabularyCalls, 1);
+    await captureUi(tester, 'mood-browser');
   });
 
   testWidgets('Vocabulary error exposes Retry without affecting Home', (
@@ -324,7 +331,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.byType(GridView), findsOneWidget);
+    expect(
+      find.byKey(const PageStorageKey('mood-vibe-browser-grid')),
+      findsOneWidget,
+    );
+    await tester.scrollUntilVisible(find.text('Rainy Night'), 200);
+    await tester.pumpAndSettle();
+    expect(find.text('Rainy Night').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 

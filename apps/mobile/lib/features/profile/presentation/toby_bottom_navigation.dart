@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
@@ -23,12 +25,14 @@ class TobyBottomNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final navigationColor = context.tobyColors.navigationBackground.withValues(
+      alpha: scheme.brightness == Brightness.dark ? 0.78 : 0.86,
+    );
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.fromLTRB(10, 0, 10, 9),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: context.tobyColors.navigationBackground,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: context.tobyColors.subtleBorder.withValues(alpha: 0.72),
@@ -43,24 +47,31 @@ class TobyBottomNavigation extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(18),
-          child: SizedBox(
-            height: 66,
-            child: Material(
-              color: Colors.transparent,
-              child: Row(
-                children: [
-                  for (var index = 0; index < _items.length; index++)
-                    Expanded(
-                      child: _NavigationItem(
-                        icon: currentIndex == index
-                            ? _items[index].$2
-                            : _items[index].$1,
-                        label: _items[index].$3,
-                        selected: currentIndex == index,
-                        onTap: () => onSelected(index),
-                      ),
-                    ),
-                ],
+          child: BackdropFilter(
+            key: const ValueKey('toby-bottom-navigation-blur'),
+            filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            child: ColoredBox(
+              color: navigationColor,
+              child: SizedBox(
+                height: 66,
+                child: Material(
+                  color: Colors.transparent,
+                  child: Row(
+                    children: [
+                      for (var index = 0; index < _items.length; index++)
+                        Expanded(
+                          child: _NavigationItem(
+                            icon: currentIndex == index
+                                ? _items[index].$2
+                                : _items[index].$1,
+                            label: _items[index].$3,
+                            selected: currentIndex == index,
+                            onTap: () => onSelected(index),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

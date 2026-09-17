@@ -134,6 +134,43 @@ void main() {
     },
   );
 
+  test('grouped IMAGE send submits one ordered upload-ID array', () async {
+    const firstId = '11111111-1111-4111-8111-111111111111';
+    const secondId = '22222222-2222-4222-8222-222222222222';
+    final repository = HttpMessageRepository(
+      AuthApiClient(
+        client: MockClient((request) async {
+          expect(jsonDecode(request.body), {
+            'recipientPublicProfileId': 'public-b',
+            'clientOperationId': 'gallery-operation-v4',
+            'type': 'IMAGE',
+            'imageUploadIds': [firstId, secondId],
+          });
+          expect(request.body, isNot(contains('mediaRef')));
+          expect(request.body, isNot(contains('filePath')));
+          return http.Response(
+            '{"id":"message-gallery","type":"IMAGE","body":null,"media":null,"image":{"uploadId":"$firstId","previewRef":"https://cdn.example.test/one.png?v=1","mediaRef":"https://cdn.example.test/one.png?v=1","width":1200,"height":900,"altText":"Photo"},"images":[{"uploadId":"$firstId","previewRef":"https://cdn.example.test/one.png?v=1","mediaRef":"https://cdn.example.test/one.png?v=1","width":1200,"height":900,"altText":"Photo"},{"uploadId":"$secondId","previewRef":"https://cdn.example.test/two.png?v=1","mediaRef":"https://cdn.example.test/two.png?v=1","width":900,"height":1200,"altText":"Photo"}],"createdAt":"2026-09-12T12:00:00.000Z","isMine":true}',
+            201,
+          );
+        }),
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      _FirebaseFixture(),
+    );
+
+    final confirmed = await repository.sendImages(
+      recipientPublicProfileId: 'public-b',
+      clientOperationId: 'gallery-operation-v4',
+      imageUploadIds: const [firstId, secondId],
+    );
+
+    expect(confirmed.images.map((image) => image.uploadId), [
+      firstId,
+      secondId,
+    ]);
+    expect(confirmed.clientOperationId, 'gallery-operation-v4');
+  });
+
   for (final status in [401, 403, 404, 500]) {
     test('$status refreshes Firebase only for one 401 retry', () async {
       final firebase = _FirebaseFixture();

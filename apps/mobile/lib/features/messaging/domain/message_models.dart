@@ -2,6 +2,8 @@ import '../../social_media/domain/social_media_asset.dart';
 
 enum PrivateMessageType { text, image, gif, sticker }
 
+enum PrivateMessageDeliveryState { pending, sent, failed }
+
 class PrivateMessageImageAsset {
   const PrivateMessageImageAsset({
     required this.uploadId,
@@ -69,10 +71,12 @@ class PrivateTextMessage {
     required this.id,
     required this.createdAt,
     required this.isMine,
+    this.clientOperationId,
     this.type = PrivateMessageType.text,
     this.body = '',
     this.media,
     this.image,
+    this.images = const [],
     this.replyTo,
     this.editedAt,
     this.deletedForEveryone = false,
@@ -81,13 +85,16 @@ class PrivateTextMessage {
     this.myReaction,
     this.starred = false,
     this.pinned = false,
+    this.deliveryState = PrivateMessageDeliveryState.sent,
   });
 
   final String id;
+  final String? clientOperationId;
   final PrivateMessageType type;
   final String body;
   final SocialMediaAsset? media;
   final PrivateMessageImageAsset? image;
+  final List<PrivateMessageImageAsset> images;
   final PrivateMessageReplyPreview? replyTo;
   final DateTime? editedAt;
   final bool deletedForEveryone;
@@ -96,6 +103,7 @@ class PrivateTextMessage {
   final String? myReaction;
   final bool starred;
   final bool pinned;
+  final PrivateMessageDeliveryState deliveryState;
   final DateTime createdAt;
   final bool isMine;
 
@@ -116,12 +124,20 @@ class PrivateTextMessage {
         : PrivateMessageImageAsset.fromJson(
             json['image'] as Map<String, dynamic>,
           );
+    final images = (json['images'] as List? ?? const [])
+        .map(
+          (value) =>
+              PrivateMessageImageAsset.fromJson(value as Map<String, dynamic>),
+        )
+        .toList(growable: false);
     final deletedForEveryone = json['deletedForEveryone'] as bool? ?? false;
     if (!deletedForEveryone &&
         ((type == PrivateMessageType.text &&
                 (body.isEmpty || media != null || image != null)) ||
             (type == PrivateMessageType.image &&
-                (body.isNotEmpty || media != null || image == null)) ||
+                (body.isNotEmpty ||
+                    media != null ||
+                    (image == null && images.isEmpty))) ||
             ((type == PrivateMessageType.gif ||
                     type == PrivateMessageType.sticker) &&
                 (body.isNotEmpty ||
@@ -135,10 +151,12 @@ class PrivateTextMessage {
     }
     return PrivateTextMessage(
       id: json['id'] as String,
+      clientOperationId: json['clientOperationId'] as String?,
       type: type,
       body: body,
       media: media,
       image: image,
+      images: images.isEmpty && image != null ? [image] : images,
       replyTo: json['replyTo'] == null
           ? null
           : PrivateMessageReplyPreview.fromJson(
@@ -173,6 +191,7 @@ class PrivateTextMessage {
   };
 
   PrivateTextMessage copyWith({
+    String? clientOperationId,
     String? body,
     PrivateMessageReplyPreview? replyTo,
     bool clearReply = false,
@@ -184,12 +203,15 @@ class PrivateTextMessage {
     bool clearMyReaction = false,
     bool? starred,
     bool? pinned,
+    PrivateMessageDeliveryState? deliveryState,
   }) => PrivateTextMessage(
     id: id,
+    clientOperationId: clientOperationId ?? this.clientOperationId,
     type: type,
     body: body ?? this.body,
     media: deletedForEveryone == true ? null : media,
     image: deletedForEveryone == true ? null : image,
+    images: deletedForEveryone == true ? const [] : images,
     replyTo: clearReply ? null : replyTo ?? this.replyTo,
     editedAt: editedAt ?? this.editedAt,
     deletedForEveryone: deletedForEveryone ?? this.deletedForEveryone,
@@ -198,6 +220,7 @@ class PrivateTextMessage {
     myReaction: clearMyReaction ? null : myReaction ?? this.myReaction,
     starred: starred ?? this.starred,
     pinned: pinned ?? this.pinned,
+    deliveryState: deliveryState ?? this.deliveryState,
     createdAt: createdAt,
     isMine: isMine,
   );

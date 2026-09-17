@@ -34,6 +34,7 @@ const profileSelect = {
 
 const messageSelect = {
   id: true,
+  clientOperationId: true,
   conversationId: true,
   senderProfileId: true,
   type: true,
@@ -50,6 +51,15 @@ const messageSelect = {
   editedAt: true,
   deletedForEveryoneAt: true,
   createdAt: true,
+  imageUploads: {
+    orderBy: { messageOrder: 'asc' as const },
+    select: {
+      id: true,
+      approvedRef: true,
+      width: true,
+      height: true,
+    },
+  },
 } as const;
 
 @Injectable()
@@ -189,11 +199,13 @@ export class PrismaMessageStore implements MessageStore {
       );
       if (!permitted) throw new MessagingPermissionDeniedError();
 
-      const imageUpload =
-        input.content.type === 'IMAGE' && input.content.imageUploadId
-          ? await transaction.privateMessageImageUpload.findFirst({
+      const requestedImageUploadIds = input.content.imageUploadIds ??
+        (input.content.imageUploadId ? [input.content.imageUploadId] : []);
+      const imageUploads =
+        input.content.type === 'IMAGE' && requestedImageUploadIds.length > 0
+          ? await transaction.privateMessageImageUpload.findMany({
               where: {
-                id: input.content.imageUploadId,
+                id: { in: requestedImageUploadIds },
                 senderProfileId: input.senderId,
                 recipientProfileId: input.recipientId,
                 approvedAt: { not: null },
@@ -211,10 +223,18 @@ export class PrismaMessageStore implements MessageStore {
                 height: true,
               },
             })
-          : null;
-      if (input.content.type === 'IMAGE' && !imageUpload) {
+          : [];
+      if (
+        input.content.type === 'IMAGE' &&
+        imageUploads.length !== requestedImageUploadIds.length
+      ) {
         throw new MessageImageUnavailableError();
       }
+      const imageUploadsById = new Map(imageUploads.map((upload) => [upload.id, upload]));
+      const orderedImageUploads = requestedImageUploadIds.map(
+        (id) => imageUploadsById.get(id)!,
+      );
+      const primaryImageUpload = orderedImageUploads[0];
 
       const conversation = await transaction.privateConversation.upsert({
         where: { profileLowId_profileHighId: pair },
@@ -256,14 +276,14 @@ export class PrismaMessageStore implements MessageStore {
           body: input.content.body,
           replyToMessageId: input.content.replyToMessageId ?? null,
           forwardedFromMessageId: input.content.forwardedFromMessageId ?? null,
-          ...(input.content.type === 'IMAGE' && imageUpload
+          ...(input.content.type === 'IMAGE' && primaryImageUpload
             ? {
                 mediaSource: null,
-                mediaId: imageUpload.id,
-                mediaPreviewRef: imageUpload.approvedRef!,
-                mediaRef: imageUpload.approvedRef!,
-                mediaWidth: imageUpload.width!,
-                mediaHeight: imageUpload.height!,
+                mediaId: primaryImageUpload.id,
+                mediaPreviewRef: primaryImageUpload.approvedRef!,
+                mediaRef: primaryImageUpload.approvedRef!,
+                mediaWidth: primaryImageUpload.width!,
+                mediaHeight: primaryImageUpload.height!,
                 mediaAltText: 'Photo',
               }
             : input.content.media
@@ -287,22 +307,34 @@ export class PrismaMessageStore implements MessageStore {
           },
         },
       });
-      this.assertSameOperation(message, pair, this.identity(input.content));
+      const isNewMessage = message.id === messageId;
+      this.assertSameOperation(
+        {
+          ...message,
+          imageUploads: isNewMessage
+            ? requestedImageUploadIds.map((id) => ({ id }))
+            : (message.imageUploads ?? []),
+        },
+        pair,
+        this.identity(input.content),
+      );
       let notification = null;
-      if (message.id === messageId) {
-        if (imageUpload) {
-          const claimed = await transaction.privateMessageImageUpload.updateMany({
-            where: {
-              id: imageUpload.id,
-              senderProfileId: input.senderId,
-              recipientProfileId: input.recipientId,
-              usedAt: null,
-              cancelledAt: null,
-              messageId: null,
-            },
-            data: { usedAt: input.now, messageId: message.id },
-          });
-          if (claimed.count !== 1) throw new MessageImageUnavailableError();
+      if (isNewMessage) {
+        if (orderedImageUploads.length > 0) {
+          for (const [messageOrder, uploadId] of requestedImageUploadIds.entries()) {
+            const claimed = await transaction.privateMessageImageUpload.updateMany({
+              where: {
+                id: uploadId,
+                senderProfileId: input.senderId,
+                recipientProfileId: input.recipientId,
+                usedAt: null,
+                cancelledAt: null,
+                messageId: null,
+              },
+              data: { usedAt: input.now, messageId: message.id, messageOrder },
+            });
+            if (claimed.count !== 1) throw new MessageImageUnavailableError();
+          }
         }
         await transaction.privateConversation.update({
           where: { id: conversation.id },
@@ -337,8 +369,11 @@ export class PrismaMessageStore implements MessageStore {
         conversation.id,
         input.recipientId,
       );
+      const resolvedMessage = orderedImageUploads.length > 0
+        ? { ...message, imageUploads: orderedImageUploads }
+        : message;
       return {
-        message: this.mapMessage(message, input.senderId),
+        message: this.mapMessage(resolvedMessage, input.senderId),
         created: message.id === messageId,
         recipientUnreadCount: unread.conversation,
         recipientTotalUnreadCount: unread.total,
@@ -1015,6 +1050,7 @@ export class PrismaMessageStore implements MessageStore {
       body: string;
       mediaSource: string | null;
       mediaId: string | null;
+      imageUploads: { id: string }[];
       replyToMessageId: string | null;
       forwardedFromMessageId: string | null;
       conversation: { profileLowId: string; profileHighId: string };
@@ -1027,6 +1063,7 @@ export class PrismaMessageStore implements MessageStore {
       message.body !== identity.body ||
       message.mediaSource !== identity.mediaSource ||
       message.mediaId !== identity.mediaId ||
+      !this.sameImageUploads(message.imageUploads, identity.imageUploadIds ?? []) ||
       message.replyToMessageId !== (identity.replyToMessageId ?? null) ||
       message.forwardedFromMessageId !==
         (identity.forwardedFromMessageId ?? null) ||
@@ -1037,12 +1074,21 @@ export class PrismaMessageStore implements MessageStore {
     }
   }
 
+  private sameImageUploads(actual: { id: string }[], expected: string[]) {
+    if (actual.length !== expected.length) return false;
+    const actualIds = new Set(actual.map((upload) => upload.id));
+    return expected.every((id) => actualIds.has(id));
+  }
+
   private identity(content: PrivateMessageContent): PrivateMessageIdentity {
+    const imageUploadIds = content.imageUploadIds ??
+      (content.imageUploadId ? [content.imageUploadId] : []);
     return {
       type: content.type,
       body: content.body,
       mediaSource: content.media?.source ?? null,
-      mediaId: content.imageUploadId ?? content.media?.mediaId ?? null,
+      mediaId: imageUploadIds[0] ?? content.media?.mediaId ?? null,
+      imageUploadIds,
       replyToMessageId: content.replyToMessageId ?? null,
       forwardedFromMessageId: content.forwardedFromMessageId ?? null,
     };
@@ -1050,6 +1096,7 @@ export class PrismaMessageStore implements MessageStore {
 
   private mapMessage(message: {
     id: string;
+    clientOperationId: string;
     conversationId: string;
     senderProfileId: string;
     type: string;
@@ -1066,6 +1113,12 @@ export class PrismaMessageStore implements MessageStore {
     editedAt: Date | null;
     deletedForEveryoneAt: Date | null;
     createdAt: Date;
+    imageUploads?: {
+      id: string;
+      approvedRef: string | null;
+      width: number | null;
+      height: number | null;
+    }[];
     reactions?: { profileId: string; reaction: string }[];
     preferences?: { profileId: string; starredAt: Date | null; pinnedAt: Date | null }[];
     replyTo?: {
@@ -1122,6 +1175,7 @@ export class PrismaMessageStore implements MessageStore {
     if (deleted) {
       return {
         id: message.id,
+        clientOperationId: message.clientOperationId,
         conversationId: message.conversationId,
         senderProfileId: message.senderProfileId,
         type: message.type as PrivateMessageRecord['type'],
@@ -1135,6 +1189,7 @@ export class PrismaMessageStore implements MessageStore {
     if (message.type === 'TEXT') {
       return {
         id: message.id,
+        clientOperationId: message.clientOperationId,
         conversationId: message.conversationId,
         senderProfileId: message.senderProfileId,
         type: 'TEXT',
@@ -1156,6 +1211,7 @@ export class PrismaMessageStore implements MessageStore {
     ) {
       return {
         id: message.id,
+        clientOperationId: message.clientOperationId,
         conversationId: message.conversationId,
         senderProfileId: message.senderProfileId,
         type: 'IMAGE',
@@ -1169,6 +1225,21 @@ export class PrismaMessageStore implements MessageStore {
           height: message.mediaHeight,
           ...(message.mediaAltText ? { altText: message.mediaAltText } : {}),
         },
+        images: (message.imageUploads ?? [])
+          .filter(
+            (upload) =>
+              upload.approvedRef !== null &&
+              upload.width !== null &&
+              upload.height !== null,
+          )
+          .map((upload) => ({
+            uploadId: upload.id,
+            previewRef: upload.approvedRef!,
+            mediaRef: upload.approvedRef!,
+            width: upload.width!,
+            height: upload.height!,
+            altText: 'Photo',
+          })),
         createdAt: message.createdAt,
         ...common,
       };
@@ -1187,6 +1258,7 @@ export class PrismaMessageStore implements MessageStore {
     }
     return {
       id: message.id,
+      clientOperationId: message.clientOperationId,
       conversationId: message.conversationId,
       senderProfileId: message.senderProfileId,
       type: message.type,

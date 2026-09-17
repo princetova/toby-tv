@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../design_system/components/surfaces/toby_presentation.dart';
 import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../catalogue/domain/catalogue_models.dart';
@@ -54,91 +55,97 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      key: const ValueKey('search-theme-surface'),
-      color: Theme.of(context).scaffoldBackgroundColor,
-      child: CatalogueArtworkRefreshScope(
-        onRetry: () => ref.read(catalogueSearchProvider.notifier).retry(),
-        child: SafeArea(
-          bottom: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.screenHorizontal,
-                  AppSpacing.large,
-                  AppSpacing.screenHorizontal,
-                  AppSpacing.small,
-                ),
-                child: Text(
-                  'Search',
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenHorizontal,
-                ),
-                child: TextField(
-                  key: const ValueKey('catalogue-search-field'),
-                  controller: _controller,
-                  onChanged: _queueSearch,
-                  onSubmitted: _search,
-                  textInputAction: TextInputAction.search,
-                  maxLength: 100,
-                  decoration: InputDecoration(
-                    counterText: '',
-                    hintText: 'Movies, series and stories',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: _controller.text.isEmpty
-                        ? null
-                        : IconButton(
-                            key: const ValueKey('catalogue-search-clear'),
-                            tooltip: 'Clear search',
-                            onPressed: () {
-                              _controller.clear();
-                              setState(() {});
-                              _search('');
-                            },
-                            icon: const Icon(Icons.close_rounded),
-                          ),
-                    filled: true,
-                    fillColor: context.tobyColors.elevatedSurface,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppRadius.medium),
-                      borderSide: BorderSide.none,
+    return TobyPresentation(
+      builder: (context) {
+        return Material(
+          key: const ValueKey('search-theme-surface'),
+          color: Theme.of(context).scaffoldBackgroundColor,
+          child: CatalogueArtworkRefreshScope(
+            onRetry: () => ref.read(catalogueSearchProvider.notifier).retry(),
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.screenHorizontal,
+                      AppSpacing.large,
+                      AppSpacing.screenHorizontal,
+                      AppSpacing.small,
+                    ),
+                    child: const TobySectionIntro(
+                      eyebrow: 'Search',
+                      title: 'Find your next watch',
+                      description:
+                          'A title, a genre, a story that stays with you.',
                     ),
                   ),
-                ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.screenHorizontal,
+                    ),
+                    child: TextField(
+                      key: const ValueKey('catalogue-search-field'),
+                      controller: _controller,
+                      onChanged: _queueSearch,
+                      onSubmitted: _search,
+                      textInputAction: TextInputAction.search,
+                      maxLength: 100,
+                      decoration: InputDecoration(
+                        counterText: '',
+                        hintText: 'Movies, series and stories',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: _controller.text.isEmpty
+                            ? null
+                            : IconButton(
+                                key: const ValueKey('catalogue-search-clear'),
+                                tooltip: 'Clear search',
+                                onPressed: () {
+                                  _controller.clear();
+                                  setState(() {});
+                                  _search('');
+                                },
+                                icon: const Icon(Icons.close_rounded),
+                              ),
+                        filled: true,
+                        fillColor: context.tobyColors.elevatedSurface,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(AppRadius.medium),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.screenHorizontal,
+                    ),
+                    child: Row(
+                      children: [
+                        _filterChip('All', null),
+                        const SizedBox(width: 8),
+                        _filterChip('Movies', CatalogueKind.movie),
+                        const SizedBox(width: 8),
+                        _filterChip('Series', CatalogueKind.series),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: Consumer(
+                      builder: (context, ref, _) =>
+                          _body(ref.watch(catalogueSearchProvider)),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenHorizontal,
-                ),
-                child: Row(
-                  children: [
-                    _filterChip('All', null),
-                    const SizedBox(width: 8),
-                    _filterChip('Movies', CatalogueKind.movie),
-                    const SizedBox(width: 8),
-                    _filterChip('Series', CatalogueKind.series),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: Consumer(
-                  builder: (context, ref, _) =>
-                      _body(ref.watch(catalogueSearchProvider)),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -227,8 +234,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Widget _initialState() {
     if (_recentSearches.isEmpty) {
       return const DiscoveryMessageState(
-        title: 'Find your next watch',
-        message: 'Search the available TOBY TV catalogue by title.',
+        title: 'Start with a story',
+        message: 'Search titles or genres in the available catalogue.',
         icon: Icons.search_rounded,
       );
     }

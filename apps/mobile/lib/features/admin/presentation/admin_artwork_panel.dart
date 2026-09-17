@@ -36,8 +36,7 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
       color: context.tobyColors.layeredSurface,
-      border: Border.all(color: context.tobyColors.outline),
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(12),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -93,7 +92,6 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
         decoration: BoxDecoration(
           color: context.tobyColors.elevatedSurface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: context.tobyColors.outline),
         ),
         child: Padding(
           padding: const EdgeInsets.all(14),

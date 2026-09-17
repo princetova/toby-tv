@@ -13,6 +13,7 @@ import 'package:toby_tv/features/mood_vibes/application/mood_vibe_controller.dar
 import 'package:toby_tv/features/mood_vibes/data/mood_vibe_repository.dart';
 import 'package:toby_tv/features/mood_vibes/domain/mood_vibe_models.dart';
 import 'package:toby_tv/features/mood_vibes/presentation/admin_mood_vibes_screen.dart';
+import '../../support/ui_capture.dart';
 
 void main() {
   testWidgets('admin entry is omitted unless server access was confirmed', (
@@ -40,6 +41,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(393, 852));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await _pumpDashboard(tester);
+      await captureUi(tester, 'admin-dashboard');
 
       expect(find.text('Content operations'), findsOneWidget);
       expect(
@@ -51,7 +53,11 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.drag(find.byType(ListView), const Offset(0, -750));
+      await tester.scrollUntilVisible(
+        find.text('Big Buck Bunny'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       expect(find.text('Big Buck Bunny'), findsOneWidget);
       expect(find.byType(DataTable), findsNothing);
@@ -65,6 +71,11 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await _pumpDashboard(tester);
 
+    await tester.scrollUntilVisible(
+      find.byType(DataTable),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.byType(DataTable), findsOneWidget);
     expect(find.text('Lifecycle'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -79,7 +90,9 @@ void main() {
         tester
             .widget<Scaffold>(find.byKey(const ValueKey('admin-theme-surface')))
             .backgroundColor,
-        testCase.$2.extension<TobySemanticColors>()!.pageBackground,
+        Theme.of(
+          tester.element(find.byKey(const ValueKey('admin-theme-surface'))),
+        ).extension<TobySemanticColors>()!.pageBackground,
       );
       expect(tester.takeException(), isNull);
     });
@@ -169,7 +182,11 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await _pumpDashboard(tester);
 
-    await tester.scrollUntilVisible(find.text('Big Buck Bunny'), 400);
+    await tester.scrollUntilVisible(
+      find.text('Big Buck Bunny'),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(
       find.ancestor(
@@ -220,6 +237,7 @@ Future<void> _pumpDashboard(
         ),
       ],
       child: MaterialApp(
+        builder: captureBuilder,
         theme: theme ?? AppTheme.dark,
         home: const AdminDashboardScreen(),
       ),

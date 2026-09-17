@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../design_system/components/surfaces/toby_presentation.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../application/admin_controller.dart';
 
@@ -71,147 +72,154 @@ class _AdminCreateTitleScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.tobyColors.pageBackground,
-      appBar: AppBar(title: const Text('Create title')),
-      body: SafeArea(
-        top: false,
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.large),
-            children: [
-              Text(
-                'New catalogue draft',
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  color: context.tobyColors.primaryText,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Create the catalogue record first. It stays private as a draft until secure media, rights and publication checks are complete.',
-                style: TextStyle(color: context.tobyColors.secondaryText),
-              ),
-              const SizedBox(height: AppSpacing.large),
-              _CreatePanel(
-                child: Column(
-                  children: [
-                    DropdownButtonFormField<String>(
-                      key: const ValueKey('admin-create-kind'),
-                      initialValue: _kind,
-                      decoration: const InputDecoration(labelText: 'Type'),
-                      items: const [
-                        DropdownMenuItem(value: 'MOVIE', child: Text('Movie')),
-                        DropdownMenuItem(
-                          value: 'SERIES',
-                          child: Text('Series'),
+    return TobyPresentation(
+      builder: (context) {
+        return Scaffold(
+          backgroundColor: context.tobyColors.pageBackground,
+          appBar: AppBar(title: const Text('Create title')),
+          body: SafeArea(
+            top: false,
+            child: Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.all(AppSpacing.large),
+                children: [
+                  Text(
+                    'New catalogue draft',
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      color: context.tobyColors.primaryText,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Create the catalogue record first. It stays private as a draft until secure media, rights and publication checks are complete.',
+                    style: TextStyle(color: context.tobyColors.secondaryText),
+                  ),
+                  const SizedBox(height: AppSpacing.large),
+                  _CreatePanel(
+                    child: Column(
+                      children: [
+                        DropdownButtonFormField<String>(
+                          key: const ValueKey('admin-create-kind'),
+                          initialValue: _kind,
+                          decoration: const InputDecoration(labelText: 'Type'),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'MOVIE',
+                              child: Text('Movie'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'SERIES',
+                              child: Text('Series'),
+                            ),
+                          ],
+                          onChanged: _saving
+                              ? null
+                              : (value) {
+                                  if (value == null) return;
+                                  setState(() => _kind = value);
+                                },
+                        ),
+                        const SizedBox(height: 12),
+                        _CreateField(
+                          key: const ValueKey('admin-create-title'),
+                          controller: _title,
+                          label: 'Title',
+                        ),
+                        _CreateField(
+                          key: const ValueKey('admin-create-synopsis'),
+                          controller: _synopsis,
+                          label: 'Synopsis',
+                          maxLines: 5,
+                        ),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: _CreateField(
+                                key: const ValueKey('admin-create-year'),
+                                controller: _year,
+                                label: 'Release year',
+                                number: true,
+                                min: 1888,
+                                max: 2200,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _CreateField(
+                                key: const ValueKey('admin-create-rating'),
+                                controller: _rating,
+                                label: 'Rating',
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_kind == 'MOVIE')
+                          _CreateField(
+                            key: const ValueKey('admin-create-runtime'),
+                            controller: _runtime,
+                            label: 'Runtime minutes',
+                            number: true,
+                            min: 1,
+                            max: 32767,
+                          ),
+                        _CreateField(
+                          key: const ValueKey('admin-create-genres'),
+                          controller: _genres,
+                          label: 'Genres (comma separated)',
+                          required: false,
+                          helperText: 'Example: Action, Thriller, Crime',
                         ),
                       ],
-                      onChanged: _saving
-                          ? null
-                          : (value) {
-                              if (value == null) return;
-                              setState(() => _kind = value);
-                            },
                     ),
-                    const SizedBox(height: 12),
-                    _CreateField(
-                      key: const ValueKey('admin-create-title'),
-                      controller: _title,
-                      label: 'Title',
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: context.tobyColors.infoSurface,
+                      borderRadius: BorderRadius.circular(14),
                     ),
-                    _CreateField(
-                      key: const ValueKey('admin-create-synopsis'),
-                      controller: _synopsis,
-                      label: 'Synopsis',
-                      maxLines: 5,
-                    ),
-                    Row(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: _CreateField(
-                            key: const ValueKey('admin-create-year'),
-                            controller: _year,
-                            label: 'Release year',
-                            number: true,
-                            min: 1888,
-                            max: 2200,
-                          ),
+                        Icon(
+                          Icons.movie_creation_outlined,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 12),
                         Expanded(
-                          child: _CreateField(
-                            key: const ValueKey('admin-create-rating'),
-                            controller: _rating,
-                            label: 'Rating',
+                          child: Text(
+                            'After saving, the draft becomes available in Secure media ingestion. Once its Mux video is ready, TOBY TV can generate protected poster and backdrop artwork from the uploaded movie.',
+                            style: TextStyle(
+                              color: context.tobyColors.secondaryText,
+                              height: 1.4,
+                            ),
                           ),
                         ),
                       ],
                     ),
-                    if (_kind == 'MOVIE')
-                      _CreateField(
-                        key: const ValueKey('admin-create-runtime'),
-                        controller: _runtime,
-                        label: 'Runtime minutes',
-                        number: true,
-                        min: 1,
-                        max: 32767,
-                      ),
-                    _CreateField(
-                      key: const ValueKey('admin-create-genres'),
-                      controller: _genres,
-                      label: 'Genres (comma separated)',
-                      required: false,
-                      helperText: 'Example: Action, Thriller, Crime',
-                    ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: AppSpacing.large),
+                  FilledButton.icon(
+                    key: const ValueKey('admin-create-submit'),
+                    onPressed: _saving ? null : _save,
+                    icon: _saving
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.add_rounded),
+                    label: Text(_saving ? 'Creating draft…' : 'Create draft'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: context.tobyColors.infoSurface,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.movie_creation_outlined,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'After saving, the draft becomes available in Secure media ingestion. Once its Mux video is ready, TOBY TV can generate protected poster and backdrop artwork from the uploaded movie.',
-                        style: TextStyle(
-                          color: context.tobyColors.secondaryText,
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.large),
-              FilledButton.icon(
-                key: const ValueKey('admin-create-submit'),
-                onPressed: _saving ? null : _save,
-                icon: _saving
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.add_rounded),
-                label: Text(_saving ? 'Creating draft…' : 'Create draft'),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

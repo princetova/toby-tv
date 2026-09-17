@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../profile/presentation/public_profile_screen.dart';
 import '../../profile/presentation/widgets/profile_avatar.dart';
 import '../application/profile_block_controller.dart';
@@ -32,6 +33,9 @@ class _BlockedViewersScreenState extends ConsumerState<BlockedViewersScreen> {
     final state = ref.watch(profileBlocksProvider);
     final controller = ref.read(profileBlocksProvider.notifier);
     return Scaffold(
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF03060A)
+          : context.tobyColors.pageBackground,
       appBar: AppBar(title: const Text('Blocked Viewers')),
       body: SafeArea(
         child: RefreshIndicator(
@@ -101,25 +105,40 @@ class _BlockedViewerTile extends StatelessWidget {
   final VoidCallback onUnblock;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    leading: ProfileAvatar(
-      identityKey: profile.publicProfileId,
-      name: profile.displayName,
-      avatarRef: profile.avatarRef,
-      size: 48,
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      border: Border(
+        bottom: BorderSide(
+          color: context.tobyColors.subtleBorder.withValues(alpha: 0.46),
+        ),
+      ),
     ),
-    title: Text(profile.displayName),
-    onTap: profile.available
-        ? () => Navigator.of(context).push<void>(
-            MaterialPageRoute(
-              builder: (_) =>
-                  PublicProfileScreen(publicProfileId: profile.publicProfileId),
-            ),
-          )
-        : null,
-    trailing: OutlinedButton(
-      onPressed: busy ? null : onUnblock,
-      child: const Text('Unblock'),
+    child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+      leading: ProfileAvatar(
+        identityKey: profile.publicProfileId,
+        name: profile.displayName,
+        avatarRef: profile.avatarRef,
+        size: 48,
+        showBorder: false,
+      ),
+      title: Text(
+        profile.displayName,
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+      onTap: profile.available
+          ? () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => PublicProfileScreen(
+                  publicProfileId: profile.publicProfileId,
+                ),
+              ),
+            )
+          : null,
+      trailing: TextButton(
+        onPressed: busy ? null : onUnblock,
+        child: const Text('Unblock'),
+      ),
     ),
   );
 }

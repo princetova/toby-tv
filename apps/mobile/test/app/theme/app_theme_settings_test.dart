@@ -189,7 +189,7 @@ void main() {
             find.byKey(const ValueKey('app-settings-theme-surface')),
           )
           .backgroundColor,
-      AppTheme.dark.extension<TobySemanticColors>()!.pageBackground,
+      const Color(0xFF03060A),
     );
     semantics.dispose();
   });

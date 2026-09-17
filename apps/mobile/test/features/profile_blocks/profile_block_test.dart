@@ -193,7 +193,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Viewer b'), findsOneWidget);
     expect(find.text('Viewer c'), findsOneWidget);
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Unblock').first);
+    await tester.tap(find.widgetWithText(TextButton, 'Unblock').first);
     await tester.pumpAndSettle();
     expect(find.text('Viewer b'), findsNothing);
     expect(repository.unblockCalls, 1);

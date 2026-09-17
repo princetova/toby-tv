@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/profile/presentation/widgets/profile_avatar.dart';
 
 class _ControlledImage extends ImageProvider<_ControlledImage> {
@@ -31,6 +32,31 @@ Future<ui.Image> bitmap(WidgetTester tester, int width) async =>
     }))!;
 
 void main() {
+  testWidgets('default avatar uses a restrained semantic outline', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: const Center(child: ProfileAvatar(name: 'Daniel', size: 48)),
+      ),
+    );
+
+    final avatar = tester.widget<Container>(
+      find
+          .descendant(
+            of: find.byType(ProfileAvatar),
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    final decoration = avatar.decoration! as BoxDecoration;
+    final border = decoration.border! as Border;
+    expect(border.top.width, 1);
+    expect(border.top.color, isNot(Colors.white));
+    expect(decoration.boxShadow!.single.blurRadius, 16);
+  });
+
   testWidgets('small avatars request a device-pixel-aware bounded decode', (
     tester,
   ) async {
@@ -55,6 +81,8 @@ void main() {
     final provider = tester.widget<Image>(find.byType(Image)).image;
     expect(provider, isA<ResizeImage>());
     expect((provider as ResizeImage).width, 144);
+    expect(provider.policy, ResizeImagePolicy.fit);
+    expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.cover);
     expect(provider.height, 144);
   });
 

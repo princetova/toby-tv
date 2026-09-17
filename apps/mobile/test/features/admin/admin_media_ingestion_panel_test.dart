@@ -161,10 +161,12 @@ void main() {
     await tester.tap(find.text('Draft Demo • 2026').last);
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('Refresh status'));
     await tester.tap(find.text('Refresh status'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Status refresh failed'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Refresh status'));
     await tester.tap(find.text('Refresh status'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Status refresh failed'), findsNothing);

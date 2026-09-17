@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../design_system/components/surfaces/toby_presentation.dart';
 
 import '../../auth/domain/auth_models.dart';
 import '../application/mood_vibe_controller.dart';
@@ -30,66 +31,69 @@ class _AdminMoodVibesScreenState extends ConsumerState<AdminMoodVibesScreen> {
   });
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Mood & Vibes'),
-      actions: [
-        IconButton(
-          key: const ValueKey('admin-create-mood-vibe'),
-          tooltip: 'Create vibe',
-          onPressed: () => _edit(),
-          icon: const Icon(Icons.add),
-        ),
-      ],
-    ),
-    body: FutureBuilder<List<MoodVibe>>(
-      future: _vibes,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (snapshot.hasError) {
-          return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('Mood & Vibes could not be loaded.'),
-                TextButton(onPressed: _reload, child: const Text('Retry')),
-              ],
-            ),
-          );
-        }
-        final vibes = snapshot.data ?? const [];
-        if (vibes.isEmpty) {
-          return const Center(child: Text('No Mood & Vibe definitions yet.'));
-        }
-        return ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: vibes.length,
-          separatorBuilder: (_, _) => const Divider(height: 1),
-          itemBuilder: (context, index) {
-            final vibe = vibes[index];
-            return ListTile(
-              key: ValueKey('admin-mood-vibe-${vibe.id}'),
-              leading: Text(vibe.emoji, style: const TextStyle(fontSize: 26)),
-              title: Text(vibe.label),
-              subtitle: Text(
-                [
-                  if (vibe.description?.isNotEmpty ?? false) vibe.description!,
-                  'Order ${vibe.displayOrder} • ${vibe.enabled ? 'Enabled' : 'Disabled'}',
-                ].join('\n'),
+  Widget build(BuildContext context) => TobyPresentation(
+    builder: (context) => Scaffold(
+      appBar: AppBar(
+        title: const Text('Mood & Vibes'),
+        actions: [
+          IconButton(
+            key: const ValueKey('admin-create-mood-vibe'),
+            tooltip: 'Create vibe',
+            onPressed: () => _edit(context),
+            icon: const Icon(Icons.add),
+          ),
+        ],
+      ),
+      body: FutureBuilder<List<MoodVibe>>(
+        future: _vibes,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Mood & Vibes could not be loaded.'),
+                  TextButton(onPressed: _reload, child: const Text('Retry')),
+                ],
               ),
-              isThreeLine: vibe.description?.isNotEmpty ?? false,
-              trailing: const Icon(Icons.edit_outlined),
-              onTap: () => _edit(vibe),
             );
-          },
-        );
-      },
+          }
+          final vibes = snapshot.data ?? const [];
+          if (vibes.isEmpty) {
+            return const Center(child: Text('No Mood & Vibe definitions yet.'));
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: vibes.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final vibe = vibes[index];
+              return ListTile(
+                key: ValueKey('admin-mood-vibe-${vibe.id}'),
+                leading: Text(vibe.emoji, style: const TextStyle(fontSize: 26)),
+                title: Text(vibe.label),
+                subtitle: Text(
+                  [
+                    if (vibe.description?.isNotEmpty ?? false)
+                      vibe.description!,
+                    'Order ${vibe.displayOrder} • ${vibe.enabled ? 'Enabled' : 'Disabled'}',
+                  ].join('\n'),
+                ),
+                isThreeLine: vibe.description?.isNotEmpty ?? false,
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: () => _edit(context, vibe),
+              );
+            },
+          );
+        },
+      ),
     ),
   );
 
-  Future<void> _edit([MoodVibe? vibe]) async {
+  Future<void> _edit(BuildContext presentationContext, [MoodVibe? vibe]) async {
     final emoji = TextEditingController(text: vibe?.emoji);
     final label = TextEditingController(text: vibe?.label);
     final description = TextEditingController(text: vibe?.description);
@@ -99,7 +103,7 @@ class _AdminMoodVibesScreenState extends ConsumerState<AdminMoodVibesScreen> {
     var changed = false;
     String? error;
     await showDialog<void>(
-      context: context,
+      context: presentationContext,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: Text(vibe == null ? 'Create vibe' : 'Edit vibe'),

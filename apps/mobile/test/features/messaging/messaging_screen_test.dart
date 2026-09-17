@@ -26,6 +26,101 @@ import 'message_test_repository.dart';
 
 void main() {
   testWidgets(
+    'three rapid sends publish locally before any API acknowledgement',
+    (tester) async {
+      final gates = <Completer<PrivateTextMessage>>[];
+      final repository = FakeMessageRepository()
+        ..onSend = (_, operation, body) {
+          final gate = Completer<PrivateTextMessage>();
+          gates.add(gate);
+          return gate.future;
+        };
+      await _pumpConversation(tester, repository);
+      final composer = find.byKey(const ValueKey('message-composer'));
+      for (var index = 0; index < 3; index++) {
+        await tester.enterText(composer, 'Rapid $index');
+        await tester.tap(find.byKey(const ValueKey('send-message')));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(find.text('Rapid $index').hitTestable(), findsOneWidget);
+        expect(tester.widget<TextField>(composer).focusNode!.hasFocus, isTrue);
+      }
+      expect(repository.sendCalls, 3);
+      await tester.enterText(composer, 'Keep this draft');
+      // Network replies may arrive out of order; each replaces only its bubble.
+      for (final index in [2, 0, 1]) {
+        gates[index].complete(
+          message('rapid-$index', body: 'Rapid $index', isMine: true),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+      for (var index = 0; index < 3; index++) {
+        expect(find.text('Rapid $index'), findsOneWidget);
+      }
+      expect(
+        tester.widget<TextField>(composer).controller!.text,
+        'Keep this draft',
+      );
+      expect(repository.historyCalls, 1);
+    },
+  );
+
+  testWidgets('failed acknowledgement does not lock the next draft', (
+    tester,
+  ) async {
+    final repository = FakeMessageRepository()
+      ..onSend = (_, _, _) async => throw StateError('offline');
+    await _pumpConversation(tester, repository);
+    final composer = find.byKey(const ValueKey('message-composer'));
+    await tester.enterText(composer, 'Try this');
+    await tester.tap(find.byKey(const ValueKey('send-message')));
+    await tester.pumpAndSettle();
+    await tester.enterText(composer, 'Still typing');
+    expect(tester.widget<TextField>(composer).controller!.text, 'Still typing');
+    expect(tester.widget<TextField>(composer).enabled, isTrue);
+  });
+
+  testWidgets(
+    'composer accepts the next draft while acknowledgement is pending',
+    (tester) async {
+      final gates = <Completer<PrivateTextMessage>>[];
+      final repository = FakeMessageRepository()
+        ..onSend = (_, operation, body) {
+          final gate = Completer<PrivateTextMessage>();
+          gates.add(gate);
+          return gate.future;
+        };
+      await _pumpConversation(tester, repository);
+      final composer = find.byKey(const ValueKey('message-composer'));
+      final field = tester.widget<TextField>(composer);
+      for (var index = 0; index < 3; index++) {
+        await tester.enterText(composer, 'Message $index');
+        await tester.tap(find.byKey(const ValueKey('send-message')));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(find.text('Message $index'), findsOneWidget);
+        expect(tester.widget<TextField>(composer).enabled, isTrue);
+        expect(
+          tester.widget<TextField>(composer).controller,
+          same(field.controller),
+        );
+        expect(
+          tester.widget<TextField>(composer).focusNode,
+          same(field.focusNode),
+        );
+        await tester.enterText(composer, 'Next draft $index');
+        gates[index].complete(
+          message('ack-$index', body: 'Message $index', isMine: true),
+        );
+        await tester.pumpAndSettle();
+        expect(field.controller!.text, 'Next draft $index');
+      }
+      expect(repository.sendCalls, 3);
+      expect(repository.operations.toSet().length, 3);
+      expect(find.byType(PrivateConversationScreen), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'connected profile shows Message and opens canonical conversation',
     (tester) async {
       final chat = FakeChatRequests()
@@ -733,11 +828,10 @@ void main() {
         find.byKey(const ValueKey('selected-message-image')),
         findsOneWidget,
       );
-      final preview = tester.widget<ConstrainedBox>(
-        find.byKey(const ValueKey('selected-message-image')),
+      expect(
+        tester.getSize(find.byKey(const ValueKey('selected-message-image'))),
+        const Size(88, 104),
       );
-      expect(preview.constraints.maxWidth, 220);
-      expect(preview.constraints.maxHeight, 180);
       await tester.tap(find.byKey(const ValueKey('send-message')));
       await tester.pump();
       expect(
@@ -745,6 +839,11 @@ void main() {
         findsOneWidget,
       );
       expect(upload.progress, [0.34]);
+      await tester.enterText(
+        find.byKey(const ValueKey('message-composer')),
+        'Draft during upload',
+      );
+      expect(find.text('Draft during upload'), findsOneWidget);
       upload.gate!.complete();
       await tester.pumpAndSettle();
       expect(repository.sentImageUploads, ['approved-upload']);
@@ -756,7 +855,124 @@ void main() {
         find.byKey(const ValueKey('private-message-image-message-1')),
         findsOneWidget,
       );
+      final imageFrame = tester
+          .widgetList<Container>(
+            find.ancestor(
+              of: find.byKey(const ValueKey('private-message-image-message-1')),
+              matching: find.byType(Container),
+            ),
+          )
+          .singleWhere(
+            (container) =>
+                container.padding == const EdgeInsets.fromLTRB(3, 3, 3, 7),
+          );
+      expect((imageFrame.decoration! as BoxDecoration).color, Colors.black);
+      final networkImage = tester.widget<Image>(
+        find.descendant(
+          of: find.byKey(const ValueKey('private-message-image-message-1')),
+          matching: find.byType(Image),
+        ),
+      );
+      expect(networkImage.image, isA<ResizeImage>());
+      expect(
+        (networkImage.image as ResizeImage).width,
+        (280 * tester.view.devicePixelRatio).round(),
+      );
       expect(find.text('Sent'), findsOneWidget);
+    },
+  );
+
+  testWidgets('multiple selected photos send as one gallery message', (
+    tester,
+  ) async {
+    final upload = _MessageImageUpload();
+    final repository = FakeMessageRepository();
+    await _pumpConversation(
+      tester,
+      repository,
+      imagePicker: _MultiMessageImagePicker(4),
+      imageUpload: upload,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('message-media-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('choose-message-photo')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('selected-message-images')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('remove-message-image-3')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('send-message')));
+    await tester.pumpAndSettle();
+
+    expect(repository.sendCalls, 1);
+    expect(repository.sentImageUploads, hasLength(4));
+    await tester.enterText(
+      find.byKey(const ValueKey('message-composer')),
+      'Next draft after gallery',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('message-composer')))
+          .enabled,
+      isTrue,
+    );
+    expect(find.text('Next draft after gallery'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('private-message-gallery-message-1')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('private-message-gallery-message-1')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('private-message-gallery-viewer')),
+      findsOneWidget,
+    );
+    expect(find.text('1 / 4'), findsOneWidget);
+  });
+
+  testWidgets(
+    'failed preparation retains the group and prevents partial upload',
+    (tester) async {
+      final upload = _MessageImageUpload();
+      final repository = FakeMessageRepository();
+      await _pumpConversation(
+        tester,
+        repository,
+        imagePicker: _FailedPreparationPicker(),
+        imageUpload: upload,
+      );
+      await tester.tap(find.byKey(const ValueKey('message-media-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('choose-message-photo')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('send-message')));
+      await tester.pumpAndSettle();
+      expect(upload.uploadCalls, 0);
+      expect(repository.sendCalls, 0);
+      expect(
+        find.byKey(const ValueKey('remove-message-image-1')),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('message-composer')),
+        'Still usable',
+      );
+      expect(find.text('Still usable'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('remove-message-image-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('send-message')));
+      await tester.pumpAndSettle();
+      expect(upload.uploadCalls, 1);
+      expect(repository.sendCalls, 1);
     },
   );
 
@@ -786,7 +1002,7 @@ void main() {
     upload.fail = false;
     await tester.tap(find.byKey(const ValueKey('send-message')));
     await tester.pumpAndSettle();
-    expect(repository.sentImageUploads, ['approved-upload']);
+    expect(repository.sentImageUploads, ['approved-upload-2']);
   });
 
   testWidgets(
@@ -850,7 +1066,7 @@ void main() {
   });
 
   testWidgets(
-    'composer focus waits for keyboard resize and anchors the latest message',
+    'composer focus follows keyboard resize and promptly anchors the latest message',
     (tester) async {
       final repository = FakeMessageRepository()
         ..onHistory = (id, _) async => MessageHistoryPage(
@@ -867,18 +1083,21 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: 280);
       addTearDown(tester.view.resetViewInsets);
       await tester.pump();
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 190));
 
       expect(
         scroll.position.pixels,
         closeTo(scroll.position.maxScrollExtent, 1),
       );
+      await tester.pumpAndSettle();
       final latest = tester.getRect(find.byKey(const ValueKey('focus-29')));
       final composer = tester.getRect(
         find.byKey(const ValueKey('message-composer')),
       );
       expect(latest.bottom, lessThanOrEqualTo(composer.top));
       expect(composer.top - latest.bottom, lessThan(48));
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(scaffold.backgroundColor, const Color(0xFF020304));
     },
   );
 
@@ -904,6 +1123,63 @@ void main() {
 
     expect(find.text('Newest outgoing'), findsOneWidget);
     expect(scroll.position.pixels, closeTo(scroll.position.maxScrollExtent, 1));
+  });
+
+  testWidgets('keyboard resize frames stay anchored and dismissal is stable', (
+    tester,
+  ) async {
+    final repository = FakeMessageRepository()
+      ..onHistory = (id, _) async => MessageHistoryPage(
+        peer: peer(id),
+        canSend: true,
+        items: _newestFirstMessages('keyboard-frame', 30),
+      );
+    await _pumpConversation(tester, repository);
+    final scroll = _historyController(tester);
+
+    await tester.tap(find.byKey(const ValueKey('message-composer')));
+    for (final inset in [120.0, 220.0, 280.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: inset);
+      await tester.pump();
+      await tester.pump();
+      expect(
+        scroll.position.pixels,
+        closeTo(scroll.position.maxScrollExtent, 1),
+      );
+    }
+
+    tester.view.viewInsets = FakeViewPadding.zero;
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+
+    expect(
+      scroll.position.pixels,
+      lessThanOrEqualTo(scroll.position.maxScrollExtent),
+    );
+    expect(
+      scroll.position.maxScrollExtent - scroll.position.pixels,
+      lessThanOrEqualTo(1),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('long histories lazily build only visible message rows', (
+    tester,
+  ) async {
+    final repository = FakeMessageRepository()
+      ..onHistory = (id, _) async => MessageHistoryPage(
+        peer: peer(id),
+        canSend: true,
+        items: _newestFirstMessages('lazy-history', 180),
+      );
+
+    await _pumpConversation(tester, repository);
+
+    final builtMessages = find.textContaining('lazy-history ').evaluate();
+    expect(builtMessages, isNotEmpty);
+    expect(builtMessages.length, lessThan(40));
+    expect(find.text('lazy-history 179'), findsOneWidget);
+    expect(find.text('lazy-history 0'), findsNothing);
   });
 
   testWidgets('realtime arrival scrolls only when already near latest', (
@@ -1544,10 +1820,56 @@ class _MessageImagePicker implements PrivateMessageImagePicker {
   );
 }
 
+class _MultiMessageImagePicker
+    implements PrivateMessageImagePicker, MultiPrivateMessageImagePicker {
+  _MultiMessageImagePicker(this.count);
+
+  final int count;
+
+  PreparedPrivateMessageImage get _image => PreparedPrivateMessageImage(
+    bytes: Uint8List.fromList(
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      ),
+    ),
+    width: 1,
+    height: 1,
+  );
+
+  @override
+  Future<PreparedPrivateMessageImage?> pick() async => _image;
+
+  @override
+  Future<List<PreparedPrivateMessageImage>> pickMany() async =>
+      List.generate(count, (_) => _image);
+}
+
+class _FailedPreparationPicker extends _MultiMessageImagePicker {
+  _FailedPreparationPicker() : super(2);
+
+  @override
+  Future<List<PreparedPrivateMessageImage>> pickMany() async => [
+    _image,
+    PreparedPrivateMessageImage(
+      bytes: Uint8List(0),
+      width: 1,
+      height: 1,
+      preparationError: 'Photo 2 could not be processed. Remove it or retry.',
+    ),
+  ];
+}
+
 class _MessageImageUpload implements MessageImageUploadRepository {
   bool fail = false;
   Completer<void>? gate;
   final progress = <double>[];
+  final cancelled = <String>[];
+  var uploadCalls = 0;
+
+  @override
+  Future<void> cancel(String uploadId) async {
+    cancelled.add(uploadId);
+  }
 
   @override
   Future<ApprovedPrivateMessageImage> upload({
@@ -1556,6 +1878,7 @@ class _MessageImageUpload implements MessageImageUploadRepository {
     required void Function(double progress) onProgress,
     required bool Function() isCancelled,
   }) async {
+    uploadCalls++;
     onProgress(0.34);
     progress.add(0.34);
     await gate?.future;
@@ -1564,8 +1887,10 @@ class _MessageImageUpload implements MessageImageUploadRepository {
       throw const MessageImageUploadFailure('Photo upload failed.');
     }
     onProgress(1);
-    return const ApprovedPrivateMessageImage(
-      uploadId: 'approved-upload',
+    return ApprovedPrivateMessageImage(
+      uploadId: uploadCalls == 1
+          ? 'approved-upload'
+          : 'approved-upload-$uploadCalls',
       width: 1200,
       height: 900,
     );

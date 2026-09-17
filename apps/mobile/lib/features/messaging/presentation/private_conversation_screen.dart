@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../profile/presentation/widgets/profile_avatar.dart';
 import '../../social_media/domain/social_media_asset.dart';
 import '../../social_media/presentation/social_media_picker.dart';
 import '../application/message_controller.dart';
 import '../data/message_image_upload.dart';
+import '../data/message_send_timing.dart';
 import '../data/message_image_download.dart';
 import '../domain/message_models.dart';
 
@@ -32,17 +34,33 @@ class _PrivateConversationScreenState
     extends ConsumerState<PrivateConversationScreen>
     with WidgetsBindingObserver {
   static const _nearLatestThreshold = 120.0;
-  static const _scrollDuration = Duration(milliseconds: 240);
+  static const _scrollDuration = Duration(milliseconds: 180);
+  static const _conversationBackground = Color(0xFF020304);
+  static final _conversationTheme = AppTheme.dark.copyWith(
+    scaffoldBackgroundColor: _conversationBackground,
+    appBarTheme: AppTheme.dark.appBarTheme.copyWith(
+      backgroundColor: _conversationBackground,
+    ),
+    inputDecorationTheme: AppTheme.dark.inputDecorationTheme.copyWith(
+      filled: false,
+      fillColor: Colors.transparent,
+      border: InputBorder.none,
+      enabledBorder: InputBorder.none,
+      focusedBorder: InputBorder.none,
+      disabledBorder: InputBorder.none,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    ),
+  );
 
   final _text = TextEditingController();
   final _focus = FocusNode();
   final _historyScroll = ScrollController();
   SocialMediaAsset? _selectedMedia;
-  PreparedPrivateMessageImage? _selectedImage;
-  ApprovedPrivateMessageImage? _approvedImage;
+  List<PreparedPrivateMessageImage> _selectedImages = const [];
+  List<ApprovedPrivateMessageImage?> _approvedImages = const [];
   var _imageGeneration = 0;
   var _processingImage = false;
-  double? _uploadProgress;
+  List<double>? _uploadProgress;
   String? _imageError;
   PrivateTextMessage? _replyingTo;
   PrivateTextMessage? _editingMessage;
@@ -50,6 +68,7 @@ class _PrivateConversationScreenState
   Timer? _keyboardSettleTimer;
   double _lastKeyboardInset = 0;
   var _scrollGeneration = 0;
+  var _keyboardAnchorScheduled = false;
   late final MessageRealtimeController _realtime;
 
   @override
@@ -68,13 +87,17 @@ class _PrivateConversationScreenState
 
   @override
   void didChangeMetrics() {
+    if (_keyboardAnchorScheduled) return;
+    _keyboardAnchorScheduled = true;
+    final generation = _scrollGeneration;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      _keyboardAnchorScheduled = false;
+      if (!mounted || generation != _scrollGeneration) return;
       final inset = MediaQuery.viewInsetsOf(context).bottom;
       final keyboardExpanded = inset > _lastKeyboardInset;
       _lastKeyboardInset = inset;
-      if (_focus.hasFocus && keyboardExpanded) {
-        _scheduleLatestAnchor(const Duration(milliseconds: 72));
+      if (_focus.hasFocus && keyboardExpanded && _historyScroll.hasClients) {
+        _historyScroll.jumpTo(_historyScroll.position.maxScrollExtent);
       }
     });
   }
@@ -83,7 +106,7 @@ class _PrivateConversationScreenState
     if (_focus.hasFocus) {
       // The fallback also covers hardware keyboards and widget environments
       // where no window-metrics transition is reported.
-      _scheduleLatestAnchor(const Duration(milliseconds: 260));
+      _scheduleLatestAnchor(Duration.zero);
     }
   }
 
@@ -148,7 +171,16 @@ class _PrivateConversationScreenState
         ? null
         : previous.items.first.id;
     final nextLatest = next.items.isEmpty ? null : next.items.first.id;
-    if (nextLatest != null && nextLatest != previousLatest && _isNearLatest) {
+    if (nextLatest != previousLatest &&
+        next.items.isNotEmpty &&
+        next.items.first.deliveryState == PrivateMessageDeliveryState.pending &&
+        next.items.first.isMine) {
+      _jumpToLatestAfterLayout();
+      return;
+    }
+    if (nextLatest != null &&
+        nextLatest != previousLatest &&
+        (_isNearLatest || next.items.first.isMine)) {
       final generation = _scrollGeneration;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || generation != _scrollGeneration) return;
@@ -226,28 +258,46 @@ class _PrivateConversationScreenState
       _focus.requestFocus();
       return;
     }
-    if (_selectedImage != null) {
-      await _sendImage();
+    if (_selectedImages.isNotEmpty) {
+      await _sendImages();
       return;
     }
     final selectedMedia = _selectedMedia;
+    final draft = _text.text;
+    if (selectedMedia == null &&
+        (draft.trim().isEmpty || draft.trim().length > 2000)) {
+      return;
+    }
+    final reply = _replyingTo;
     final controller = ref.read(
       privateConversationProvider(widget.publicProfileId).notifier,
     );
-    final message = selectedMedia == null
-        ? await controller.send(_text.text, replyToMessageId: _replyingTo?.id)
-        : await controller.sendMedia(
-            selectedMedia,
-            replyToMessageId: _replyingTo?.id,
-          );
+    final timing = MessageSendTiming.start();
+    final request = runZoned(
+      () => selectedMedia == null
+          ? controller.send(draft, replyToMessageId: reply?.id)
+          : controller.sendMedia(selectedMedia, replyToMessageId: reply?.id),
+      zoneValues: {messageSendTimingZoneKey: timing},
+    );
+    if (timing != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) timing.mark('T2 first frame after pending publication');
+      });
+    }
+    if (selectedMedia == null && draft.trim().isNotEmpty) {
+      setState(() {
+        _text.clear();
+        _replyingTo = null;
+      });
+      _focus.requestFocus();
+    }
+    final message = await request;
     if (!mounted || message == null) return;
-    if (selectedMedia == null) {
-      _text.clear();
-    } else if (identical(_selectedMedia, selectedMedia)) {
+    if (selectedMedia != null && identical(_selectedMedia, selectedMedia)) {
       setState(() => _selectedMedia = null);
     }
     widget.onMessageSent?.call(message);
-    if (_replyingTo != null) setState(() => _replyingTo = null);
+    if (identical(_replyingTo, reply)) setState(() => _replyingTo = null);
     _focus.requestFocus();
   }
 
@@ -260,6 +310,29 @@ class _PrivateConversationScreenState
     });
   }
 
+  Future<void> _retryImagePreparation(int index) async {
+    final selected = _selectedImages[index];
+    final retry = selected.retryPreparation;
+    if (retry == null || _processingImage || _uploadProgress != null) return;
+    final generation = _imageGeneration;
+    setState(() => _processingImage = true);
+    try {
+      final ready = await retry();
+      if (!mounted || generation != _imageGeneration) return;
+      setState(() {
+        _processingImage = false;
+        _selectedImages = [..._selectedImages]..[index] = ready;
+        _imageError = ready.preparationError;
+      });
+    } catch (_) {
+      if (!mounted || generation != _imageGeneration) return;
+      setState(() {
+        _processingImage = false;
+        _imageError = 'This photo could not be prepared. Remove it or retry.';
+      });
+    }
+  }
+
   Future<void> _pickImage() async {
     final generation = ++_imageGeneration;
     setState(() {
@@ -267,14 +340,21 @@ class _PrivateConversationScreenState
       _imageError = null;
     });
     try {
-      final selected = await ref.read(privateMessageImagePickerProvider).pick();
+      final picker = ref.read(privateMessageImagePickerProvider);
+      final List<PreparedPrivateMessageImage> selected;
+      if (picker is MultiPrivateMessageImagePicker) {
+        selected = await (picker as MultiPrivateMessageImagePicker).pickMany();
+      } else {
+        final image = await picker.pick();
+        selected = image == null ? const [] : [image];
+      }
       if (!mounted || generation != _imageGeneration) return;
       setState(() {
         _processingImage = false;
-        if (selected != null) {
+        if (selected.isNotEmpty) {
           _selectedMedia = null;
-          _selectedImage = selected;
-          _approvedImage = null;
+          _selectedImages = selected;
+          _approvedImages = List.filled(selected.length, null);
         }
       });
     } on MessageImageUploadFailure catch (error) {
@@ -322,43 +402,68 @@ class _PrivateConversationScreenState
     }
   }
 
-  Future<void> _sendImage() async {
-    final selected = _selectedImage;
-    if (selected == null) return;
+  Future<void> _sendImages() async {
+    final selected = _selectedImages;
+    if (selected.isEmpty) return;
+    for (final image in selected) {
+      if (image.preparationError != null) {
+        setState(() => _imageError = image.preparationError);
+        return; // Never silently publish a partial group.
+      }
+    }
     final generation = _imageGeneration;
-    var approved = _approvedImage;
+    final approved = List<ApprovedPrivateMessageImage?>.from(_approvedImages);
+    final repository = ref.read(messageImageUploadRepositoryProvider);
     try {
-      if (approved == null) {
+      if (approved.any((image) => image == null)) {
         setState(() {
-          _uploadProgress = 0;
+          _uploadProgress = List.filled(selected.length, 0);
           _imageError = null;
         });
-        approved = await ref
-            .read(messageImageUploadRepositoryProvider)
-            .upload(
+        var nextIndex = 0;
+        Future<void> uploadWorker() async {
+          while (nextIndex < selected.length) {
+            final index = nextIndex++;
+            if (approved[index] != null) continue;
+            approved[index] = await repository.upload(
               recipientPublicProfileId: widget.publicProfileId,
-              image: selected,
+              image: selected[index],
               onProgress: (progress) {
                 if (mounted && generation == _imageGeneration) {
-                  setState(() => _uploadProgress = progress.clamp(0, 1));
+                  setState(() {
+                    final values = _uploadProgress;
+                    if (values != null) values[index] = progress.clamp(0, 1);
+                  });
                 }
               },
               isCancelled: () => !mounted || generation != _imageGeneration,
             );
+          }
+        }
+
+        await Future.wait(
+          List.generate(selected.length.clamp(1, 3), (_) => uploadWorker()),
+        );
         if (!mounted || generation != _imageGeneration) return;
         setState(() {
-          _approvedImage = approved;
-          _uploadProgress = 1;
+          _approvedImages = approved;
+          _uploadProgress = List.filled(selected.length, 1);
         });
       }
       final message = await ref
           .read(privateConversationProvider(widget.publicProfileId).notifier)
-          .sendImage(approved.uploadId, replyToMessageId: _replyingTo?.id);
+          .sendImages(
+            approved
+                .whereType<ApprovedPrivateMessageImage>()
+                .map((image) => image.uploadId)
+                .toList(growable: false),
+            replyToMessageId: _replyingTo?.id,
+          );
       if (!mounted || generation != _imageGeneration || message == null) {
         if (mounted && generation == _imageGeneration) {
           setState(() {
             _uploadProgress = null;
-            _imageError = 'Photo not sent. Tap Send to retry.';
+            _imageError = 'Photos not sent. Tap Send to retry.';
           });
         }
         return;
@@ -370,6 +475,7 @@ class _PrivateConversationScreenState
     } on MessageImageUploadCancelled {
       // The user removed the local selection; no message is created.
     } on MessageImageUploadFailure catch (error) {
+      await _cancelApprovedImages(repository, approved);
       if (mounted && generation == _imageGeneration) {
         setState(() {
           _uploadProgress = null;
@@ -377,10 +483,11 @@ class _PrivateConversationScreenState
         });
       }
     } catch (_) {
+      await _cancelApprovedImages(repository, approved);
       if (mounted && generation == _imageGeneration) {
         setState(() {
           _uploadProgress = null;
-          _imageError = 'Photo not sent. Check your connection and try again.';
+          _imageError = 'Photos not sent. Check your connection and try again.';
         });
       }
     }
@@ -388,11 +495,34 @@ class _PrivateConversationScreenState
 
   void _clearImage() {
     _imageGeneration++;
-    _selectedImage = null;
-    _approvedImage = null;
+    _selectedImages = const [];
+    _approvedImages = const [];
     _processingImage = false;
     _uploadProgress = null;
     _imageError = null;
+  }
+
+  Future<void> _cancelApprovedImages(
+    MessageImageUploadRepository repository,
+    List<ApprovedPrivateMessageImage?> approved,
+  ) async {
+    await Future.wait(
+      approved.whereType<ApprovedPrivateMessageImage>().map(
+        (image) => repository.cancel(image.uploadId),
+      ),
+    );
+  }
+
+  void _removeSelectedImage(int index) {
+    if (index < 0 || index >= _selectedImages.length) return;
+    _imageGeneration++;
+    setState(() {
+      _selectedImages = [..._selectedImages]..removeAt(index);
+      _approvedImages = List.filled(_selectedImages.length, null);
+      _processingImage = false;
+      _uploadProgress = null;
+      _imageError = null;
+    });
   }
 
   void _clearContextualState() {
@@ -649,230 +779,288 @@ class _PrivateConversationScreenState
     final peer = state.peer ?? widget.initialPeer;
     final imageBusy = _processingImage || _uploadProgress != null;
     final selecting = _selectedMessageIds.isNotEmpty;
-    return Scaffold(
-      appBar: AppBar(
-        leading: selecting
-            ? IconButton(
-                key: const ValueKey('exit-message-selection'),
-                icon: const Icon(Icons.close),
-                onPressed: () => setState(() => _selectedMessageIds.clear()),
-              )
-            : null,
-        title: selecting
-            ? Text('${_selectedMessageIds.length} selected')
-            : Row(
-                children: [
-                  if (peer != null) ...[
-                    ProfileAvatar(
-                      identityKey: peer.publicProfileId,
-                      name: peer.displayName,
-                      avatarRef: peer.avatarRef,
-                      size: 32,
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(child: Text(peer?.displayName ?? 'Conversation')),
-                ],
-              ),
-        actions: selecting
-            ? [
-                IconButton(
-                  key: const ValueKey('bulk-star-messages'),
-                  tooltip: 'Star selected',
-                  onPressed: () => unawaited(_bulkStar(controller)),
-                  icon: const Icon(Icons.star_outline),
-                ),
-                IconButton(
-                  key: const ValueKey('bulk-delete-messages'),
-                  tooltip: 'Delete selected for me',
-                  onPressed: () => unawaited(_bulkDelete(controller)),
-                  icon: const Icon(Icons.delete_outline),
-                ),
-              ]
-            : null,
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            if (state.loading) const LinearProgressIndicator(),
-            if (state.error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
+    return Theme(
+      data: _conversationTheme,
+      child: Scaffold(
+        backgroundColor: _conversationBackground,
+        appBar: AppBar(
+          leading: selecting
+              ? IconButton(
+                  key: const ValueKey('exit-message-selection'),
+                  icon: const Icon(Icons.close),
+                  onPressed: () => setState(() => _selectedMessageIds.clear()),
+                )
+              : null,
+          title: selecting
+              ? Text('${_selectedMessageIds.length} selected')
+              : Row(
                   children: [
-                    Expanded(child: Text(state.error!)),
-                    if (!state.loaded)
-                      TextButton(
-                        onPressed: controller.refresh,
-                        child: const Text('Retry'),
+                    if (peer != null) ...[
+                      ProfileAvatar(
+                        identityKey: peer.publicProfileId,
+                        name: peer.displayName,
+                        avatarRef: peer.avatarRef,
+                        size: 32,
                       ),
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(child: Text(peer?.displayName ?? 'Conversation')),
                   ],
                 ),
-              ),
-            Expanded(
-              child: ListView(
-                key: const ValueKey('private-message-history'),
-                controller: _historyScroll,
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (state.nextCursor != null)
-                    TextButton(
-                      onPressed: state.loadingMore
-                          ? null
-                          : () => unawaited(_loadOlder(controller)),
-                      child: state.loadingMore
-                          ? const SizedBox.square(
-                              dimension: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('Load older messages'),
-                    ),
-                  for (final message in state.items.reversed)
-                    _MessageBubble(
-                      key: ValueKey(message.id),
-                      message: message,
-                      receiptStatus: message.isMine
-                          ? state.peerReceipt.statusFor(message)
-                          : null,
-                      selected: _selectedMessageIds.contains(message.id),
-                      onTap: selecting
-                          ? () => setState(() {
-                              if (!_selectedMessageIds.remove(message.id)) {
-                                _selectedMessageIds.add(message.id);
-                              }
-                            })
-                          : null,
-                      onLongPress: () => selecting
-                          ? setState(() => _selectedMessageIds.add(message.id))
-                          : unawaited(_showMessageActions(message, state)),
-                    ),
-                  if (state.loaded && state.items.isEmpty)
-                    const Padding(
+          actions: selecting
+              ? [
+                  IconButton(
+                    key: const ValueKey('bulk-star-messages'),
+                    tooltip: 'Star selected',
+                    onPressed: () => unawaited(_bulkStar(controller)),
+                    icon: const Icon(Icons.star_outline),
+                  ),
+                  IconButton(
+                    key: const ValueKey('bulk-delete-messages'),
+                    tooltip: 'Delete selected for me',
+                    onPressed: () => unawaited(_bulkDelete(controller)),
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                ]
+              : null,
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              if (state.loading) const LinearProgressIndicator(),
+              if (state.error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(state.error!)),
+                      if (!state.loaded)
+                        TextButton(
+                          onPressed: controller.refresh,
+                          child: const Text('Retry'),
+                        ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: ListView.builder(
+                  key: const ValueKey('private-message-history'),
+                  controller: _historyScroll,
+                  padding: const EdgeInsets.all(16),
+                  itemCount:
+                      state.items.length +
+                      (state.nextCursor != null ? 1 : 0) +
+                      (state.loaded && state.items.isEmpty ? 1 : 0),
+                  itemBuilder: (context, index) {
+                    final hasOlderControl = state.nextCursor != null;
+                    if (hasOlderControl && index == 0) {
+                      return TextButton(
+                        onPressed: state.loadingMore
+                            ? null
+                            : () => unawaited(_loadOlder(controller)),
+                        child: state.loadingMore
+                            ? const SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text('Load older messages'),
+                      );
+                    }
+                    final messageIndex = index - (hasOlderControl ? 1 : 0);
+                    if (messageIndex < state.items.length) {
+                      final message =
+                          state.items[state.items.length - 1 - messageIndex];
+                      return _MessageBubble(
+                        key: ValueKey(message.id),
+                        message: message,
+                        receiptStatus: message.isMine
+                            ? state.peerReceipt.statusFor(message)
+                            : null,
+                        selected: _selectedMessageIds.contains(message.id),
+                        onTap: selecting
+                            ? () => setState(() {
+                                if (!_selectedMessageIds.remove(message.id)) {
+                                  _selectedMessageIds.add(message.id);
+                                }
+                              })
+                            : null,
+                        onLongPress: () => selecting
+                            ? setState(
+                                () => _selectedMessageIds.add(message.id),
+                              )
+                            : unawaited(_showMessageActions(message, state)),
+                        onRetry:
+                            message.deliveryState ==
+                                PrivateMessageDeliveryState.failed
+                            ? () => unawaited(
+                                controller.send(
+                                  message.body,
+                                  replyToMessageId: message.replyTo?.id,
+                                ),
+                              )
+                            : null,
+                      );
+                    }
+                    return const Padding(
                       padding: EdgeInsets.all(24),
                       child: Text(
                         'Start the conversation.',
                         textAlign: TextAlign.center,
                       ),
-                    ),
-                ],
-              ),
-            ),
-            if (selecting)
-              const SizedBox.shrink()
-            else if (state.loaded && !state.canSend)
-              const Padding(
-                key: ValueKey('messaging-restricted'),
-                padding: EdgeInsets.all(16),
-                child: Text(
-                  'Messaging is unavailable for this profile.',
-                  textAlign: TextAlign.center,
+                    );
+                  },
                 ),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_editingMessage case final message?)
-                      _ComposerContextBanner(
-                        key: const ValueKey('editing-message-banner'),
-                        title: 'Editing message',
-                        preview: message.body,
-                        onClose: () => setState(() {
-                          _editingMessage = null;
-                          _text.clear();
-                        }),
-                      )
-                    else if (_replyingTo case final message?)
-                      _ComposerContextBanner(
-                        key: const ValueKey('replying-message-banner'),
-                        title:
-                            'Replying to ${message.isMine ? 'yourself' : peer?.displayName ?? 'message'}',
-                        preview: _messageSafePreview(message),
-                        onClose: () => setState(() => _replyingTo = null),
+              ),
+              if (selecting)
+                const SizedBox.shrink()
+              else if (state.loaded && !state.canSend)
+                const Padding(
+                  key: ValueKey('messaging-restricted'),
+                  padding: EdgeInsets.all(16),
+                  child: Text(
+                    'Messaging is unavailable for this profile.',
+                    textAlign: TextAlign.center,
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.055),
+                    border: Border(
+                      top: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.08),
                       ),
-                    if (_selectedMedia case final media?)
-                      _SelectedMessageMedia(
-                        asset: media,
-                        onRemove: state.sending
-                            ? null
-                            : () => setState(() => _selectedMedia = null),
-                      ),
-                    if (_selectedImage case final image?)
-                      _SelectedMessageImage(
-                        image: image,
-                        busy: imageBusy || state.sending,
-                        progress: _uploadProgress,
-                        onRemove: () => setState(_clearImage),
-                      ),
-                    if (_processingImage)
-                      const Padding(
-                        key: ValueKey('message-image-processing'),
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Text('Preparing photo…'),
-                      ),
-                    if (_imageError != null)
-                      Padding(
-                        key: const ValueKey('message-image-error'),
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text(_imageError!),
-                      ),
-                    Row(
-                      children: [
-                        IconButton(
-                          key: const ValueKey('message-media-picker'),
-                          tooltip: 'Add photo, GIF, or sticker',
-                          onPressed:
-                              state.sending ||
-                                  imageBusy ||
-                                  !state.canSend ||
-                                  _editingMessage != null
-                              ? null
-                              : _chooseAttachment,
-                          icon: const Icon(Icons.add_circle_outline),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_editingMessage case final message?)
+                        _ComposerContextBanner(
+                          key: const ValueKey('editing-message-banner'),
+                          title: 'Editing message',
+                          preview: message.body,
+                          onClose: () => setState(() {
+                            _editingMessage = null;
+                            _text.clear();
+                          }),
+                        )
+                      else if (_replyingTo case final message?)
+                        _ComposerContextBanner(
+                          key: const ValueKey('replying-message-banner'),
+                          title:
+                              'Replying to ${message.isMine ? 'yourself' : peer?.displayName ?? 'message'}',
+                          preview: _messageSafePreview(message),
+                          onClose: () => setState(() => _replyingTo = null),
                         ),
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('message-composer'),
-                            controller: _text,
-                            focusNode: _focus,
-                            enabled:
-                                !state.sending && !imageBusy && state.canSend,
-                            maxLength: 2000,
-                            minLines: 1,
-                            maxLines: 4,
-                            decoration: const InputDecoration(
-                              hintText: 'Type a message...',
-                              counterText: '',
-                            ),
-                            onSubmitted: (_) => state.sending || !state.canSend
-                                ? null
-                                : _send(),
+                      if (_selectedMedia case final media?)
+                        _SelectedMessageMedia(
+                          asset: media,
+                          onRemove: state.sending
+                              ? null
+                              : () => setState(() => _selectedMedia = null),
+                        ),
+                      if (_selectedImages.isNotEmpty)
+                        _SelectedMessageImages(
+                          images: _selectedImages,
+                          busy: imageBusy || state.sending,
+                          progress: _uploadProgress,
+                          onRemove: _removeSelectedImage,
+                          onRetry: _retryImagePreparation,
+                        ),
+                      if (_processingImage)
+                        const Padding(
+                          key: ValueKey('message-image-processing'),
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Text('Preparing photo…'),
+                        ),
+                      if (_imageError != null)
+                        Padding(
+                          key: const ValueKey('message-image-error'),
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(_imageError!),
+                        ),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.055),
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.11),
                           ),
                         ),
-                        IconButton(
-                          key: const ValueKey('send-message'),
-                          tooltip: 'Send',
-                          onPressed:
-                              state.sending || imageBusy || !state.canSend
-                              ? null
-                              : _send,
-                          icon: state.sending
-                              ? const SizedBox.square(
-                                  dimension: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.send_rounded),
+                        child: Row(
+                          children: [
+                            IconButton(
+                              key: const ValueKey('message-media-picker'),
+                              tooltip: 'Add photo, GIF, or sticker',
+                              onPressed:
+                                  state.sending ||
+                                      imageBusy ||
+                                      !state.canSend ||
+                                      _editingMessage != null
+                                  ? null
+                                  : _chooseAttachment,
+                              icon: const Icon(Icons.add_circle_outline),
+                            ),
+                            Expanded(
+                              child: TextField(
+                                key: const ValueKey('message-composer'),
+                                controller: _text,
+                                focusNode: _focus,
+                                // A pending acknowledgement must not prevent
+                                // composing the next message. Only publishing
+                                // is serialized, never text entry or focus.
+                                enabled: state.canSend,
+                                maxLength: 2000,
+                                minLines: 1,
+                                maxLines: 4,
+                                decoration: const InputDecoration(
+                                  hintText: 'Type a message...',
+                                  counterText: '',
+                                ),
+                                onSubmitted: (_) =>
+                                    imageBusy ||
+                                        !state.canSend ||
+                                        (state.sending &&
+                                            _selectedMedia != null)
+                                    ? null
+                                    : _send(),
+                              ),
+                            ),
+                            IconButton(
+                              key: const ValueKey('send-message'),
+                              tooltip: 'Send',
+                              onPressed:
+                                  imageBusy ||
+                                      !state.canSend ||
+                                      (state.sending &&
+                                          (_selectedMedia != null ||
+                                              _editingMessage != null))
+                                  ? null
+                                  : _send,
+                              icon:
+                                  state.sending &&
+                                      (_selectedMedia != null ||
+                                          _editingMessage != null)
+                                  ? const SizedBox.square(
+                                      dimension: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.send_rounded),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -887,6 +1075,7 @@ class _MessageBubble extends StatelessWidget {
     this.receiptStatus,
     this.onTap,
     this.onLongPress,
+    this.onRetry,
   });
 
   final PrivateTextMessage message;
@@ -894,10 +1083,14 @@ class _MessageBubble extends StatelessWidget {
   final bool selected;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
     final sticker = message.type == PrivateMessageType.sticker;
+    final framedMedia =
+        message.type == PrivateMessageType.image ||
+        message.type == PrivateMessageType.gif;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -915,14 +1108,21 @@ class _MessageBubble extends StatelessWidget {
             margin: const EdgeInsets.symmetric(vertical: 4),
             padding: sticker
                 ? const EdgeInsets.all(4)
+                : framedMedia
+                ? const EdgeInsets.fromLTRB(3, 3, 3, 7)
                 : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: sticker
                   ? Colors.transparent
+                  : framedMedia
+                  ? Colors.black
                   : message.isMine
-                  ? Theme.of(context).colorScheme.primaryContainer
-                  : Theme.of(context).colorScheme.surfaceContainerHighest,
+                  ? const Color(0xFF0B5E9E)
+                  : const Color(0xFF1B1D21),
               borderRadius: BorderRadius.circular(16),
+              border: framedMedia
+                  ? Border.all(color: Colors.white.withValues(alpha: 0.10))
+                  : null,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -957,7 +1157,28 @@ class _MessageBubble extends StatelessWidget {
                       _messageTime(message.createdAt),
                       style: Theme.of(context).textTheme.labelSmall,
                     ),
-                    if (receiptStatus != null) ...[
+                    if (message.deliveryState ==
+                        PrivateMessageDeliveryState.pending) ...[
+                      const SizedBox(width: 5),
+                      const Text(
+                        'Sending',
+                        key: ValueKey('message-pending-state'),
+                      ),
+                    ] else if (message.deliveryState ==
+                        PrivateMessageDeliveryState.failed) ...[
+                      const SizedBox(width: 5),
+                      TextButton(
+                        key: const ValueKey('message-retry-action'),
+                        onPressed: onRetry,
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.redAccent,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text('Retry'),
+                      ),
+                    ] else if (receiptStatus != null) ...[
                       const SizedBox(width: 5),
                       Text(
                         _receiptLabel(receiptStatus!),
@@ -1080,26 +1301,40 @@ class _PrivateMessageImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final image = message.image!;
-    return ConstrainedBox(
-      key: ValueKey('private-message-image-${message.id}'),
-      constraints: const BoxConstraints(maxWidth: 280, maxHeight: 300),
-      child: AspectRatio(
-        aspectRatio: image.width / image.height,
-        child: Image.network(
-          image.mediaRef,
-          fit: BoxFit.contain,
-          semanticLabel: image.altText ?? 'Photo message',
-          loadingBuilder: (context, child, progress) => progress == null
-              ? child
-              : const ColoredBox(
-                  color: Colors.black12,
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-          errorBuilder: (context, error, stackTrace) => const ColoredBox(
-            key: ValueKey('private-message-image-fallback'),
-            color: Colors.black12,
-            child: Center(child: Icon(Icons.broken_image_outlined)),
+    final images = message.images.isNotEmpty
+        ? message.images
+        : [message.image!];
+    if (images.length > 1) {
+      return _MessageImageGallery(images: images, messageId: message.id);
+    }
+    final image = images.single;
+    final decodeWidth = (280 * MediaQuery.devicePixelRatioOf(context)).round();
+    return GestureDetector(
+      onTap: () => _openMessageGallery(context, images),
+      child: ConstrainedBox(
+        key: ValueKey('private-message-image-${message.id}'),
+        constraints: const BoxConstraints(maxWidth: 280, maxHeight: 300),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(13),
+          child: AspectRatio(
+            aspectRatio: image.width / image.height,
+            child: Image.network(
+              image.mediaRef,
+              cacheWidth: decodeWidth,
+              fit: BoxFit.contain,
+              semanticLabel: image.altText ?? 'Photo message',
+              loadingBuilder: (context, child, progress) => progress == null
+                  ? child
+                  : const ColoredBox(
+                      color: Color(0xFF111214),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+              errorBuilder: (context, error, stackTrace) => const ColoredBox(
+                key: ValueKey('private-message-image-fallback'),
+                color: Color(0xFF111214),
+                child: Center(child: Icon(Icons.broken_image_outlined)),
+              ),
+            ),
           ),
         ),
       ),
@@ -1107,55 +1342,254 @@ class _PrivateMessageImage extends StatelessWidget {
   }
 }
 
-class _SelectedMessageImage extends StatelessWidget {
-  const _SelectedMessageImage({
-    required this.image,
+class _MessageImageGallery extends StatelessWidget {
+  const _MessageImageGallery({required this.images, required this.messageId});
+
+  final List<PrivateMessageImageAsset> images;
+  final String messageId;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = images.take(4).toList(growable: false);
+    final pixelWidth = (210 * MediaQuery.devicePixelRatioOf(context)).round();
+    return Semantics(
+      button: true,
+      label: '${images.length} photos. Open gallery.',
+      child: GestureDetector(
+        key: ValueKey('private-message-gallery-$messageId'),
+        onTap: () => _openMessageGallery(context, images),
+        child: SizedBox(
+          width: 270,
+          height: 228,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              for (var index = 0; index < visible.length; index++)
+                Transform.translate(
+                  offset: Offset(
+                    (index - (visible.length - 1) / 2) * 13,
+                    (visible.length - 1 - index) * -5,
+                  ),
+                  child: Transform.rotate(
+                    angle: (index - (visible.length - 1) / 2) * 0.045,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(15),
+                      child: SizedBox(
+                        width: 205,
+                        height: 210,
+                        child: Image.network(
+                          visible[index].previewRef,
+                          cacheWidth: pixelWidth,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => const ColoredBox(
+                            color: Color(0xFF111214),
+                            child: Center(
+                              child: Icon(Icons.broken_image_outlined),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (images.length > visible.length)
+                Positioned(
+                  right: 20,
+                  bottom: 14,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.76),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      child: Text('+${images.length - visible.length}'),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+void _openMessageGallery(
+  BuildContext context,
+  List<PrivateMessageImageAsset> images,
+) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => _MessageGalleryViewer(images: images),
+    ),
+  );
+}
+
+class _MessageGalleryViewer extends StatefulWidget {
+  const _MessageGalleryViewer({required this.images});
+
+  final List<PrivateMessageImageAsset> images;
+
+  @override
+  State<_MessageGalleryViewer> createState() => _MessageGalleryViewerState();
+}
+
+class _MessageGalleryViewerState extends State<_MessageGalleryViewer> {
+  var _index = 0;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    key: const ValueKey('private-message-gallery-viewer'),
+    backgroundColor: Colors.black,
+    body: SafeArea(
+      child: Stack(
+        children: [
+          PageView.builder(
+            itemCount: widget.images.length,
+            onPageChanged: (index) => setState(() => _index = index),
+            itemBuilder: (context, index) => InteractiveViewer(
+              minScale: 1,
+              maxScale: 4,
+              child: Center(
+                child: Image.network(
+                  widget.images[index].mediaRef,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const Icon(
+                    Icons.broken_image_outlined,
+                    color: Colors.white70,
+                    size: 44,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 8,
+            top: 8,
+            child: IconButton(
+              key: const ValueKey('close-message-gallery'),
+              tooltip: 'Close gallery',
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.close, color: Colors.white, size: 30),
+            ),
+          ),
+          if (widget.images.length > 1)
+            Positioned(
+              top: 18,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Text(
+                  '${_index + 1} / ${widget.images.length}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _SelectedMessageImages extends StatelessWidget {
+  const _SelectedMessageImages({
+    required this.images,
     required this.busy,
     required this.onRemove,
+    required this.onRetry,
     this.progress,
   });
 
-  final PreparedPrivateMessageImage image;
+  final List<PreparedPrivateMessageImage> images;
   final bool busy;
-  final double? progress;
-  final VoidCallback onRemove;
+  final List<double>? progress;
+  final ValueChanged<int> onRemove;
+  final ValueChanged<int> onRetry;
 
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.centerLeft,
-    child: Stack(
-      children: [
-        ConstrainedBox(
-          key: const ValueKey('selected-message-image'),
-          constraints: const BoxConstraints(maxWidth: 220, maxHeight: 180),
-          child: AspectRatio(
-            aspectRatio: image.width / image.height,
-            child: Image.memory(image.bytes, fit: BoxFit.contain),
+  Widget build(BuildContext context) {
+    final values = progress;
+    final combinedProgress = values == null || values.isEmpty
+        ? null
+        : values.reduce((a, b) => a + b) / values.length;
+    return SizedBox(
+      key: const ValueKey('selected-message-images'),
+      height: 112,
+      child: Stack(
+        children: [
+          ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.only(right: 8),
+            itemCount: images.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, index) => Stack(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(
+                    key: index == 0
+                        ? const ValueKey('selected-message-image')
+                        : null,
+                    width: 88,
+                    height: 104,
+                    child: images[index].preparationError == null
+                        ? Image.memory(images[index].bytes, fit: BoxFit.cover)
+                        : ColoredBox(
+                            color: const Color(0xFF17191C),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(
+                                  Icons.broken_image_outlined,
+                                  size: 24,
+                                ),
+                                TextButton(
+                                  onPressed: busy ? null : () => onRetry(index),
+                                  child: const Text('Retry'),
+                                ),
+                              ],
+                            ),
+                          ),
+                  ),
+                ),
+                Positioned(
+                  right: 2,
+                  top: 2,
+                  child: IconButton.filled(
+                    key: index == 0
+                        ? const ValueKey('remove-message-image')
+                        : ValueKey('remove-message-image-$index'),
+                    tooltip: busy
+                        ? 'Cancel photo upload'
+                        : 'Remove photo ${index + 1}',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => onRemove(index),
+                    icon: const Icon(Icons.close, size: 16),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        Positioned(
-          right: 0,
-          top: 0,
-          child: IconButton.filledTonal(
-            key: const ValueKey('remove-message-image'),
-            tooltip: busy ? 'Cancel photo upload' : 'Remove photo',
-            onPressed: onRemove,
-            icon: const Icon(Icons.close),
-          ),
-        ),
-        if (progress case final value?)
-          Positioned.fill(
-            child: Align(
-              alignment: Alignment.bottomCenter,
+          if (combinedProgress case final value?)
+            Positioned(
+              left: 0,
+              right: 8,
+              bottom: 0,
               child: LinearProgressIndicator(
                 key: const ValueKey('message-image-upload-progress'),
                 value: value < 1 ? value : null,
               ),
             ),
-          ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class _MessageActionSheet extends StatelessWidget {

@@ -39,18 +39,15 @@ class _AdminMediaIngestionPanelState
   }
 
   Future<List<AdminCatalogueItem>> _loadDrafts() async {
-  final repository = ref.read(adminRepositoryProvider);
+    final repository = ref.read(adminRepositoryProvider);
 
-  final results = await Future.wait([
-    repository.catalogue(state: 'DRAFT'),
-    repository.catalogue(state: 'APPROVED'),
-  ]);
+    final results = await Future.wait([
+      repository.catalogue(state: 'DRAFT'),
+      repository.catalogue(state: 'APPROVED'),
+    ]);
 
-  return [
-    ...results[0],
-    ...results[1],
-  ];
-}
+    return [...results[0], ...results[1]];
+  }
 
   @override
   void dispose() {
@@ -318,8 +315,7 @@ class _AdminMediaIngestionPanelState
       padding: const EdgeInsets.all(AppSpacing.large),
       decoration: BoxDecoration(
         color: context.tobyColors.layeredSurface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: context.tobyColors.outline),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -356,6 +352,14 @@ class _AdminMediaIngestionPanelState
             ),
           ),
           const SizedBox(height: AppSpacing.large),
+          Text(
+            '01  TITLE  /  02  SOURCE VIDEO  /  03  PROCESSING',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: context.tobyColors.secondaryText,
+              letterSpacing: 1.1,
+            ),
+          ),
+          const SizedBox(height: 14),
           FutureBuilder<List<AdminCatalogueItem>>(
             future: _drafts,
             builder: (context, snapshot) {
@@ -375,7 +379,8 @@ class _AdminMediaIngestionPanelState
               if (drafts.isEmpty) {
                 return const _InlineState(
                   icon: Icons.video_file_outlined,
-                  message: 'No eligible titles are available for media ingestion.',
+                  message:
+                      'No eligible titles are available for media ingestion.',
                 );
               }
               return LayoutBuilder(
@@ -404,12 +409,44 @@ class _AdminMediaIngestionPanelState
                           .toList(),
                       onChanged: _busy ? null : _selectTitle,
                     ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('media-ingestion-pick-video'),
-                      onPressed: _busy ? null : _pickVideo,
-                      icon: const Icon(Icons.video_file_outlined),
-                      label: Text(
-                        _video == null ? 'Choose local video' : _video!.name,
+                    Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: context.tobyColors.elevatedSurface,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.video_file_outlined,
+                            size: 36,
+                            color: AppColors.brandBlue,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            _video == null
+                                ? 'Choose your source video'
+                                : 'Source video selected',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'MP4 • MOV • WebM',
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 16),
+                          OutlinedButton.icon(
+                            key: const ValueKey('media-ingestion-pick-video'),
+                            onPressed: _busy ? null : _pickVideo,
+                            icon: const Icon(Icons.video_file_outlined),
+                            label: Text(
+                              _video == null
+                                  ? 'Choose local video'
+                                  : 'Change video',
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ];

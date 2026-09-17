@@ -1,8 +1,9 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
@@ -20,11 +21,17 @@ class PreparedPrivateMessageImage {
     required this.bytes,
     required this.width,
     required this.height,
+    this.sourceName,
+    this.preparationError,
+    this.retryPreparation,
   });
 
   final Uint8List bytes;
   final int width;
   final int height;
+  final String? sourceName;
+  final String? preparationError;
+  final Future<PreparedPrivateMessageImage> Function()? retryPreparation;
 }
 
 class ApprovedPrivateMessageImage {
@@ -43,108 +50,201 @@ abstract interface class PrivateMessageImagePicker {
   Future<PreparedPrivateMessageImage?> pick();
 }
 
-class DevicePrivateMessageImagePicker implements PrivateMessageImagePicker {
+abstract interface class MultiPrivateMessageImagePicker {
+  Future<List<PreparedPrivateMessageImage>> pickMany();
+}
+
+class DevicePrivateMessageImagePicker
+    implements PrivateMessageImagePicker, MultiPrivateMessageImagePicker {
+  const DevicePrivateMessageImagePicker({this.selectFiles, this.onDiagnostic});
+
+  final Future<List<PlatformFile>> Function()? selectFiles;
+  // Diagnostic metadata stays local; never includes blob URIs or file paths.
+  final void Function(Map<String, Object?> event)? onDiagnostic;
   @override
   Future<PreparedPrivateMessageImage?> pick() async {
-    final file = await FilePicker.pickFile(
-      type: FileType.custom,
-      allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
-    );
-    if (file == null) return null;
-    if (!const {
-          'jpg',
-          'jpeg',
-          'png',
-          'webp',
-        }.contains(file.extension?.toLowerCase()) ||
-        await file.length() > 50 * 1024 * 1024) {
-      throw const MessageImageUploadFailure(
-        'Choose a JPEG, PNG, or WebP photo. HEIC is not supported.',
-      );
+    final selected = await pickMany();
+    return selected.isEmpty ? null : selected.first;
+  }
+
+  @override
+  Future<List<PreparedPrivateMessageImage>> pickMany() async {
+    final files =
+        await (selectFiles?.call() ??
+            FilePicker.pickFiles(
+              type: FileType.custom,
+              allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
+            ));
+    if (files.isEmpty) return const [];
+    if (files.length > 10) {
+      throw const MessageImageUploadFailure('Choose up to 10 photos.');
     }
+    final prepared = <PreparedPrivateMessageImage>[];
+    for (var index = 0; index < files.length; index++) {
+      final file = files[index];
+      prepared.add(await _prepare(file, index));
+    }
+    return prepared;
+  }
+
+  Future<PreparedPrivateMessageImage> _prepare(
+    PlatformFile file,
+    int index,
+  ) async {
+    var stage = 'validate';
+    int? size;
+    String? mime;
+    int? sourceWidth;
+    int? sourceHeight;
     try {
-      return normalizePrivateMessageImage(await file.readAsBytes());
-    } on MessageImageUploadFailure {
-      rethrow;
-    } catch (_) {
-      throw const MessageImageUploadFailure(
-        'This photo could not be processed. Choose another image.',
+      size = await file.length();
+      if (!const {
+            'jpg',
+            'jpeg',
+            'png',
+            'webp',
+          }.contains(file.extension?.toLowerCase()) ||
+          size > 50 * 1024 * 1024) {
+        throw const MessageImageUploadFailure(
+          'Choose JPEG, PNG, or WebP photos. HEIC is not supported.',
+        );
+      }
+      stage = 'read bytes';
+      final bytes = await file.readAsBytes();
+      size = bytes.length;
+      mime = privateMessageImageMime(bytes);
+      stage = 'decode/normalize';
+      final image = await normalizePrivateMessageImage(
+        bytes,
+        onDimensions: (width, height) {
+          sourceWidth = width;
+          sourceHeight = height;
+        },
+      );
+      onDiagnostic?.call({
+        'index': index,
+        'filename': file.name,
+        'extension': file.extension,
+        'mime': mime,
+        'bytes': size,
+        'width': image.width,
+        'height': image.height,
+        'sourceWidth': sourceWidth,
+        'sourceHeight': sourceHeight,
+        'stage': 'ready',
+      });
+      return PreparedPrivateMessageImage(
+        bytes: image.bytes,
+        width: image.width,
+        height: image.height,
+        sourceName: file.name,
+      );
+    } catch (error) {
+      onDiagnostic?.call({
+        'index': index,
+        'filename': file.name,
+        'extension': file.extension,
+        'mime': mime,
+        'bytes': size,
+        'stage': stage,
+        'sourceWidth': sourceWidth,
+        'sourceHeight': sourceHeight,
+        'exception': error.runtimeType.toString(),
+      });
+      return PreparedPrivateMessageImage(
+        bytes: Uint8List(0),
+        width: 1,
+        height: 1,
+        sourceName: file.name,
+        preparationError:
+            'Photo ${index + 1} could not be processed ($stage). Remove it or retry.',
+        retryPreparation: () => _prepare(file, index),
       );
     }
   }
 }
 
+String? privateMessageImageMime(Uint8List bytes) {
+  if (bytes.length >= 8 &&
+      bytes[0] == 137 &&
+      bytes[1] == 80 &&
+      bytes[2] == 78 &&
+      bytes[3] == 71) {
+    return 'image/png';
+  }
+  if (bytes.length >= 3 &&
+      bytes[0] == 255 &&
+      bytes[1] == 216 &&
+      bytes[2] == 255) {
+    return 'image/jpeg';
+  }
+  if (bytes.length >= 12 &&
+      String.fromCharCodes(bytes.take(4)) == 'RIFF' &&
+      String.fromCharCodes(bytes.skip(8).take(4)) == 'WEBP') {
+    return 'image/webp';
+  }
+  return null;
+}
+
 // Decoding and PNG re-encoding strips source EXIF/application metadata. The
 // Flutter image codec supplies the decoded pixel orientation used for output.
 Future<PreparedPrivateMessageImage> normalizePrivateMessageImage(
-  Uint8List source,
-) async {
+  Uint8List source, {
+  void Function(int width, int height)? onDimensions,
+}) async {
   if (source.isEmpty || source.length > 50 * 1024 * 1024) {
     throw const MessageImageUploadFailure('This photo is too large.');
   }
-  final buffer = await ui.ImmutableBuffer.fromUint8List(source);
-  ui.ImageDescriptor? descriptor;
-  try {
-    descriptor = await ui.ImageDescriptor.encoded(buffer);
-    if (descriptor.width < 1 ||
-        descriptor.height < 1 ||
-        descriptor.width > 24000 ||
-        descriptor.height > 24000 ||
-        descriptor.width * descriptor.height > 100000000) {
-      throw const MessageImageUploadFailure(
-        'This photo has unsupported dimensions.',
-      );
-    }
-    final sourceLongEdge = descriptor.width > descriptor.height
-        ? descriptor.width
-        : descriptor.height;
-    final firstEdge = sourceLongEdge.clamp(1, privateMessageImageMaxEdge);
-    final candidates = <int>{
-      firstEdge,
-      if (firstEdge > 1792) 1792,
-      if (firstEdge > 1536) 1536,
-      if (firstEdge > 1280) 1280,
-      if (firstEdge > 1024) 1024,
-      if (firstEdge > 768) 768,
-    };
-    for (final longEdge in candidates) {
-      final scale = longEdge / sourceLongEdge;
-      final targetWidth = (descriptor.width * scale).round().clamp(1, longEdge);
-      final targetHeight = (descriptor.height * scale).round().clamp(
-        1,
-        longEdge,
-      );
-      final codec = await descriptor.instantiateCodec(
-        targetWidth: targetWidth,
-        targetHeight: targetHeight,
-      );
-      ui.Image? image;
-      try {
-        image = (await codec.getNextFrame()).image;
-        final encoded = await image.toByteData(format: ui.ImageByteFormat.png);
-        if (encoded != null &&
-            encoded.lengthInBytes <= privateMessageImageMaxBytes) {
-          return PreparedPrivateMessageImage(
-            bytes: encoded.buffer.asUint8List(
-              encoded.offsetInBytes,
-              encoded.lengthInBytes,
-            ),
-            width: image.width,
-            height: image.height,
+  for (final longEdge in const [2048, 1792, 1536, 1280, 1024, 768]) {
+    // Unlike ImageDescriptor dimension getters, this API is supported
+    // by both native Flutter and CanvasKit/Skwasm. It owns the buffer.
+    final codec = await ui.instantiateImageCodecWithSize(
+      await ui.ImmutableBuffer.fromUint8List(source),
+      getTargetSize: (width, height) {
+        onDimensions?.call(width, height);
+        if (width < 1 ||
+            height < 1 ||
+            width > 24000 ||
+            height > 24000 ||
+            width * height > 100000000) {
+          throw const MessageImageUploadFailure(
+            'This photo has unsupported dimensions.',
           );
         }
-      } finally {
-        image?.dispose();
-        codec.dispose();
-      }
-    }
-    throw const MessageImageUploadFailure(
-      'This photo could not be compressed below 4 MB.',
+        final scale = longEdge / (width > height ? width : height);
+        return ui.TargetImageSize(
+          width: scale >= 1
+              ? width
+              : (width * scale).round().clamp(1, longEdge),
+          height: scale >= 1
+              ? height
+              : (height * scale).round().clamp(1, longEdge),
+        );
+      },
     );
-  } finally {
-    descriptor?.dispose();
-    buffer.dispose();
+    ui.Image? image;
+    try {
+      image = (await codec.getNextFrame()).image;
+      final encoded = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (encoded != null &&
+          encoded.lengthInBytes <= privateMessageImageMaxBytes) {
+        return PreparedPrivateMessageImage(
+          bytes: encoded.buffer.asUint8List(
+            encoded.offsetInBytes,
+            encoded.lengthInBytes,
+          ),
+          width: image.width,
+          height: image.height,
+        );
+      }
+    } finally {
+      image?.dispose();
+      codec.dispose();
+    }
   }
+  throw const MessageImageUploadFailure(
+    'This photo could not be compressed below 4 MB.',
+  );
 }
 
 abstract interface class MessageImageUploadRepository {
@@ -154,6 +254,7 @@ abstract interface class MessageImageUploadRepository {
     required void Function(double progress) onProgress,
     required bool Function() isCancelled,
   });
+  Future<void> cancel(String uploadId);
 }
 
 class HttpMessageImageUploadRepository implements MessageImageUploadRepository {
@@ -263,6 +364,9 @@ class HttpMessageImageUploadRepository implements MessageImageUploadRepository {
     }
   }
 
+  @override
+  Future<void> cancel(String uploadId) => _cancel(uploadId);
+
   Future<void> _cancel(String uploadId) async {
     try {
       await _authorized(
@@ -296,7 +400,12 @@ class MessageImageUploadCancelled implements Exception {
 }
 
 final privateMessageImagePickerProvider = Provider<PrivateMessageImagePicker>(
-  (_) => DevicePrivateMessageImagePicker(),
+  (_) => DevicePrivateMessageImagePicker(
+    onDiagnostic:
+        !kReleaseMode && const bool.fromEnvironment('TOBY_MESSAGE_IMAGES')
+        ? (event) => debugPrint('message-image ${jsonEncode(event)}')
+        : null,
+  ),
 );
 
 final messageImageUploadRepositoryProvider =

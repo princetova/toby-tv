@@ -306,7 +306,9 @@ void main() {
       final focusNode = tester
           .widget<EditableText>(find.byType(EditableText))
           .focusNode;
-      final headerBefore = tester.widget<Text>(find.text('Search'));
+      final headerBefore = tester.widget<Text>(
+        find.text('Find your next watch'),
+      );
       expect(focusNode.hasFocus, isTrue);
       expect(repository.searchCallsByKey[key], 1);
 
@@ -322,7 +324,10 @@ void main() {
         isTrue,
       );
       expect(
-        identical(tester.widget<Text>(find.text('Search')), headerBefore),
+        identical(
+          tester.widget<Text>(find.text('Find your next watch')),
+          headerBefore,
+        ),
         isTrue,
       );
       expect(focusNode.hasFocus, isTrue);

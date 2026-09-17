@@ -22,6 +22,7 @@ import 'package:toby_tv/features/notifications/domain/notification_models.dart';
 import '../catalogue/catalogue_test_repository.dart';
 import '../comments/comment_test_repository.dart';
 import 'discovery_test_repository.dart';
+import '../../support/ui_capture.dart';
 
 const profile = ViewingProfile(id: 'profile-1', name: 'Toby Viewer');
 
@@ -220,11 +221,13 @@ void main() {
   testWidgets('Search debounces server requests and renders result states', (
     tester,
   ) async {
+    prepareUiCapture(tester);
     final repository = FakeDiscoveryRepository();
     await tester.pumpWidget(_app(repository, const SearchScreen()));
     await tester.pumpAndSettle();
 
     expect(find.text('Find your next watch'), findsOneWidget);
+    await captureUi(tester, 'search');
     await tester.enterText(
       find.byKey(const ValueKey('catalogue-search-field')),
       'Big Buck',
@@ -262,7 +265,7 @@ void main() {
     expect(find.byKey(const ValueKey('my-list-grid')), findsOneWidget);
     await tester.tap(find.byTooltip('Remove Big Buck Bunny'));
     await tester.pumpAndSettle();
-    expect(find.text('Save something for later'), findsOneWidget);
+    expect(find.text('Your next favourites live here'), findsOneWidget);
     await tester.tap(find.text('Explore TOBY TV'));
     expect(explored, isTrue);
   });
@@ -413,7 +416,7 @@ Widget _app(
       data: MediaQuery.of(
         context,
       ).copyWith(textScaler: TextScaler.linear(textScale)),
-      child: child!,
+      child: captureBuilder(context, child),
     ),
     home: home,
   ),

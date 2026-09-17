@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/tokens/app_colors.dart';
 
 class ProfileAvatar extends StatefulWidget {
@@ -47,7 +48,7 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
     final initial = name.trim().isEmpty
         ? 'T'
         : name.trim().characters.first.toUpperCase();
-    final radius = BorderRadius.circular(size * .16);
+    final radius = BorderRadius.circular(size * .22);
     final avatarUri = _resolvedHttpsAvatarUri(avatarRef);
     final decodeDimension = _avatarDecodeDimension(
       size,
@@ -75,8 +76,9 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
           borderRadius: radius,
           border: showBorder
               ? Border.all(
-                  color: Colors.white.withValues(alpha: 0.92),
-                  width: 3,
+                  color: context.tobyColors.subtleBorder.withValues(
+                    alpha: 0.62,
+                  ),
                 )
               : null,
           gradient: const LinearGradient(
@@ -86,9 +88,8 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
           ),
           boxShadow: [
             BoxShadow(
-              color: AppColors.brandBlue.withValues(alpha: 0.32),
-              blurRadius: 26,
-              spreadRadius: 1,
+              color: AppColors.brandBlue.withValues(alpha: 0.12),
+              blurRadius: 16,
             ),
           ],
         ),
@@ -96,11 +97,12 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
         child: avatarUri == null
             ? initials
             : Image(
-                image: ResizeImage.resizeIfNeeded(
-                  decodeDimension,
-                  decodeDimension,
+                image: ResizeImage(
                   widget.imageProvider?.call(avatarUri) ??
                       NetworkImage(avatarUri.toString()),
+                  width: decodeDimension,
+                  height: decodeDimension,
+                  policy: ResizeImagePolicy.fit,
                 ),
                 key: ValueKey(
                   'profile-avatar-image-${widget.identityKey ?? name}',

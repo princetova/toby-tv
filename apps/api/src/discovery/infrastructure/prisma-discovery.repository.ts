@@ -75,6 +75,32 @@ const progressSelect = {
   episode: { select: episodeSelect },
 } satisfies Prisma.WatchProgressSelect;
 
+export function catalogueSearchTerms(query: string): string[] {
+  return query
+    .trim()
+    .split(/[\s_-]+/u)
+    .map((term) => term.trim())
+    .filter(Boolean);
+}
+
+export function catalogueSearchFilter(
+  query: string,
+): Prisma.CatalogueTitleWhereInput {
+  const terms = catalogueSearchTerms(query);
+  return {
+    AND: terms.map((term) => ({
+      OR: [
+        { title: { contains: term, mode: 'insensitive' } },
+        {
+          genres: {
+            some: { genre: { name: { contains: term, mode: 'insensitive' } } },
+          },
+        },
+      ],
+    })),
+  };
+}
+
 type TitleRow = Prisma.CatalogueTitleGetPayload<{ select: typeof titleSelect }>;
 type EpisodeRow = Prisma.CatalogueEpisodeGetPayload<{
   select: typeof episodeSelect;
@@ -229,7 +255,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
     const where: Prisma.CatalogueTitleWhereInput = {
       AND: [
         viewerTitleVisibility(input.now),
-        { title: { contains: input.query, mode: 'insensitive' } },
+        catalogueSearchFilter(input.query),
         ...(input.kind ? [{ kind: input.kind }] : []),
         ...(input.genre
           ? [{ genres: { some: { genre: { slug: input.genre } } } }]

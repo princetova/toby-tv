@@ -133,6 +133,10 @@ void main() {
       final second = controller.send('Hello');
       expect(repository.sendCalls, 1);
       expect(container.read(provider).sending, true);
+      final pending = container.read(provider).items.single;
+      expect(pending.body, 'Hello');
+      expect(pending.deliveryState, PrivateMessageDeliveryState.pending);
+      expect(pending.id, startsWith('local-'));
       gate.complete(message('confirmed', body: 'Hello', isMine: true));
       expect((await first)!.id, 'confirmed');
       expect((await second)!.id, 'confirmed');
@@ -159,7 +163,11 @@ void main() {
       await controller.refresh();
       expect(await controller.send('Retry me'), isNull);
       final operation = repository.operations.single;
-      expect(container.read(provider).items.single.id, 'existing');
+      expect(container.read(provider).items, hasLength(2));
+      expect(
+        container.read(provider).items.first.deliveryState,
+        PrivateMessageDeliveryState.failed,
+      );
       fail = false;
       expect((await controller.send('Retry me'))!.id, 'confirmed');
       expect(repository.operations.last, operation);
@@ -251,7 +259,14 @@ void main() {
     await controller.send('Hello');
     final state = container.read(provider);
     expect(state.canSend, false);
-    expect(state.items.single.id, 'existing');
+    expect(state.items, hasLength(2));
+    expect(state.items.any((message) => message.id == 'existing'), isTrue);
+    expect(
+      state.items
+          .singleWhere((message) => message.id.startsWith('local-'))
+          .deliveryState,
+      PrivateMessageDeliveryState.failed,
+    );
   });
 
   test(

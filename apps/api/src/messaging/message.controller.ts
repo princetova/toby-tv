@@ -16,6 +16,9 @@ import {
   IsIn,
   IsInt,
   IsBoolean,
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsOptional,
   IsString,
   IsUUID,
@@ -46,6 +49,12 @@ export class SendMessageDto {
   @Type(() => SendMessageMediaDto)
   media?: SendMessageMediaDto;
   @IsOptional() @IsUUID() imageUploadId?: string;
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @IsUUID('4', { each: true })
+  imageUploadIds?: string[];
   @IsOptional() @IsUUID() replyToMessageId?: string;
 }
 

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -71,90 +73,113 @@ class _MoreSheetState extends ConsumerState<MoreSheet> {
     final messageUnreadCount = ref.watch(
       messageRealtimeProvider.select((state) => state.totalUnreadCount),
     );
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final glassColor = dark
+        ? const Color(0xEB05070B)
+        : context.tobyColors.glassSurface.withValues(alpha: 0.94);
     return ConstrainedBox(
       key: const ValueKey('more-sheet'),
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * .72,
+        maxHeight: MediaQuery.sizeOf(context).height * .78,
       ),
-      child: Material(
-        key: const ValueKey('more-sheet-theme-surface'),
-        color: context.tobyColors.layeredSurface,
-        surfaceTintColor: Colors.transparent,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.screenHorizontal,
-            AppSpacing.medium,
-            AppSpacing.screenHorizontal,
-            AppSpacing.large,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 48,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: AppSpacing.medium),
-                  decoration: BoxDecoration(
-                    color: context.tobyColors.outline,
-                    borderRadius: BorderRadius.circular(AppRadius.small),
-                  ),
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+        child: BackdropFilter(
+          key: const ValueKey('more-sheet-backdrop-filter'),
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Material(
+            key: const ValueKey('more-sheet-theme-surface'),
+            color: glassColor,
+            surfaceTintColor: Colors.transparent,
+            child: SafeArea(
+              top: false,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.screenHorizontal,
+                  10,
+                  AppSpacing.screenHorizontal,
+                  AppSpacing.medium,
                 ),
-                const _MoreRow(
-                  action: MoreAction.manageProfile,
-                  icon: Icons.edit_outlined,
-                  label: 'Manage Profile',
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      child: Container(
+                        key: const ValueKey('more-sheet-drag-handle'),
+                        width: 42,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 14),
+                        decoration: BoxDecoration(
+                          color: context.tobyColors.primaryText.withValues(
+                            alpha: 0.28,
+                          ),
+                          borderRadius: BorderRadius.circular(AppRadius.small),
+                        ),
+                      ),
+                    ),
+                    const _MoreSectionLabel('YOUR SPACE'),
+                    const _MoreRow(
+                      action: MoreAction.manageProfile,
+                      icon: Icons.manage_accounts_outlined,
+                      label: 'Manage Profile',
+                    ),
+                    _MoreRow(
+                      action: MoreAction.messages,
+                      icon: Icons.chat_bubble_outline_rounded,
+                      label: 'Messages',
+                      badgeCount: messageUnreadCount,
+                    ),
+                    const _MoreRow(
+                      action: MoreAction.chatRequests,
+                      icon: Icons.person_add_alt_1_outlined,
+                      label: 'Chat Requests',
+                    ),
+                    const _MoreRow(
+                      action: MoreAction.blockedViewers,
+                      icon: Icons.block_outlined,
+                      label: 'Blocked Viewers',
+                    ),
+                    const _MoreDivider(),
+                    const _MoreSectionLabel('DISCOVER'),
+                    if (resolvedAdminAccess)
+                      const _MoreRow(
+                        action: MoreAction.admin,
+                        icon: Icons.admin_panel_settings_outlined,
+                        label: 'Admin',
+                      ),
+                    const _MoreRow(
+                      action: MoreAction.comingSoon,
+                      icon: Icons.upcoming_outlined,
+                      label: 'Coming Soon',
+                    ),
+                    const _MoreDivider(),
+                    const _MoreSectionLabel('SETTINGS & SUPPORT'),
+                    const _MoreRow(
+                      action: MoreAction.appSettings,
+                      icon: Icons.settings_outlined,
+                      label: 'App Settings',
+                    ),
+                    const _MoreRow(
+                      action: MoreAction.account,
+                      icon: Icons.person_outline_rounded,
+                      label: 'Account',
+                    ),
+                    const _MoreRow(
+                      action: MoreAction.help,
+                      icon: Icons.help_outline_rounded,
+                      label: 'Help',
+                    ),
+                    const _MoreDivider(),
+                    const _MoreRow(
+                      action: MoreAction.signOut,
+                      icon: Icons.logout_rounded,
+                      label: 'Sign Out',
+                      destructive: true,
+                    ),
+                  ],
                 ),
-                if (resolvedAdminAccess)
-                  const _MoreRow(
-                    action: MoreAction.admin,
-                    icon: Icons.admin_panel_settings_outlined,
-                    label: 'Admin',
-                  ),
-                _MoreRow(
-                  action: MoreAction.messages,
-                  icon: Icons.chat_bubble_outline_rounded,
-                  label: 'Messages',
-                  badgeCount: messageUnreadCount,
-                ),
-                const _MoreRow(
-                  action: MoreAction.chatRequests,
-                  icon: Icons.person_add_alt_outlined,
-                  label: 'Chat Requests',
-                ),
-                const _MoreRow(
-                  action: MoreAction.blockedViewers,
-                  icon: Icons.block_outlined,
-                  label: 'Blocked Viewers',
-                ),
-                const _MoreRow(
-                  action: MoreAction.comingSoon,
-                  icon: Icons.upcoming_outlined,
-                  label: 'Coming Soon',
-                ),
-                const _MoreRow(
-                  action: MoreAction.appSettings,
-                  icon: Icons.settings_rounded,
-                  label: 'App Settings',
-                ),
-                const _MoreRow(
-                  action: MoreAction.account,
-                  icon: Icons.person_outline_rounded,
-                  label: 'Account',
-                ),
-                const _MoreRow(
-                  action: MoreAction.help,
-                  icon: Icons.help_outline_rounded,
-                  label: 'Help',
-                ),
-                const _MoreRow(
-                  action: MoreAction.signOut,
-                  icon: Icons.logout_rounded,
-                  label: 'Sign Out',
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -163,35 +188,78 @@ class _MoreSheetState extends ConsumerState<MoreSheet> {
   }
 }
 
+class _MoreSectionLabel extends StatelessWidget {
+  const _MoreSectionLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 8, 12, 5),
+    child: Text(
+      label,
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+        color: Theme.of(context).colorScheme.primary,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1.15,
+      ),
+    ),
+  );
+}
+
+class _MoreDivider extends StatelessWidget {
+  const _MoreDivider();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 7),
+    child: Divider(color: context.tobyColors.outline.withValues(alpha: 0.55)),
+  );
+}
+
 class _MoreRow extends StatelessWidget {
   const _MoreRow({
     required this.action,
     required this.icon,
     required this.label,
     this.badgeCount = 0,
+    this.destructive = false,
   });
 
   final MoreAction action;
   final IconData icon;
   final String label;
   final int badgeCount;
+  final bool destructive;
 
   @override
   Widget build(BuildContext context) {
+    final foreground = destructive
+        ? context.tobyColors.error
+        : Theme.of(context).colorScheme.onSurface;
     return ListTile(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       hoverColor: context.tobyColors.selectedSurface,
       focusColor: context.tobyColors.selectedSurface,
-      minVerticalPadding: AppSpacing.medium,
-      leading: Icon(
-        icon,
-        color: Theme.of(context).colorScheme.onSurface,
-        size: 30,
+      minTileHeight: 52,
+      minVerticalPadding: 6,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      leading: Container(
+        width: 38,
+        height: 38,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: destructive
+              ? context.tobyColors.error.withValues(alpha: 0.10)
+              : Theme.of(context).colorScheme.primary.withValues(alpha: 0.11),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(icon, color: foreground, size: 22),
       ),
       title: Text(
         label,
-        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-          color: Theme.of(context).colorScheme.onSurface,
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+          color: foreground,
           fontWeight: FontWeight.w600,
         ),
       ),

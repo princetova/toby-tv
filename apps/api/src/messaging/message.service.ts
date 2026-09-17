@@ -44,10 +44,10 @@ export class MessageService {
       body?: string;
       media?: { provider: string; mediaId: string };
       imageUploadId?: string;
+      imageUploadIds?: string[];
       replyToMessageId?: string;
     },
   ) {
-    const viewer = await this.viewer(identity);
     if (!uuid.test(input.recipientPublicProfileId)) this.unavailable();
     if (!uuid.test(input.clientOperationId)) this.invalidMessage();
     if (!['TEXT', 'IMAGE', 'GIF', 'STICKER'].includes(input.type)) {
@@ -57,9 +57,10 @@ export class MessageService {
         400,
       );
     }
-    const recipient = await this.store.publicProfile(
-      input.recipientPublicProfileId,
-    );
+    const [viewer, recipient] = await Promise.all([
+      this.viewer(identity),
+      this.store.publicProfile(input.recipientPublicProfileId),
+    ]);
     if (!recipient) this.unavailable();
     if (viewer.id === recipient.id) {
       throw new ApiHttpException(
@@ -78,7 +79,7 @@ export class MessageService {
       });
       if (existing) return this.message(existing, viewer.id);
       if (
-        (request.media || request.imageUploadId) &&
+        (request.media || request.imageUploadIds.length > 0) &&
         !(await this.profileBlocks.canProfilesMessage(viewer.id, recipient.id))
       ) {
         throw new MessagingPermissionDeniedError();
@@ -508,6 +509,7 @@ export class MessageService {
       body: !deleted && message.type === 'TEXT' ? message.body : null,
       media: deleted ? null : message.media,
       image: deleted ? null : message.image ?? null,
+      images: deleted ? [] : message.images ?? (message.image ? [message.image] : []),
       replyTo: message.replyTo
         ? {
             id: message.replyTo.id,
@@ -537,17 +539,22 @@ export class MessageService {
     body?: string;
     media?: { provider: string; mediaId: string };
     imageUploadId?: string;
+    imageUploadIds?: string[];
     replyToMessageId?: string;
   }): {
     identity: PrivateMessageIdentity;
     media: { type: 'GIF' | 'STICKER'; provider: string; mediaId: string } | null;
-    imageUploadId: string | null;
+    imageUploadIds: string[];
   } {
     if (input.replyToMessageId && !uuid.test(input.replyToMessageId)) {
       this.invalidMessage();
     }
     if (input.type === 'TEXT') {
-      if (input.media !== undefined || input.imageUploadId !== undefined) {
+      if (
+        input.media !== undefined ||
+        input.imageUploadId !== undefined ||
+        input.imageUploadIds !== undefined
+      ) {
         this.invalidMessage();
       }
       const body = input.body?.trim() ?? '';
@@ -563,15 +570,20 @@ export class MessageService {
           replyToMessageId: input.replyToMessageId ?? null,
         },
         media: null,
-        imageUploadId: null,
+        imageUploadIds: [],
       };
     }
     if (input.type === 'IMAGE') {
+      const imageUploadIds = input.imageUploadIds ??
+        (input.imageUploadId ? [input.imageUploadId] : []);
       if (
         (input.body?.trim() ?? '').length > 0 ||
         input.media !== undefined ||
-        !input.imageUploadId ||
-        !uuid.test(input.imageUploadId)
+        (input.imageUploadId !== undefined && input.imageUploadIds !== undefined) ||
+        imageUploadIds.length < 1 ||
+        imageUploadIds.length > 10 ||
+        new Set(imageUploadIds).size !== imageUploadIds.length ||
+        imageUploadIds.some((value) => !uuid.test(value))
       ) {
         this.invalidMessage();
       }
@@ -580,14 +592,17 @@ export class MessageService {
           type: 'IMAGE',
           body: '',
           mediaSource: null,
-          mediaId: input.imageUploadId,
+          mediaId: imageUploadIds[0]!,
+          imageUploadIds,
           replyToMessageId: input.replyToMessageId ?? null,
         },
         media: null,
-        imageUploadId: input.imageUploadId,
+        imageUploadIds,
       };
     }
-    if (input.imageUploadId !== undefined) this.invalidMessage();
+    if (input.imageUploadId !== undefined || input.imageUploadIds !== undefined) {
+      this.invalidMessage();
+    }
     if ((input.body?.trim() ?? '').length > 0 || !input.media) {
       this.invalidMessage();
     }
@@ -610,21 +625,22 @@ export class MessageService {
         replyToMessageId: input.replyToMessageId ?? null,
       },
       media: { type, provider: expectedSource, mediaId },
-      imageUploadId: null,
+      imageUploadIds: [],
     };
   }
 
   private async resolvedContent(request: {
     identity: PrivateMessageIdentity;
     media: { type: 'GIF' | 'STICKER'; provider: string; mediaId: string } | null;
-    imageUploadId: string | null;
+    imageUploadIds: string[];
   }): Promise<PrivateMessageContent> {
-    if (request.imageUploadId) {
+    if (request.imageUploadIds.length > 0) {
       return {
         type: 'IMAGE',
         body: '',
         media: null,
-        imageUploadId: request.imageUploadId,
+        imageUploadId: request.imageUploadIds[0],
+        imageUploadIds: request.imageUploadIds,
         replyToMessageId: request.identity.replyToMessageId,
       };
     }

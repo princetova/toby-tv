@@ -218,7 +218,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(repository.myListRequestCalls, 2);
-      expect(find.text('Save something for later'), findsOneWidget);
+      expect(find.text('Your next favourites live here'), findsOneWidget);
     },
   );
 
@@ -425,6 +425,8 @@ void main() {
       find.byKey(const ValueKey('profile-bio-field')),
       'Film night regular.',
     );
+    await tester.ensureVisible(find.text('Save profile'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save profile'));
     await tester.pumpAndSettle();
     expect(controller.updatedName, 'Updated Viewer');

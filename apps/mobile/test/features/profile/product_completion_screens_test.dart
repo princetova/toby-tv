@@ -11,6 +11,7 @@ import 'package:toby_tv/features/profile/presentation/app_settings_screen.dart';
 import 'package:toby_tv/features/profile/presentation/coming_soon_screen.dart';
 import 'package:toby_tv/features/profile/presentation/downloads_screen.dart';
 import 'package:toby_tv/features/profile/presentation/help_support_screen.dart';
+import '../../support/ui_capture.dart';
 
 class _MemoryPreferences implements LocalPreferenceStore {
   final values = <String, Object>{};
@@ -60,7 +61,11 @@ Widget _app(
     if (downloadStore != null)
       localDownloadStoreProvider.overrideWithValue(downloadStore),
   ],
-  child: MaterialApp(theme: AppTheme.dark, home: child),
+  child: MaterialApp(
+    theme: AppTheme.dark,
+    builder: captureBuilder,
+    home: child is DownloadsScreen ? Scaffold(body: child) : child,
+  ),
 );
 
 void main() {
@@ -85,6 +90,7 @@ void main() {
     'App Settings persists preferences and keeps sign out functional',
     (tester) async {
       final preferences = _MemoryPreferences();
+      prepareUiCapture(tester);
       var signedOut = false;
       await tester.pumpWidget(
         _app(
@@ -93,6 +99,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await captureUi(tester, 'app-settings');
 
       await tester.tap(find.byType(Switch).first);
       await tester.pumpAndSettle();
@@ -111,6 +118,7 @@ void main() {
     tester.view.physicalSize = const Size(800, 900);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
+    prepareUiCapture(tester);
     await tester.pumpWidget(
       _app(
         const DownloadsScreen(),
@@ -119,6 +127,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await captureUi(tester, 'downloads-empty');
     expect(find.textContaining('Android and iOS mobile apps'), findsOneWidget);
     expect(find.text('No downloaded titles'), findsOneWidget);
   });
@@ -126,7 +135,9 @@ void main() {
   testWidgets(
     'Help offers honest account, playback, download and verification guidance',
     (tester) async {
+      prepareUiCapture(tester);
       await tester.pumpWidget(_app(const HelpSupportScreen()));
+      await captureUi(tester, 'help');
       for (final label in [
         'Account and sign-in',
         'Playback',
