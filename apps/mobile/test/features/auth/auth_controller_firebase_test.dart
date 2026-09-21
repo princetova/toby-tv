@@ -396,6 +396,40 @@ void main() {
     expect(firebase.signOuts, 1);
   });
 
+  test('reachable network API failure is not misreported as offline', () async {
+    final firebase = _FakeFirebaseGateway();
+    final container = ProviderContainer(
+      overrides: [
+        firebaseAuthGatewayProvider.overrideWithValue(firebase),
+        authApiClientProvider.overrideWithValue(
+          AuthApiClient(
+            client: MockClient(
+              (_) async => throw http.ClientException('blocked'),
+            ),
+            baseUri: Uri.parse('https://example.test/api/v1/'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+
+    final outcome = await container
+        .read(authControllerProvider.notifier)
+        .login(
+          email: 'viewer@example.com',
+          password: 'a long memorable passphrase',
+        );
+
+    expect(outcome, LoginOutcome.failed);
+    final error =
+        container.read(authControllerProvider).error as AuthApiException;
+    expect(error.code, 'SERVICE_UNAVAILABLE');
+    expect(error.message, 'TOBY TV could not be reached. Try again shortly.');
+    expect(error.message, isNot(contains('offline')));
+    expect(firebase.forceRefreshValues, [false]);
+  });
+
   test('sign out clears authenticated application state', () async {
     final firebase = _FakeFirebaseGateway(
       initialUser: const FirebaseAuthIdentity(

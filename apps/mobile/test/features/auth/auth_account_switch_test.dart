@@ -79,7 +79,7 @@ void main() {
     await tester.tap(find.text('Sign In'));
     await tester.pumpAndSettle();
     expect(
-      find.text("You're offline. Connect to the internet to sign in."),
+      find.text('TOBY TV could not be reached. Try again shortly.'),
       findsOneWidget,
     );
     await tester.enterText(
@@ -91,7 +91,7 @@ void main() {
     );
     await tester.pump();
     expect(
-      find.text("You're offline. Connect to the internet to sign in."),
+      find.text('TOBY TV could not be reached. Try again shortly.'),
       findsOneWidget,
     );
   });

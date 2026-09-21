@@ -158,14 +158,14 @@ void main() {
     final empty = _MembershipRepository();
     await tester.pumpWidget(_app(empty, MyListScreen(onExplore: () {})));
     await tester.pumpAndSettle();
-    expect(find.text('Save something for later'), findsOneWidget);
+    expect(find.text('Your next favourites live here'), findsOneWidget);
     expect(find.text('My List is offline'), findsNothing);
 
     final offline = _MembershipRepository()..failMyList = true;
     await tester.pumpWidget(_app(offline, MyListScreen(onExplore: () {})));
     await tester.pumpAndSettle();
     expect(find.text('My List is offline'), findsOneWidget);
-    expect(find.text('Save something for later'), findsNothing);
+    expect(find.text('Your next favourites live here'), findsNothing);
   });
 
   testWidgets('failed card removal preserves the item and reports failure', (

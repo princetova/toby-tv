@@ -16,12 +16,17 @@ import 'package:toby_tv/features/auth/presentation/verify_email_screen.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
 import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 import 'package:toby_tv/features/foundation/presentation/foundation_screen.dart';
+import 'package:toby_tv/features/messaging/application/message_controller.dart';
+import 'package:toby_tv/features/notifications/application/notification_controller.dart';
+import 'package:toby_tv/features/notifications/data/notification_repository.dart';
+import 'package:toby_tv/features/notifications/domain/notification_models.dart';
 import 'package:toby_tv/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:toby_tv/features/profile/application/viewing_profile_controller.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 import 'package:toby_tv/features/splash/presentation/splash_screen.dart';
 
 import '../../features/discovery/discovery_test_repository.dart';
+import '../../features/messaging/message_test_repository.dart';
 
 const restoredUser = AuthUser(
   id: 'user-1',
@@ -120,6 +125,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 700));
     await tester.pumpAndSettle();
     await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Sign Out'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign Out'));
     await tester.pump();
@@ -316,6 +323,10 @@ Future<ProviderContainer> _pumpApp(
       ),
       catalogueControllerProvider.overrideWith(_RouterCatalogueController.new),
       discoveryRepositoryProvider.overrideWithValue(FakeDiscoveryRepository()),
+      messageRepositoryProvider.overrideWithValue(FakeMessageRepository()),
+      notificationRepositoryProvider.overrideWithValue(
+        _RouterNotificationRepository(),
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -324,6 +335,24 @@ Future<ProviderContainer> _pumpApp(
   );
   await tester.pump();
   return container;
+}
+
+class _RouterNotificationRepository implements NotificationRepository {
+  @override
+  Future<NotificationPage> list({String? cursor}) async =>
+      const NotificationPage(items: [], nextCursor: null);
+
+  @override
+  Future<int> unreadCount() async => 0;
+
+  @override
+  Future<void> markRead(String id) async {}
+
+  @override
+  Future<void> markAllRead() async {}
+
+  @override
+  Future<void> publishAnnouncement(String title, String message) async {}
 }
 
 class _RouterCatalogueController extends CatalogueController {

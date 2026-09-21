@@ -270,12 +270,7 @@ class AuthController extends AsyncNotifier<AuthState> {
       if (_isAuthenticationRejection(error)) {
         await _safeFirebaseSignOut();
       }
-      final visibleError = _isNetworkFailure(error)
-          ? const AuthApiException(
-              code: 'OFFLINE',
-              message: "You're offline. Connect to the internet to sign in.",
-            )
-          : error;
+      final visibleError = _visibleLoginError(error);
       _signInError = visibleError;
       state = AsyncError(visibleError, stackTrace);
       return LoginOutcome.failed;
@@ -533,6 +528,22 @@ class AuthController extends AsyncNotifier<AuthState> {
         'NETWORK_TIMEOUT',
         'OFFLINE',
       }.contains(error.code);
+
+  Object _visibleLoginError(Object error) {
+    if (error is! AuthApiException) return error;
+    return switch (error.code) {
+      'OFFLINE' => error,
+      'NETWORK_TIMEOUT' => const AuthApiException(
+        code: 'SERVICE_TIMEOUT',
+        message: 'TOBY TV is taking too long to respond. Try again shortly.',
+      ),
+      'NETWORK_ERROR' => const AuthApiException(
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'TOBY TV could not be reached. Try again shortly.',
+      ),
+      _ => error,
+    };
+  }
 
   bool _isAuthenticationRejection(Object error) {
     return error is AuthApiException &&
