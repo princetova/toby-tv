@@ -252,13 +252,18 @@ class AuthApiClient {
   Future<Map<String, dynamic>> delete(
     String path, {
     required String bearerToken,
+    Map<String, dynamic>? body,
     Set<int> acceptedStatuses = const {200},
   }) async {
     try {
       final response = await client
           .delete(
             _baseUri.resolve(path),
-            headers: {'authorization': 'Bearer $bearerToken'},
+            headers: {
+              'authorization': 'Bearer $bearerToken',
+              if (body != null) 'content-type': 'application/json',
+            },
+            body: body == null ? null : jsonEncode(body),
           )
           .timeout(const Duration(seconds: 15));
       final decoded = response.body.isEmpty

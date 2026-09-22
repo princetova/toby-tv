@@ -12,6 +12,8 @@ enum UserStatus {
   PENDING_VERIFICATION
   ACTIVE
   DISABLED
+  DELETION_PENDING
+  DELETED
 }
 
 enum CatalogueKind {
@@ -119,22 +121,24 @@ enum PrivateMessageType {
 }
 
 model User {
-  id               String                 @id @default(uuid()) @db.Uuid
-  firebaseUid      String?                @unique @map("firebase_uid") @db.VarChar(128)
-  displayName      String                 @map("display_name") @db.VarChar(80)
-  email            String                 @unique @db.VarChar(254)
-  passwordHash     String?                @map("password_hash") @db.Text
-  status           UserStatus             @default(PENDING_VERIFICATION)
-  emailVerifiedAt  DateTime?              @map("email_verified_at") @db.Timestamptz(3)
-  termsVersion     String                 @map("terms_version") @db.VarChar(32)
-  termsAcceptedAt  DateTime               @map("terms_accepted_at") @db.Timestamptz(3)
-  marketingOptIn   Boolean                @default(false) @map("marketing_opt_in")
-  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
-  verificationCode EmailVerificationCode?
-  sessions         AuthSession[]
-  viewingProfile   ViewingProfile?
-  administrator    Administrator?
+  id                  String                 @id @default(uuid()) @db.Uuid
+  firebaseUid         String?                @unique @map("firebase_uid") @db.VarChar(128)
+  displayName         String                 @map("display_name") @db.VarChar(80)
+  email               String                 @unique @db.VarChar(254)
+  passwordHash        String?                @map("password_hash") @db.Text
+  status              UserStatus             @default(PENDING_VERIFICATION)
+  emailVerifiedAt     DateTime?              @map("email_verified_at") @db.Timestamptz(3)
+  termsVersion        String                 @map("terms_version") @db.VarChar(32)
+  termsAcceptedAt     DateTime               @map("terms_accepted_at") @db.Timestamptz(3)
+  marketingOptIn      Boolean                @default(false) @map("marketing_opt_in")
+  deletionRequestedAt DateTime?              @map("deletion_requested_at") @db.Timestamptz(3)
+  deletedAt           DateTime?              @map("deleted_at") @db.Timestamptz(3)
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  verificationCode    EmailVerificationCode?
+  sessions            AuthSession[]
+  viewingProfile      ViewingProfile?
+  administrator       Administrator?
 
   @@map("users")
 }

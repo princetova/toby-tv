@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   CopyObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -167,6 +168,71 @@ export class S3ArtworkStorage implements ArtworkStorage, CaptionStorage {
         'The photo could not be confirmed. Try uploading it again.',
         422,
       );
+    }
+  }
+
+  async deleteOwnedObjects(storageKeys: readonly string[]): Promise<void> {
+    const keys = [...new Set(storageKeys)].filter(Boolean);
+    if (keys.length === 0) return;
+    if (
+      keys.some(
+        (key) =>
+          !key.startsWith('profile-avatars/') &&
+          !key.startsWith('social/messages/images/'),
+      )
+    ) {
+      throw new ApiHttpException(
+        'ACCOUNT_MEDIA_CLEANUP_FAILED',
+        'Account media could not be removed safely. Try again.',
+        503,
+      );
+    }
+    try {
+      const client = this.configuredClient();
+      for (let offset = 0; offset < keys.length; offset += 1000) {
+        const response = await client.send(
+          new DeleteObjectsCommand({
+            Bucket: this.config.artworkStorage.bucket,
+            Delete: {
+              Quiet: true,
+              Objects: keys
+                .slice(offset, offset + 1000)
+                .map((Key) => ({ Key })),
+            },
+          }),
+        );
+        if (response.Errors?.length) {
+          throw new Error('Object storage rejected one or more deletions');
+        }
+      }
+    } catch (error) {
+      if (error instanceof ApiHttpException) throw error;
+      throw new ApiHttpException(
+        'ACCOUNT_MEDIA_CLEANUP_FAILED',
+        'Account media could not be removed. Try again.',
+        503,
+      );
+    }
+  }
+
+  storageKeyFromPublicReference(reference: string | null): string | null {
+    if (!reference || !this.config.artworkStorage.enabled) return null;
+    const base = this.config.artworkStorage.publicBaseUrl.replace(/\/$/, '');
+    if (!reference.startsWith(`${base}/`)) return null;
+    try {
+      const url = new URL(reference);
+      const baseUrl = new URL(`${base}/`);
+      if (url.origin !== baseUrl.origin || !url.pathname.startsWith(baseUrl.pathname)) {
+        return null;
+      }
+      const key = url.pathname
+        .slice(baseUrl.pathname.length)
+        .split('/')
+        .map(decodeURIComponent)
+        .join('/');
+      return key.startsWith('profile-avatars/') ? key : null;
+    } catch {
+      return null;
     }
   }
 

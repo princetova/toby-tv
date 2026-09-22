@@ -5,16 +5,19 @@ import {
   initializeApp,
   type App,
 } from 'firebase-admin/app';
-import { getAuth, type Auth } from 'firebase-admin/auth';
+import { getAuth, type Auth, type FirebaseAuthError } from 'firebase-admin/auth';
 
 import { APP_CONFIG, type AppConfig } from '../../config/app-config.js';
 import type { FirebaseIdentity } from '../domain/auth.models.js';
 import type { FirebaseTokenVerifier } from '../domain/auth.ports.js';
+import type { FirebaseAccountAdmin } from '../domain/auth.ports.js';
 
 const firebaseAdminAppName = 'toby-tv-api';
 
 @Injectable()
-export class FirebaseAdminTokenVerifier implements FirebaseTokenVerifier {
+export class FirebaseAdminTokenVerifier
+  implements FirebaseTokenVerifier, FirebaseAccountAdmin
+{
   private readonly auth: Auth;
 
   constructor(@Inject(APP_CONFIG) config: AppConfig) {
@@ -40,5 +43,16 @@ export class FirebaseAdminTokenVerifier implements FirebaseTokenVerifier {
       email: decoded.email,
       emailVerified: decoded.email_verified === true,
     };
+  }
+
+  async deleteUser(firebaseUid: string): Promise<void> {
+    try {
+      await this.auth.deleteUser(firebaseUid);
+    } catch (error) {
+      if ((error as FirebaseAuthError | undefined)?.code === 'auth/user-not-found') {
+        return;
+      }
+      throw error;
+    }
   }
 }

@@ -53,12 +53,13 @@ export class PrismaAuthRepository implements AuthRepository {
             emailVerifiedAt: input.emailVerified
               ? existing.emailVerifiedAt ?? new Date()
               : null,
-            status:
-              existing.status === 'DISABLED'
-                ? 'DISABLED'
-                : input.emailVerified
-                  ? 'ACTIVE'
-                  : 'PENDING_VERIFICATION',
+            status: ['DISABLED', 'DELETION_PENDING', 'DELETED'].includes(
+              existing.status,
+            )
+              ? existing.status
+              : input.emailVerified
+                ? 'ACTIVE'
+                : 'PENDING_VERIFICATION',
           },
         });
         return mapUser(user);
@@ -95,7 +96,9 @@ export class PrismaAuthRepository implements AuthRepository {
     if (!existing) {
       return null;
     }
-    if (existing.status === 'DISABLED') {
+    if (
+      ['DISABLED', 'DELETION_PENDING', 'DELETED'].includes(existing.status)
+    ) {
       return mapUser(existing);
     }
     const user = await this.prisma.user.update({

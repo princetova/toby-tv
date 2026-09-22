@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../auth/application/auth_controller.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../chat_requests/presentation/chat_requests_screen.dart';
 import '../../admin/presentation/admin_dashboard_screen.dart';
@@ -193,6 +194,13 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell>
                 Navigator.of(accountContext).pop();
                 widget.onSignOut();
               },
+              onDeleteAccount: () => ref
+                  .read(authControllerProvider.notifier)
+                  .deleteAccount(
+                    clearLocalAccountData: ref
+                        .read(localDownloadManagerProvider.notifier)
+                        .deleteAllOwned,
+                  ),
             ),
           ),
         );

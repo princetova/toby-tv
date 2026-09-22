@@ -467,6 +467,126 @@ void main() {
       AuthStatus.unauthenticated,
     );
   });
+
+  test(
+    'account deletion uses the verified owner token and clears local state',
+    () async {
+      final firebase = _FakeFirebaseGateway(
+        initialUser: const FirebaseAuthIdentity(
+          uid: 'uid',
+          email: 'viewer@example.com',
+          emailVerified: true,
+        ),
+      );
+      var deletionRequests = 0;
+      final client = MockClient((request) async {
+        if (request.method == 'GET') {
+          return http.Response(
+            '{"id":"profile-1","displayName":"Toby Viewer","email":"viewer@example.com"}',
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        expect(request.method, 'DELETE');
+        expect(request.url.path, '/api/v1/auth/account');
+        expect(request.headers['authorization'], 'Bearer firebase-id-token');
+        expect(request.body, '{"confirmation":"DELETE"}');
+        deletionRequests++;
+        return http.Response(
+          '{"deleted":true}',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final container = ProviderContainer(
+        overrides: [
+          firebaseAuthGatewayProvider.overrideWithValue(firebase),
+          authApiClientProvider.overrideWithValue(
+            AuthApiClient(
+              client: client,
+              baseUri: Uri.parse('https://example.test/api/v1/'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.future);
+      var localCleanupCalls = 0;
+
+      await container
+          .read(authControllerProvider.notifier)
+          .deleteAccount(
+            clearLocalAccountData: () async {
+              localCleanupCalls++;
+            },
+          );
+
+      expect(deletionRequests, 1);
+      expect(localCleanupCalls, 1);
+      expect(firebase.forceRefreshValues, [false, true]);
+      expect(firebase.signOuts, 1);
+      expect(
+        container.read(authControllerProvider).value?.status,
+        AuthStatus.unauthenticated,
+      );
+    },
+  );
+
+  test('failed account deletion keeps the authenticated session intact', () async {
+    final firebase = _FakeFirebaseGateway(
+      initialUser: const FirebaseAuthIdentity(
+        uid: 'uid',
+        email: 'viewer@example.com',
+        emailVerified: true,
+      ),
+    );
+    final client = MockClient((request) async {
+      if (request.method == 'GET') {
+        return http.Response(
+          '{"id":"profile-1","displayName":"Toby Viewer","email":"viewer@example.com"}',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response(
+        '{"error":{"code":"ACCOUNT_DELETION_RETRY_REQUIRED","message":"Try again.","details":[]}}',
+        503,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final container = ProviderContainer(
+      overrides: [
+        firebaseAuthGatewayProvider.overrideWithValue(firebase),
+        authApiClientProvider.overrideWithValue(
+          AuthApiClient(
+            client: client,
+            baseUri: Uri.parse('https://example.test/api/v1/'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authControllerProvider.future);
+    var localCleanupCalls = 0;
+
+    await expectLater(
+      container
+          .read(authControllerProvider.notifier)
+          .deleteAccount(
+            clearLocalAccountData: () async {
+              localCleanupCalls++;
+            },
+          ),
+      throwsA(isA<AuthApiException>()),
+    );
+
+    expect(localCleanupCalls, 0);
+    expect(firebase.signOuts, 0);
+    expect(
+      container.read(authControllerProvider).value?.status,
+      AuthStatus.authenticated,
+    );
+  });
 }
 
 class _FakeFirebaseGateway implements FirebaseAuthGateway {

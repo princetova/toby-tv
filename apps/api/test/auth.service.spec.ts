@@ -31,8 +31,8 @@ class MemoryRepository implements AuthRepository {
       ...this.user,
       email: identity.email,
       status:
-        this.user.status === 'DISABLED'
-          ? 'DISABLED'
+        ['DISABLED', 'DELETION_PENDING', 'DELETED'].includes(this.user.status)
+          ? this.user.status
           : identity.emailVerified
             ? 'ACTIVE'
             : this.user.status,
@@ -95,5 +95,22 @@ describe('AuthService Firebase profile flow', () => {
     await expect(
       service.getCurrentUser({ ...identity, emailVerified: true }),
     ).rejects.toMatchObject({ status: 403, code: 'ACCOUNT_DISABLED' });
+  });
+
+  it('does not reactivate an account whose deletion is pending', async () => {
+    const repository = new MemoryRepository();
+    const service = new AuthService(repository, config);
+    await service.syncProfile(
+      { ...identity, emailVerified: true },
+      { displayName: 'Toby Viewer', marketingOptIn: false },
+    );
+    repository.user = { ...repository.user!, status: 'DELETION_PENDING' };
+
+    await expect(
+      service.getCurrentUser({ ...identity, emailVerified: true }),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: 'ACCOUNT_DELETION_IN_PROGRESS',
+    });
   });
 });

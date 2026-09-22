@@ -401,6 +401,34 @@ class AuthController extends AsyncNotifier<AuthState> {
     state = const AsyncData(AuthState.unauthenticated());
   }
 
+  Future<void> deleteAccount({
+    Future<void> Function()? clearLocalAccountData,
+  }) async {
+    final current = state.value;
+    if (current == null || !current.isAuthenticated || current.isOffline) {
+      throw const AuthApiException(
+        code: 'ACCOUNT_DELETION_REQUIRES_ONLINE_AUTH',
+        message:
+            'Connect to the internet and sign in again to delete your account.',
+      );
+    }
+    final token = await _firebase.getIdToken(forceRefresh: true);
+    await _repository.deleteAccount(token);
+
+    try {
+      await clearLocalAccountData?.call();
+    } catch (_) {
+      // The server-side account and Firebase identity are already deleted.
+      // Owner-scoped local records become inaccessible after sign-out; a later
+      // storage cleanup can remove any file the platform could not delete now.
+    }
+    _invalidateSignInPresentation();
+    _usingOfflineSession = false;
+    await _offlineCache.clear();
+    await _safeFirebaseSignOut();
+    state = const AsyncData(AuthState.unauthenticated());
+  }
+
   Future<void> _safeFirebaseSignOut() async {
     try {
       await _firebase.signOut();

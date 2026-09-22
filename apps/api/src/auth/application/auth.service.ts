@@ -42,13 +42,7 @@ export class AuthService {
         termsVersion: this.config.auth.termsVersion,
         termsAcceptedAt: new Date(),
       });
-      if (user.status === 'DISABLED') {
-        throw new ApiHttpException(
-          'ACCOUNT_DISABLED',
-          'This account is unavailable.',
-          403,
-        );
-      }
+      this.assertAccountAvailable(user);
       return publicUser(user);
     } catch (error) {
       if (error instanceof ApiHttpException) {
@@ -79,17 +73,28 @@ export class AuthService {
   }
 
   private assertUsable(user: AuthUser, identity: FirebaseIdentity): void {
-    if (user.status === 'DISABLED') {
-      throw new ApiHttpException(
-        'ACCOUNT_DISABLED',
-        'This account is unavailable.',
-        403,
-      );
-    }
+    this.assertAccountAvailable(user);
     if (!identity.emailVerified || user.status !== 'ACTIVE') {
       throw new ApiHttpException(
         'EMAIL_NOT_VERIFIED',
         'Verify your email before continuing.',
+        403,
+      );
+    }
+  }
+
+  private assertAccountAvailable(user: AuthUser): void {
+    if (user.status === 'DELETION_PENDING' || user.status === 'DELETED') {
+      throw new ApiHttpException(
+        'ACCOUNT_DELETION_IN_PROGRESS',
+        'This account is being deleted.',
+        403,
+      );
+    }
+    if (user.status === 'DISABLED') {
+      throw new ApiHttpException(
+        'ACCOUNT_DISABLED',
+        'This account is unavailable.',
         403,
       );
     }

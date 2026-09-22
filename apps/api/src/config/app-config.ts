@@ -10,6 +10,7 @@ export interface AppConfig {
   readonly databaseUrl: string;
   readonly firebase: {
     readonly projectId: string;
+    readonly webApiKey: string;
   };
   readonly auth: {
     readonly termsVersion: string;
@@ -143,6 +144,12 @@ export function createAppConfig(config: ConfigService): AppConfig {
     databaseUrl: required(config, 'DATABASE_URL'),
     firebase: {
       projectId: required(config, 'FIREBASE_PROJECT_ID'),
+      // Firebase client API keys identify the registered Web client; they are
+      // not Admin credentials. Render may override this when the Web app is
+      // re-registered without changing the public deletion-page contract.
+      webApiKey:
+        config.get<string>('FIREBASE_WEB_API_KEY')?.trim() ??
+        'AIzaSyASUjzgXvILFyGPManMs6rf9o4Am1CbqJs',
     },
     auth: {
       termsVersion: required(config, 'AUTH_TERMS_VERSION'),

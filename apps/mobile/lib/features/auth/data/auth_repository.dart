@@ -28,4 +28,12 @@ class AuthRepository {
     final body = await _client.get('auth/me', bearerToken: idToken);
     return AuthUser.fromJson(body);
   }
+
+  Future<void> deleteAccount(String idToken) async {
+    await _client.delete(
+      'auth/account',
+      bearerToken: idToken,
+      body: const {'confirmation': 'DELETE'},
+    );
+  }
 }

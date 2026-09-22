@@ -22,7 +22,10 @@ function testConfig(databaseUrl: string): AppConfig {
     port: 3000,
     corsOrigins: [],
     databaseUrl,
-    firebase: { projectId: 'toby-tv-development' },
+    firebase: {
+      projectId: 'toby-tv-development',
+      webApiKey: 'firebase-web-client-key',
+    },
     auth: { termsVersion: '2026-08-06' },
   mux: {
       tokenId: 'test-token-id',

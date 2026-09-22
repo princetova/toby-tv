@@ -1036,6 +1036,37 @@ void main() {
   });
 
   test(
+    'account deletion cleanup removes every active-owner download',
+    () async {
+      final fixture = await _Fixture.create(
+        transport: _ChunkTransport(const [
+          [1, 2, 3],
+        ]),
+      );
+      addTearDown(fixture.close);
+      for (final quality in [DownloadQuality.p480, DownloadQuality.p720]) {
+        await fixture.manager.start(
+          titleId: '$titleId-${quality.name}',
+          title: '$title ${quality.label}',
+          quality: quality,
+          authorizedSession: readySession(quality: quality),
+        );
+      }
+      final paths = fixture.state.records
+          .map((record) => record.localFilePath!)
+          .toList(growable: false);
+
+      await fixture.manager.deleteAllOwned();
+
+      expect(fixture.state.records, isEmpty);
+      expect(await fixture.store.load(), isEmpty);
+      for (final path in paths) {
+        expect(await File(path).exists(), isFalse);
+      }
+    },
+  );
+
+  test(
     'download visibility and playback follow the authenticated account across restart',
     () async {
       final root = await Directory.systemTemp.createTemp(

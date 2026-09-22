@@ -22,6 +22,7 @@ import { MessagingModule } from "./messaging/messaging.module.js";
 import { MicroReviewsModule } from "./micro-reviews/micro-reviews.module.js";
 import { BlindBoxModule } from "./blind-box/blind-box.module.js";
 import { MoodVibesModule } from "./mood-vibes/mood-vibes.module.js";
+import { LegalModule } from "./legal/legal.module.js";
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { MoodVibesModule } from "./mood-vibes/mood-vibes.module.js";
     MicroReviewsModule,
     BlindBoxModule,
     MoodVibesModule,
+    LegalModule,
     HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

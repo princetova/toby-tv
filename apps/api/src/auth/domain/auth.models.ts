@@ -1,7 +1,9 @@
 export type UserStatus =
   | 'PENDING_VERIFICATION'
   | 'ACTIVE'
-  | 'DISABLED';
+  | 'DISABLED'
+  | 'DELETION_PENDING'
+  | 'DELETED';
 
 export interface FirebaseIdentity {
   readonly uid: string;

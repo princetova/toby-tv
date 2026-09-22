@@ -664,6 +664,22 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     return true;
   }
 
+  Future<void> deleteAllOwned() async {
+    await _ready.future;
+    final ids = _visibleRecords(
+      _allRecords,
+    ).map((record) => record.id).toList(growable: false);
+    Object? firstFailure;
+    for (final id in ids) {
+      try {
+        await delete(id);
+      } catch (error) {
+        firstFailure ??= error;
+      }
+    }
+    if (firstFailure != null) throw firstFailure;
+  }
+
   bool isTransferActive(String id) => _active.containsKey(id);
 
   Future<void> markWatched(String id, {DateTime? watchedAt}) async {

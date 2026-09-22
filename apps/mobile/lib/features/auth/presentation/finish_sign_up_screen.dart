@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,6 +7,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
+import '../../legal/legal_urls.dart';
 import '../application/auth_controller.dart';
 import '../domain/auth_password.dart';
 import '../domain/create_account_draft.dart';
@@ -383,13 +386,17 @@ class _LegalAgreement extends StatelessWidget {
           style: style,
         ),
         TextButton(
-          onPressed: onTermsOfUse ?? () {},
+          onPressed:
+              onTermsOfUse ??
+              () => unawaited(openTobyLegalUrl(TobyLegalUrls.terms)),
           style: linkStyle,
           child: Text('Terms of Use', style: linkTextStyle),
         ),
         Text(' and acknowledge the ', style: style),
         TextButton(
-          onPressed: onPrivacyPolicy ?? () {},
+          onPressed:
+              onPrivacyPolicy ??
+              () => unawaited(openTobyLegalUrl(TobyLegalUrls.privacy)),
           style: linkStyle,
           child: Text('Privacy Policy', style: linkTextStyle),
         ),
