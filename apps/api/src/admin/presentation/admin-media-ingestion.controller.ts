@@ -13,7 +13,11 @@ import { NoStoreInterceptor } from '../../common/http/no-store.interceptor.js';
 import { MediaIngestionService } from '../application/media-ingestion.service.js';
 import type { AdminIdentity } from '../domain/admin.models.js';
 import { AdminGuard } from './admin.guard.js';
-import { AdminIngestionIdDto, AdminTitleIdDto } from './admin.dto.js';
+import {
+  AdminEpisodeParamsDto,
+  AdminIngestionIdDto,
+  AdminTitleIdDto,
+} from './admin.dto.js';
 import { CurrentAdmin } from './current-admin.decorator.js';
 
 @Controller('admin')
@@ -37,6 +41,34 @@ export class AdminMediaIngestionController {
     @Param() params: AdminTitleIdDto,
   ) {
     return { job: await this.ingestion.current(actor, params.titleId) };
+  }
+
+  @Post('catalogue/:titleId/seasons/:seasonId/episodes/:episodeId/media-ingestion')
+  createEpisode(
+    @CurrentAdmin() actor: AdminIdentity,
+    @Param() params: AdminEpisodeParamsDto,
+  ) {
+    return this.ingestion.createEpisode(
+      actor,
+      params.titleId,
+      params.seasonId,
+      params.episodeId,
+    );
+  }
+
+  @Get('catalogue/:titleId/seasons/:seasonId/episodes/:episodeId/media-ingestion/current')
+  async currentEpisode(
+    @CurrentAdmin() actor: AdminIdentity,
+    @Param() params: AdminEpisodeParamsDto,
+  ) {
+    return {
+      job: await this.ingestion.currentEpisode(
+        actor,
+        params.titleId,
+        params.seasonId,
+        params.episodeId,
+      ),
+    };
   }
 
   @Get('media-ingestion/:ingestionId')

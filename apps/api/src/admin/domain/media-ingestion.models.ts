@@ -3,6 +3,7 @@ import type { MediaIngestionState } from '../../generated/prisma/enums.js';
 export interface SafeMediaIngestionJob {
   readonly id: string;
   readonly titleId: string;
+  readonly episodeId: string | null;
   readonly state: MediaIngestionState;
   readonly uploadExpiresAt: Date | null;
   readonly lastErrorCode: string | null;

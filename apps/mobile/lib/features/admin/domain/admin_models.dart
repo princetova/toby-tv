@@ -118,6 +118,7 @@ class AdminRightsEvidence {
 class AdminTitleDetail {
   const AdminTitleDetail({
     required this.id,
+    this.kind = 'MOVIE',
     required this.title,
     required this.synopsis,
     required this.releaseYear,
@@ -132,6 +133,7 @@ class AdminTitleDetail {
   factory AdminTitleDetail.fromJson(Map<String, dynamic> json) =>
       AdminTitleDetail(
         id: json['id'] as String,
+        kind: json['kind'] as String,
         title: json['title'] as String,
         synopsis: json['synopsis'] as String,
         releaseYear: json['releaseYear'] as int,
@@ -154,6 +156,7 @@ class AdminTitleDetail {
       );
 
   final String id;
+  final String kind;
   final String title;
   final String synopsis;
   final int releaseYear;
@@ -170,6 +173,93 @@ class AdminTitleDetail {
     }
     return null;
   }
+}
+
+class AdminSeason {
+  const AdminSeason({
+    required this.id,
+    required this.seriesId,
+    required this.seasonNumber,
+    required this.title,
+    required this.state,
+    required this.episodes,
+    this.synopsis,
+    this.availableFrom,
+    this.availableUntil,
+  });
+
+  factory AdminSeason.fromJson(Map<String, dynamic> json) => AdminSeason(
+    id: json['id'] as String,
+    seriesId: json['seriesId'] as String,
+    seasonNumber: json['seasonNumber'] as int,
+    title: json['title'] as String,
+    state: json['publicationState'] as String,
+    synopsis: json['synopsis'] as String?,
+    availableFrom: json['availableFrom'] == null
+        ? null
+        : DateTime.parse(json['availableFrom'] as String),
+    availableUntil: json['availableUntil'] == null
+        ? null
+        : DateTime.parse(json['availableUntil'] as String),
+    episodes: (json['episodes'] as List<dynamic>? ?? const [])
+        .map((item) => AdminEpisode.fromJson(item as Map<String, dynamic>))
+        .toList(growable: false),
+  );
+
+  final String id;
+  final String seriesId;
+  final int seasonNumber;
+  final String title;
+  final String state;
+  final List<AdminEpisode> episodes;
+  final String? synopsis;
+  final DateTime? availableFrom;
+  final DateTime? availableUntil;
+}
+
+class AdminEpisode {
+  const AdminEpisode({
+    required this.id,
+    required this.seasonId,
+    required this.episodeNumber,
+    required this.title,
+    required this.synopsis,
+    required this.runtimeMinutes,
+    required this.state,
+    required this.playbackReady,
+    this.availableFrom,
+    this.availableUntil,
+  });
+
+  factory AdminEpisode.fromJson(Map<String, dynamic> json) => AdminEpisode(
+    id: json['id'] as String,
+    seasonId: json['seasonId'] as String,
+    episodeNumber: json['episodeNumber'] as int,
+    title: json['title'] as String,
+    synopsis: json['synopsis'] as String,
+    runtimeMinutes: json['runtimeMinutes'] as int,
+    state: json['publicationState'] as String,
+    availableFrom: json['availableFrom'] == null
+        ? null
+        : DateTime.parse(json['availableFrom'] as String),
+    availableUntil: json['availableUntil'] == null
+        ? null
+        : DateTime.parse(json['availableUntil'] as String),
+    playbackReady:
+        json['playbackProvider'] == 'MUX' &&
+        json['protectedPlaybackRef'] != null,
+  );
+
+  final String id;
+  final String seasonId;
+  final int episodeNumber;
+  final String title;
+  final String synopsis;
+  final int runtimeMinutes;
+  final String state;
+  final bool playbackReady;
+  final DateTime? availableFrom;
+  final DateTime? availableUntil;
 }
 
 enum AdminArtworkType {
@@ -361,6 +451,7 @@ class AdminMediaIngestionJob {
   const AdminMediaIngestionJob({
     required this.id,
     required this.titleId,
+    this.episodeId,
     required this.state,
     required this.uploadExpiresAt,
     required this.lastErrorCode,
@@ -373,6 +464,7 @@ class AdminMediaIngestionJob {
       AdminMediaIngestionJob(
         id: json['id'] as String,
         titleId: json['titleId'] as String,
+        episodeId: json['episodeId'] as String?,
         state: _ingestionState(json['state'] as String),
         uploadExpiresAt: json['uploadExpiresAt'] == null
             ? null
@@ -385,6 +477,7 @@ class AdminMediaIngestionJob {
 
   final String id;
   final String titleId;
+  final String? episodeId;
   final AdminMediaIngestionState state;
   final DateTime? uploadExpiresAt;
   final String? lastErrorCode;

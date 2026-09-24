@@ -24,12 +24,15 @@ const rightsReviewer: AdminIdentity = {
 };
 const titleId = '30000000-0000-4000-8000-000000000001';
 const ingestionId = '40000000-0000-4000-8000-000000000001';
+const seasonId = '50000000-0000-4000-8000-000000000001';
+const episodeId = '60000000-0000-4000-8000-000000000001';
 
 function safeJob(state = 'CREATED') {
   const now = new Date('2026-08-12T00:00:00.000Z');
   return {
     id: ingestionId,
     titleId,
+    episodeId: null,
     state,
     uploadUrlExpiresAt: new Date('2026-08-12T00:15:00.000Z'),
     lastErrorCode: null,
@@ -85,11 +88,53 @@ function gateway() {
 const verifier = { verify: vi.fn() } as unknown as MuxWebhookVerifier;
 
 describe('MediaIngestionService', () => {
+  it('creates an episode-targeted upload without attaching media to the series title', async () => {
+    const mux = gateway();
+    const audit = vi.fn().mockResolvedValue({});
+    const transactions = [
+      {
+        catalogueTitle: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: titleId,
+            kind: 'SERIES',
+            publicationState: 'DRAFT',
+          }),
+        },
+        catalogueEpisode: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: episodeId,
+            publicationState: 'DRAFT',
+          }),
+        },
+        mediaIngestionJob: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          create: vi.fn().mockResolvedValue({ id: ingestionId, titleId, episodeId }),
+        },
+        adminAuditEvent: { create: audit },
+      },
+      {
+        mediaIngestionJob: { update: vi.fn().mockResolvedValue(safeJob()) },
+        adminAuditEvent: { create: audit },
+      },
+    ];
+    const prisma = {
+      $transaction: vi.fn(async (operation: (tx: unknown) => unknown) =>
+        operation(transactions.shift()),
+      ),
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+
+    await service.createEpisode(contentAdmin, titleId, seasonId, episodeId);
+
+    expect(transactions).toHaveLength(0);
+    expect(mux.createDirectUpload).toHaveBeenCalledWith({ passthrough: ingestionId });
+  });
+
   it('permits content administrators to create one draft upload session with mocked Mux', async () => {
     const mux = gateway();
     const auditCreate = vi.fn().mockResolvedValue({ id: 'audit' });
     const firstTx = {
-      catalogueTitle: { findUnique: vi.fn().mockResolvedValue({ id: titleId, publicationState: 'DRAFT' }) },
+      catalogueTitle: { findUnique: vi.fn().mockResolvedValue({ id: titleId, kind: 'MOVIE', publicationState: 'DRAFT' }) },
       mediaIngestionJob: {
         findFirst: vi.fn().mockResolvedValue(null),
         create: vi.fn().mockResolvedValue({ id: ingestionId, titleId }),
@@ -134,7 +179,7 @@ describe('MediaIngestionService', () => {
   it('prevents duplicate active ingestion for one title', async () => {
     const mux = gateway();
     const tx = {
-      catalogueTitle: { findUnique: vi.fn().mockResolvedValue({ id: titleId, publicationState: 'DRAFT' }) },
+      catalogueTitle: { findUnique: vi.fn().mockResolvedValue({ id: titleId, kind: 'MOVIE', publicationState: 'DRAFT' }) },
       mediaIngestionJob: { findFirst: vi.fn().mockResolvedValue({ id: 'active' }) },
     };
     const prisma = {
@@ -151,7 +196,7 @@ describe('MediaIngestionService', () => {
     const createJob = vi.fn().mockResolvedValue({ id: 'retry-job', titleId });
     const transactions = [
       {
-        catalogueTitle: { findUnique: vi.fn().mockResolvedValue({ id: titleId, publicationState: 'DRAFT' }) },
+        catalogueTitle: { findUnique: vi.fn().mockResolvedValue({ id: titleId, kind: 'MOVIE', publicationState: 'DRAFT' }) },
         mediaIngestionJob: {
           findFirst: vi.fn().mockResolvedValue(null),
           create: createJob,
@@ -433,7 +478,10 @@ describe('MediaIngestionService', () => {
             findUnique: vi.fn().mockResolvedValue(reconcilableJob()),
             update,
           },
-          catalogueTitle: { update: titleUpdate },
+          catalogueTitle: {
+            findFirst: vi.fn().mockResolvedValue({ id: titleId }),
+            update: titleUpdate,
+          },
           adminAuditEvent: { create: vi.fn().mockResolvedValue({}) },
         }),
       ),
@@ -474,7 +522,10 @@ describe('MediaIngestionService', () => {
         }),
         update: jobUpdate,
       },
-      catalogueTitle: { update: titleUpdate },
+      catalogueTitle: {
+        findFirst: vi.fn().mockResolvedValue({ id: titleId }),
+        update: titleUpdate,
+      },
       adminAuditEvent: { create: auditCreate },
     };
     const prisma = {
@@ -530,7 +581,10 @@ describe('MediaIngestionService', () => {
         }),
         update: jobUpdate,
       },
-      catalogueTitle: { update: titleUpdate },
+      catalogueTitle: {
+        findFirst: vi.fn().mockResolvedValue({ id: titleId }),
+        update: titleUpdate,
+      },
       adminAuditEvent: { create: vi.fn().mockResolvedValue({}) },
     };
     const prisma = {
@@ -611,7 +665,10 @@ describe('MediaIngestionService', () => {
         update: eventAssociationUpdate,
       },
       mediaIngestionJob: { findUnique, update: jobUpdate },
-      catalogueTitle: { update: titleUpdate },
+      catalogueTitle: {
+        findFirst: vi.fn().mockResolvedValue({ id: titleId }),
+        update: titleUpdate,
+      },
       adminAuditEvent: { create: vi.fn().mockResolvedValue({}) },
     };
     const prisma = {
@@ -636,6 +693,51 @@ describe('MediaIngestionService', () => {
     expect(eventAssociationUpdate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ processedAt: expect.any(Date) }),
     }));
+  });
+
+  it('attaches a ready episode asset to the episode and not the parent series', async () => {
+    const mux = gateway();
+    mux.getDirectUpload.mockResolvedValueOnce({
+      state: 'asset_created',
+      assetId: 'asset-safe-id',
+    });
+    mux.getAsset.mockResolvedValueOnce({
+      state: 'ready',
+      assetId: 'asset-safe-id',
+      playbackIds: [{ id: 'signed-episode-id', policy: 'signed' }],
+    });
+    const episodeUpdate = vi.fn().mockResolvedValue({});
+    const titleUpdate = vi.fn();
+    const episodeJob = reconcilableJob('PROCESSING', { episodeId });
+    const prisma = {
+      mediaIngestionJob: { findUnique: vi.fn().mockResolvedValue(episodeJob) },
+      $transaction: vi.fn(async (operation: (tx: unknown) => unknown) =>
+        operation({
+          mediaIngestionJob: {
+            findUnique: vi.fn().mockResolvedValue(episodeJob),
+            update: vi.fn().mockResolvedValue({ ...safeJob('READY'), episodeId }),
+          },
+          catalogueEpisode: {
+            findFirst: vi.fn().mockResolvedValue({ id: episodeId }),
+            update: episodeUpdate,
+          },
+          catalogueTitle: { update: titleUpdate },
+          adminAuditEvent: { create: vi.fn().mockResolvedValue({}) },
+        }),
+      ),
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+
+    await service.detail(contentAdmin, ingestionId);
+
+    expect(episodeUpdate).toHaveBeenCalledWith({
+      where: { id: episodeId },
+      data: {
+        playbackProvider: 'MUX',
+        protectedPlaybackRef: 'signed-episode-id',
+      },
+    });
+    expect(titleUpdate).not.toHaveBeenCalled();
   });
 
   it('reconciles a ready text-track webhook by caption passthrough idempotently', async () => {

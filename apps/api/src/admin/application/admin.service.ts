@@ -375,7 +375,10 @@ export class AdminService {
         if (!title) this.notFound();
         if (!mayPublish(title.publicationState))
           this.conflict("Only an approved title can be published.");
-        if (title.playbackProvider !== "MUX" || !title.protectedPlaybackRef) {
+        if (
+          title.kind === "MOVIE" &&
+          (title.playbackProvider !== "MUX" || !title.protectedPlaybackRef)
+        ) {
           this.conflict("Ready secure media is required before publication.");
         }
         if (!title.availableFrom) {
@@ -414,6 +417,53 @@ export class AdminService {
           this.conflict(
             "Currently valid approved rights evidence is required.",
           );
+        if (title.kind === "SERIES") {
+          const playableEpisode = await tx.catalogueEpisode.findFirst({
+            where: {
+              publicationState: "PUBLISHED",
+              playbackProvider: "MUX",
+              protectedPlaybackRef: { not: null },
+              AND: [
+                {
+                  OR: [
+                    { availableFrom: null },
+                    { availableFrom: { lte: now } },
+                  ],
+                },
+                {
+                  OR: [
+                    { availableUntil: null },
+                    { availableUntil: { gt: now } },
+                  ],
+                },
+              ],
+              season: {
+                seriesId: titleId,
+                publicationState: "PUBLISHED",
+                AND: [
+                  {
+                    OR: [
+                      { availableFrom: null },
+                      { availableFrom: { lte: now } },
+                    ],
+                  },
+                  {
+                    OR: [
+                      { availableUntil: null },
+                      { availableUntil: { gt: now } },
+                    ],
+                  },
+                ],
+              },
+            },
+            select: { id: true },
+          });
+          if (!playableEpisode) {
+            this.conflict(
+              "A published season with a playable published episode is required.",
+            );
+          }
+        }
         return tx.catalogueTitle.update({
           where: { id: titleId },
           data: { publicationState: "PUBLISHED", publishedAt: now },

@@ -14,6 +14,12 @@ final adminRepositoryProvider = Provider<AdminRepository>((ref) {
   });
 });
 
+final adminSeriesRepositoryProvider = Provider<AdminSeriesRepository>((ref) {
+  return HttpAdminRepository(ref.watch(authApiClientProvider), () async {
+    return ref.read(firebaseAuthGatewayProvider).getIdToken(forceRefresh: true);
+  });
+});
+
 final adminVideoPickerProvider = Provider<AdminVideoPicker>((ref) {
   return FilePickerAdminVideoPicker();
 });

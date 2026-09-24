@@ -495,6 +495,7 @@ model AdminAuditEvent {
 model MediaIngestionJob {
   id                   String              @id @default(uuid()) @db.Uuid
   titleId              String              @map("title_id") @db.Uuid
+  episodeId            String?             @map("episode_id") @db.Uuid
   createdById          String              @map("created_by_id") @db.Uuid
   state                MediaIngestionState @default(CREATED)
   muxUploadId          String?             @unique @map("mux_upload_id") @db.VarChar(255)
@@ -511,11 +512,13 @@ model MediaIngestionJob {
   createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
   title                CatalogueTitle      @relation(fields: [titleId], references: [id], onDelete: Restrict)
+  episode              CatalogueEpisode?   @relation(fields: [episodeId], references: [id], onDelete: Restrict)
   createdBy            Administrator       @relation("MediaIngestionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   webhookEvents        MuxWebhookEvent[]
   captionTracks        CaptionTrack[]
 
   @@index([titleId, state, updatedAt(sort: Desc)])
+  @@index([episodeId, state, updatedAt(sort: Desc)])
   @@index([createdById, createdAt(sort: Desc)])
   @@map("media_ingestion_jobs")
 }
@@ -676,23 +679,24 @@ model CatalogueSeason {
 }
 
 model CatalogueEpisode {
-  id                   String            @id @default(uuid()) @db.Uuid
-  seasonId             String            @map("season_id") @db.Uuid
-  episodeNumber        Int               @map("episode_number") @db.SmallInt
-  title                String            @db.VarChar(200)
-  synopsis             String            @db.Text
-  runtimeMinutes       Int               @map("runtime_minutes") @db.SmallInt
-  artworkRef           String?           @map("artwork_ref") @db.VarChar(500)
-  playbackProvider     PlaybackProvider? @map("playback_provider")
-  protectedPlaybackRef String?           @map("protected_playback_ref") @db.VarChar(255)
-  publicationState     PublicationState  @default(DRAFT) @map("publication_state")
-  availableFrom        DateTime?         @map("available_from") @db.Timestamptz(3)
-  availableUntil       DateTime?         @map("available_until") @db.Timestamptz(3)
-  publishedAt          DateTime?         @map("published_at") @db.Timestamptz(3)
-  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
-  season               CatalogueSeason   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  id                   String              @id @default(uuid()) @db.Uuid
+  seasonId             String              @map("season_id") @db.Uuid
+  episodeNumber        Int                 @map("episode_number") @db.SmallInt
+  title                String              @db.VarChar(200)
+  synopsis             String              @db.Text
+  runtimeMinutes       Int                 @map("runtime_minutes") @db.SmallInt
+  artworkRef           String?             @map("artwork_ref") @db.VarChar(500)
+  playbackProvider     PlaybackProvider?   @map("playback_provider")
+  protectedPlaybackRef String?             @map("protected_playback_ref") @db.VarChar(255)
+  publicationState     PublicationState    @default(DRAFT) @map("publication_state")
+  availableFrom        DateTime?           @map("available_from") @db.Timestamptz(3)
+  availableUntil       DateTime?           @map("available_until") @db.Timestamptz(3)
+  publishedAt          DateTime?           @map("published_at") @db.Timestamptz(3)
+  createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  season               CatalogueSeason     @relation(fields: [seasonId], references: [id], onDelete: Cascade)
   watchProgress        WatchProgress[]
+  mediaIngestionJobs   MediaIngestionJob[]
 
   @@unique([seasonId, episodeNumber])
   @@index([seasonId, publicationState, episodeNumber])

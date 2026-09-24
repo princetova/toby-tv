@@ -22,6 +22,8 @@ import { MicroReviewsModule } from '../micro-reviews/micro-reviews.module.js';
 import { AdminMicroReviewTagsController } from './presentation/admin-micro-review-tags.controller.js';
 import { MoodVibesModule } from '../mood-vibes/mood-vibes.module.js';
 import { AdminMoodVibesController } from './presentation/admin-mood-vibes.controller.js';
+import { AdminSeriesController } from './presentation/admin-series.controller.js';
+import { SeriesAdminService } from './application/series-admin.service.js';
 
 @Module({
   imports: [AuthModule, MicroReviewsModule, MoodVibesModule],
@@ -33,6 +35,7 @@ import { AdminMoodVibesController } from './presentation/admin-mood-vibes.contro
     AdminCaptionTracksController,
     AdminMicroReviewTagsController,
     AdminMoodVibesController,
+    AdminSeriesController,
   ],
   providers: [
     CommentReportsService,
@@ -40,6 +43,7 @@ import { AdminMoodVibesController } from './presentation/admin-mood-vibes.contro
     ArtworkService,
     MediaIngestionService,
     CaptionTrackService,
+    SeriesAdminService,
     AdminGuard,
     MuxWebhookVerifier,
     HttpMuxIngestionGateway,

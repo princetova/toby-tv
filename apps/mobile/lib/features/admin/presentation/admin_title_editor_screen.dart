@@ -8,6 +8,7 @@ import '../application/admin_controller.dart';
 import '../domain/admin_models.dart';
 import 'admin_artwork_panel.dart';
 import 'admin_captions_panel.dart';
+import 'admin_series_panel.dart';
 import '../../mood_vibes/presentation/admin_title_mood_vibes_panel.dart';
 
 class AdminTitleEditorScreen extends ConsumerStatefulWidget {
@@ -179,6 +180,14 @@ class _AdminTitleEditorScreenState
                       },
                     ),
                     const SizedBox(height: AppSpacing.extraLarge),
+                    if (title.kind == 'SERIES') ...[
+                      AdminSeriesPanel(
+                        title: title,
+                        editable: widget.role != AdminRole.rightsReviewer,
+                        onChanged: _reload,
+                      ),
+                      const SizedBox(height: AppSpacing.extraLarge),
+                    ],
                     if (widget.role == AdminRole.superAdmin) ...[
                       AdminTitleMoodVibesPanel(
                         titleId: title.id,
@@ -192,11 +201,13 @@ class _AdminTitleEditorScreenState
                       onChanged: _reload,
                     ),
                     const SizedBox(height: AppSpacing.extraLarge),
-                    AdminCaptionsPanel(
-                      titleId: title.id,
-                      editable: widget.role != AdminRole.rightsReviewer,
-                    ),
-                    const SizedBox(height: AppSpacing.extraLarge),
+                    if (title.kind == 'MOVIE') ...[
+                      AdminCaptionsPanel(
+                        titleId: title.id,
+                        editable: widget.role != AdminRole.rightsReviewer,
+                      ),
+                      const SizedBox(height: AppSpacing.extraLarge),
+                    ],
                     Text(
                       'Immutable audit timeline',
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(

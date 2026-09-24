@@ -199,6 +199,7 @@ void main() {
     expect(find.byType(AdminTitleEditorScreen), findsOneWidget);
     expect(find.text('Metadata'), findsOneWidget);
     expect(find.text('Rights and lifecycle'), findsOneWidget);
+    expect(find.byKey(const ValueKey('admin-series-panel')), findsNothing);
     await tester.drag(find.byType(ListView), const Offset(0, -900));
     await tester.pumpAndSettle();
     expect(find.text('Artwork'), findsOneWidget);

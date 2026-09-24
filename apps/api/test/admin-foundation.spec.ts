@@ -232,6 +232,77 @@ describe('administrator authorization foundation', () => {
     expect(createAudit).not.toHaveBeenCalled();
   });
 
+  it('publishes a series without parent media when a playable published episode exists', async () => {
+    const update = vi.fn().mockResolvedValue({
+      id: 'series',
+      publicationState: 'PUBLISHED',
+    });
+    const transaction = {
+      catalogueTitle: {
+        findUnique: vi.fn().mockResolvedValue({
+          publicationState: 'APPROVED',
+          kind: 'SERIES',
+          title: 'Blue Lock',
+          synopsis: 'A complete series synopsis.',
+          releaseYear: 2022,
+          maturityRating: 'TV-14',
+          runtimeMinutes: null,
+          availableFrom: new Date('2026-01-01T00:00:00.000Z'),
+          availableUntil: null,
+          playbackProvider: null,
+          protectedPlaybackRef: null,
+        }),
+        update,
+      },
+      rightsEvidence: { count: vi.fn().mockResolvedValue(1) },
+      catalogueEpisode: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'episode' }),
+      },
+      adminAuditEvent: { create: vi.fn().mockResolvedValue({}) },
+    };
+    const service = new AdminService({
+      $transaction: (callback: (tx: unknown) => unknown) => callback(transaction),
+    } as unknown as PrismaService);
+
+    await expect(
+      service.publish(actor, '30000000-0000-4000-8000-000000000001'),
+    ).resolves.toMatchObject({ publicationState: 'PUBLISHED' });
+    expect(transaction.catalogueEpisode.findFirst).toHaveBeenCalled();
+  });
+
+  it('rejects series publication when no playable published episode exists', async () => {
+    const update = vi.fn();
+    const transaction = {
+      catalogueTitle: {
+        findUnique: vi.fn().mockResolvedValue({
+          publicationState: 'APPROVED',
+          kind: 'SERIES',
+          title: 'Series without media',
+          synopsis: 'Complete metadata but no playable episode.',
+          releaseYear: 2026,
+          maturityRating: 'TV-14',
+          runtimeMinutes: null,
+          availableFrom: new Date('2026-01-01T00:00:00.000Z'),
+          availableUntil: null,
+          playbackProvider: null,
+          protectedPlaybackRef: null,
+        }),
+        update,
+      },
+      rightsEvidence: { count: vi.fn().mockResolvedValue(1) },
+      catalogueEpisode: { findFirst: vi.fn().mockResolvedValue(null) },
+      adminAuditEvent: { create: vi.fn() },
+    };
+    const service = new AdminService({
+      $transaction: (callback: (tx: unknown) => unknown) => callback(transaction),
+    } as unknown as PrismaService);
+
+    await expect(
+      service.publish(actor, '30000000-0000-4000-8000-000000000001'),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('publishes with currently valid approved evidence and appends an audit event', async () => {
     const update = vi.fn().mockResolvedValue({ id: 'title', publicationState: 'PUBLISHED' });
     const createAudit = vi.fn().mockResolvedValue({ id: 'audit' });

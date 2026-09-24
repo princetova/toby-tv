@@ -27,6 +27,7 @@ import { MuxWebhookVerifier } from "../infrastructure/mux-webhook.verifier.js";
 const safeJobSelect = {
   id: true,
   titleId: true,
+  episodeId: true,
   state: true,
   uploadUrlExpiresAt: true,
   lastErrorCode: true,
@@ -53,6 +54,7 @@ type ReconcilableJobRecord = Prisma.MediaIngestionJobGetPayload<{
 type InternalJob = {
   id: string;
   titleId: string;
+  episodeId: string | null;
   createdById: string;
   state: MediaIngestionState;
   muxUploadId: string | null;
@@ -78,6 +80,16 @@ export class MediaIngestionService {
     return this.createUpload(actor, titleId);
   }
 
+  async createEpisode(
+    actor: AdminIdentity,
+    titleId: string,
+    seasonId: string,
+    episodeId: string,
+  ): Promise<MediaUploadSession> {
+    this.requireIngestion(actor);
+    return this.createUpload(actor, titleId, { seasonId, episodeId });
+  }
+
   async current(
     actor: AdminIdentity,
     titleId: string,
@@ -90,8 +102,30 @@ export class MediaIngestionService {
     if (!title) this.notFound();
 
     const job = await this.prisma.mediaIngestionJob.findFirst({
-      where: { titleId },
+      where: { titleId, episodeId: null },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: reconcilableJobSelect,
+    });
+    return job ? this.reconcileWithMux(actor, job) : null;
+  }
+
+  async currentEpisode(
+    actor: AdminIdentity,
+    titleId: string,
+    seasonId: string,
+    episodeId: string,
+  ): Promise<SafeMediaIngestionJob | null> {
+    this.requireIngestion(actor);
+    await this.assertEpisodeTarget(
+      this.prisma,
+      titleId,
+      seasonId,
+      episodeId,
+      false,
+    );
+    const job = await this.prisma.mediaIngestionJob.findFirst({
+      where: { titleId, episodeId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: reconcilableJobSelect,
     });
     return job ? this.reconcileWithMux(actor, job) : null;
@@ -242,7 +276,7 @@ export class MediaIngestionService {
     this.requireIngestion(actor);
     const job = await this.prisma.mediaIngestionJob.findUnique({
       where: { id: ingestionId },
-      select: { id: true, titleId: true, createdById: true, state: true },
+      select: { id: true, titleId: true, episodeId: true, createdById: true, state: true },
     });
     if (!job) this.notFound();
     this.requireOwner(actor, job.createdById);
@@ -259,7 +293,11 @@ export class MediaIngestionService {
         details: { ingestionJobId: job.id },
       },
     });
-    return this.createUpload(actor, job.titleId);
+    return this.createUpload(
+      actor,
+      job.titleId,
+      job.episodeId ? { episodeId: job.episodeId } : undefined,
+    );
   }
 
   async acceptWebhook(
@@ -551,14 +589,7 @@ export class MediaIngestionService {
         },
         select: safeJobSelect,
       });
-      await tx.catalogueTitle.update({
-        where: { id: fresh.titleId },
-        data: {
-          playbackProvider: "MUX",
-          playbackRef: null,
-          protectedPlaybackRef,
-        },
-      });
+      await this.attachPlayback(tx, fresh, protectedPlaybackRef);
       await this.audit(tx, actor.id, fresh.titleId, "MEDIA_ATTACHED", {
         ingestionJobId: fresh.id,
         source: "MUX_RECONCILIATION",
@@ -598,8 +629,9 @@ export class MediaIngestionService {
   private async createUpload(
     actor: AdminIdentity,
     titleId: string,
+    target?: { seasonId?: string; episodeId: string },
   ): Promise<MediaUploadSession> {
-    const job = await this.createPendingJob(actor, titleId);
+    const job = await this.createPendingJob(actor, titleId, target);
     try {
       const upload = await this.mux.createDirectUpload({ passthrough: job.id });
       await this.prisma.$transaction(async (tx) => {
@@ -632,14 +664,28 @@ export class MediaIngestionService {
     }
   }
 
-  private async createPendingJob(actor: AdminIdentity, titleId: string) {
+  private async createPendingJob(
+    actor: AdminIdentity,
+    titleId: string,
+    target?: { seasonId?: string; episodeId: string },
+  ) {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const title = await tx.catalogueTitle.findUnique({
           where: { id: titleId },
-          select: { id: true, publicationState: true },
+          select: { id: true, kind: true, publicationState: true },
         });
         if (!title) this.notFound();
+        if (target) {
+          await this.assertEpisodeTarget(
+            tx,
+            titleId,
+            target.seasonId,
+            target.episodeId,
+          );
+        } else if (title.kind !== 'MOVIE') {
+          this.conflict('Series media must be uploaded to an episode.');
+        }
         if (!["DRAFT", "APPROVED"].includes(title.publicationState)) {
           this.conflict(
             "Media can only be ingested for a draft or approved catalogue title.",
@@ -647,7 +693,11 @@ export class MediaIngestionService {
         }
 
         const active = await tx.mediaIngestionJob.findFirst({
-          where: { titleId, state: { in: [...activeMediaIngestionStates] } },
+          where: {
+            titleId,
+            episodeId: target?.episodeId ?? null,
+            state: { in: [...activeMediaIngestionStates] },
+          },
           select: { id: true },
         });
         if (active) {
@@ -659,8 +709,12 @@ export class MediaIngestionService {
         }
 
         const created = await tx.mediaIngestionJob.create({
-          data: { titleId, createdById: actor.id },
-          select: { id: true, titleId: true },
+          data: {
+            titleId,
+            episodeId: target?.episodeId,
+            createdById: actor.id,
+          },
+          select: { id: true, titleId: true, episodeId: true },
         });
         await this.audit(tx, actor.id, titleId, "MEDIA_INGESTION_CREATED", {
           ingestionJobId: created.id,
@@ -816,14 +870,7 @@ export class MediaIngestionService {
           lastErrorMessage: null,
         },
       });
-      await tx.catalogueTitle.update({
-        where: { id: job.titleId },
-        data: {
-          playbackProvider: "MUX",
-          playbackRef: null,
-          protectedPlaybackRef,
-        },
-      });
+      await this.attachPlayback(tx, job, protectedPlaybackRef);
       await this.webhookAudit(tx, job, event, "MEDIA_ATTACHED");
       await this.webhookAudit(tx, job, event, "MEDIA_INGESTION_READY");
       return;
@@ -870,6 +917,7 @@ export class MediaIngestionService {
     const select = {
       id: true,
       titleId: true,
+      episodeId: true,
       createdById: true,
       state: true,
       muxUploadId: true,
@@ -979,6 +1027,7 @@ export class MediaIngestionService {
       select: {
         id: true,
         titleId: true,
+        episodeId: true,
         createdById: true,
         state: true,
         muxUploadId: true,
@@ -1023,10 +1072,79 @@ export class MediaIngestionService {
     });
   }
 
+  private async assertEpisodeTarget(
+    db: PrismaService | Prisma.TransactionClient,
+    titleId: string,
+    seasonId: string | undefined,
+    episodeId: string,
+    requireIngestible = true,
+  ): Promise<void> {
+    const episode = await db.catalogueEpisode.findFirst({
+      where: {
+        id: episodeId,
+        ...(seasonId ? { seasonId } : {}),
+        season: {
+          ...(seasonId ? { id: seasonId } : {}),
+          seriesId: titleId,
+          series: { kind: 'SERIES' },
+        },
+      },
+      select: { id: true, publicationState: true },
+    });
+    if (!episode) this.notFound();
+    if (
+      requireIngestible &&
+      !['DRAFT', 'APPROVED', 'UNPUBLISHED'].includes(episode.publicationState)
+    ) {
+      this.conflict(
+        'Media can only be ingested for a draft, approved, or unpublished episode.',
+      );
+    }
+  }
+
+  private async attachPlayback(
+    tx: Prisma.TransactionClient,
+    job: Pick<InternalJob, 'titleId' | 'episodeId'>,
+    protectedPlaybackRef: string,
+  ): Promise<void> {
+    if (!job.episodeId) {
+      const movie = await tx.catalogueTitle.findFirst({
+        where: { id: job.titleId, kind: 'MOVIE' },
+        select: { id: true },
+      });
+      if (!movie) this.conflict('The ingestion target no longer matches a movie.');
+      await tx.catalogueTitle.update({
+        where: { id: job.titleId },
+        data: {
+          playbackProvider: 'MUX',
+          playbackRef: null,
+          protectedPlaybackRef,
+        },
+      });
+      return;
+    }
+
+    const episode = await tx.catalogueEpisode.findFirst({
+      where: {
+        id: job.episodeId,
+        season: { seriesId: job.titleId, series: { kind: 'SERIES' } },
+      },
+      select: { id: true },
+    });
+    if (!episode) {
+      this.conflict('The ingestion target no longer matches this series episode.');
+    }
+    await tx.catalogueEpisode.update({
+      where: { id: job.episodeId },
+      data: { playbackProvider: 'MUX', protectedPlaybackRef },
+    });
+  }
+
   private safeJob(job: SafeJobRecord): SafeMediaIngestionJob {
     return {
       id: job.id,
       titleId: job.titleId,
+      episodeId: job.episodeId,
       state: job.state,
       uploadExpiresAt: job.uploadUrlExpiresAt,
       lastErrorCode: job.lastErrorCode,

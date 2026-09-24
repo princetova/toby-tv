@@ -44,6 +44,77 @@ export class AdminEvidenceIdDto {
   evidenceId!: string;
 }
 
+export class AdminSeasonParamsDto extends AdminTitleIdDto {
+  @IsUUID()
+  seasonId!: string;
+}
+
+export class AdminEpisodeParamsDto extends AdminSeasonParamsDto {
+  @IsUUID()
+  episodeId!: string;
+}
+
+export class AdminSeasonActionParamsDto extends AdminSeasonParamsDto {
+  @IsIn(['publish', 'unpublish', 'archive'])
+  action!: 'publish' | 'unpublish' | 'archive';
+}
+
+export class AdminEpisodeActionParamsDto extends AdminEpisodeParamsDto {
+  @IsIn(['publish', 'unpublish', 'archive'])
+  action!: 'publish' | 'unpublish' | 'archive';
+}
+
+export class CreateSeasonDto {
+  @Type(() => Number) @IsInt() @Min(1) @Max(32767)
+  seasonNumber!: number;
+
+  @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(200)
+  title!: string;
+
+  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(5000)
+  synopsis?: string;
+
+  @IsOptional() @IsISO8601({ strict: true }) availableFrom?: string;
+  @IsOptional() @IsISO8601({ strict: true }) availableUntil?: string;
+}
+
+export class UpdateSeasonDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(32767)
+  seasonNumber?: number;
+  @IsOptional() @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(200)
+  title?: string;
+  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(5000)
+  synopsis?: string;
+  @IsOptional() @IsISO8601({ strict: true }) availableFrom?: string;
+  @IsOptional() @IsISO8601({ strict: true }) availableUntil?: string;
+}
+
+export class CreateEpisodeDto {
+  @Type(() => Number) @IsInt() @Min(1) @Max(32767)
+  episodeNumber!: number;
+  @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(200)
+  title!: string;
+  @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(5000)
+  synopsis!: string;
+  @Type(() => Number) @IsInt() @Min(1) @Max(32767)
+  runtimeMinutes!: number;
+  @IsOptional() @IsISO8601({ strict: true }) availableFrom?: string;
+  @IsOptional() @IsISO8601({ strict: true }) availableUntil?: string;
+}
+
+export class UpdateEpisodeDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(32767)
+  episodeNumber?: number;
+  @IsOptional() @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(200)
+  title?: string;
+  @IsOptional() @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(5000)
+  synopsis?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(32767)
+  runtimeMinutes?: number;
+  @IsOptional() @IsISO8601({ strict: true }) availableFrom?: string;
+  @IsOptional() @IsISO8601({ strict: true }) availableUntil?: string;
+}
+
 export class AdminArtworkParamsDto extends AdminTitleIdDto {
   @Transform(({ value }) =>
     typeof value === 'string' ? value.toUpperCase() : value,

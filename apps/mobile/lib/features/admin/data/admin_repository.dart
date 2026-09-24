@@ -48,7 +48,39 @@ abstract interface class AdminRepository {
   );
 }
 
-class HttpAdminRepository implements AdminRepository {
+abstract interface class AdminSeriesRepository {
+  Future<List<AdminSeason>> seasons(String titleId);
+  Future<void> createSeason(String titleId, Map<String, dynamic> input);
+  Future<void> updateSeason(
+    String titleId,
+    String seasonId,
+    Map<String, dynamic> input,
+  );
+  Future<void> createEpisode(
+    String titleId,
+    String seasonId,
+    Map<String, dynamic> input,
+  );
+  Future<void> updateEpisode(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    Map<String, dynamic> input,
+  );
+  Future<void> childAction(String path, String action);
+  Future<AdminMediaUploadSession> createEpisodeMediaIngestion(
+    String titleId,
+    String seasonId,
+    String episodeId,
+  );
+  Future<AdminMediaIngestionJob?> currentEpisodeMediaIngestion(
+    String titleId,
+    String seasonId,
+    String episodeId,
+  );
+}
+
+class HttpAdminRepository implements AdminRepository, AdminSeriesRepository {
   const HttpAdminRepository(this._client, this._tokenProvider);
   final AuthApiClient _client;
   final Future<String> Function() _tokenProvider;
@@ -185,6 +217,110 @@ class HttpAdminRepository implements AdminRepository {
     final job = response['job'];
     if (job == null) return null;
     return AdminMediaIngestionJob.fromJson(job as Map<String, dynamic>);
+  }
+
+  @override
+  Future<List<AdminSeason>> seasons(String titleId) async {
+    final response = await _client.getList(
+      'admin/catalogue/$titleId/seasons',
+      bearerToken: await _token(),
+    );
+    return response
+        .map((item) => AdminSeason.fromJson(item as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<void> createSeason(String titleId, Map<String, dynamic> input) async {
+    await _client.post(
+      'admin/catalogue/$titleId/seasons',
+      input,
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    );
+  }
+
+  @override
+  Future<void> updateSeason(
+    String titleId,
+    String seasonId,
+    Map<String, dynamic> input,
+  ) async {
+    await _client.patch(
+      'admin/catalogue/$titleId/seasons/$seasonId',
+      input,
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    );
+  }
+
+  @override
+  Future<void> createEpisode(
+    String titleId,
+    String seasonId,
+    Map<String, dynamic> input,
+  ) async {
+    await _client.post(
+      'admin/catalogue/$titleId/seasons/$seasonId/episodes',
+      input,
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    );
+  }
+
+  @override
+  Future<void> updateEpisode(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    Map<String, dynamic> input,
+  ) async {
+    await _client.patch(
+      'admin/catalogue/$titleId/seasons/$seasonId/episodes/$episodeId',
+      input,
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    );
+  }
+
+  @override
+  Future<void> childAction(String path, String action) async {
+    await _client.post(
+      'admin/catalogue/$path/$action',
+      const {},
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    );
+  }
+
+  @override
+  Future<AdminMediaUploadSession> createEpisodeMediaIngestion(
+    String titleId,
+    String seasonId,
+    String episodeId,
+  ) async => AdminMediaUploadSession.fromJson(
+    await _client.post(
+      'admin/catalogue/$titleId/seasons/$seasonId/episodes/$episodeId/media-ingestion',
+      const {},
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
+
+  @override
+  Future<AdminMediaIngestionJob?> currentEpisodeMediaIngestion(
+    String titleId,
+    String seasonId,
+    String episodeId,
+  ) async {
+    final response = await _client.get(
+      'admin/catalogue/$titleId/seasons/$seasonId/episodes/$episodeId/media-ingestion/current',
+      bearerToken: await _token(),
+    );
+    final job = response['job'];
+    return job == null
+        ? null
+        : AdminMediaIngestionJob.fromJson(job as Map<String, dynamic>);
   }
 
   @override

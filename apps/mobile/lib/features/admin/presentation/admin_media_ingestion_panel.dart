@@ -11,8 +11,22 @@ import '../application/admin_controller.dart';
 import '../data/admin_media_upload.dart';
 import '../domain/admin_models.dart';
 
+class AdminEpisodeIngestionTarget {
+  const AdminEpisodeIngestionTarget({
+    required this.title,
+    required this.seasonId,
+    required this.episodeId,
+  });
+
+  final AdminCatalogueItem title;
+  final String seasonId;
+  final String episodeId;
+}
+
 class AdminMediaIngestionPanel extends ConsumerStatefulWidget {
-  const AdminMediaIngestionPanel({super.key});
+  const AdminMediaIngestionPanel({this.episodeTarget, super.key});
+
+  final AdminEpisodeIngestionTarget? episodeTarget;
 
   @override
   ConsumerState<AdminMediaIngestionPanel> createState() =>
@@ -35,7 +49,14 @@ class _AdminMediaIngestionPanelState
   @override
   void initState() {
     super.initState();
-    _drafts = _loadDrafts();
+    final target = widget.episodeTarget;
+    _drafts = target == null ? _loadDrafts() : Future.value([target.title]);
+    if (target != null) {
+      _selectedTitle = target.title;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_loadCurrentTarget());
+      });
+    }
   }
 
   Future<List<AdminCatalogueItem>> _loadDrafts() async {
@@ -46,7 +67,10 @@ class _AdminMediaIngestionPanelState
       repository.catalogue(state: 'APPROVED'),
     ]);
 
-    return [...results[0], ...results[1]];
+    return [
+      ...results[0],
+      ...results[1],
+    ].where((title) => title.kind == 'MOVIE').toList(growable: false);
   }
 
   @override
@@ -57,10 +81,40 @@ class _AdminMediaIngestionPanelState
   }
 
   Future<void> _reloadDrafts() async {
+    if (widget.episodeTarget != null) {
+      await _loadCurrentTarget();
+      return;
+    }
     setState(() {
       _drafts = _loadDrafts();
       _message = null;
     });
+  }
+
+  Future<void> _loadCurrentTarget() async {
+    final target = widget.episodeTarget;
+    if (target == null) return;
+    try {
+      final job = await ref
+          .read(adminSeriesRepositoryProvider)
+          .currentEpisodeMediaIngestion(
+            target.title.id,
+            target.seasonId,
+            target.episodeId,
+          );
+      if (!mounted || widget.episodeTarget?.episodeId != target.episodeId) {
+        return;
+      }
+      setState(() {
+        _job = job;
+        if (job != null) _applyJobPresentation(job);
+      });
+      if (job != null && !job.isTerminal) _startPolling(job.id);
+    } on AuthApiException catch (error) {
+      _show(error.message, error: true);
+    } catch (_) {
+      _show('Media status could not be loaded. Try again.', error: true);
+    }
   }
 
   Future<void> _selectTitle(AdminCatalogueItem? title) async {
@@ -129,7 +183,15 @@ class _AdminMediaIngestionPanelState
               (current.state == AdminMediaIngestionState.failed ||
                   current.state == AdminMediaIngestionState.cancelled)
           ? await repository.retryMediaIngestion(current.id)
-          : await repository.createMediaIngestion(title.id);
+          : widget.episodeTarget == null
+          ? await repository.createMediaIngestion(title.id)
+          : await ref
+                .read(adminSeriesRepositoryProvider)
+                .createEpisodeMediaIngestion(
+                  title.id,
+                  widget.episodeTarget!.seasonId,
+                  widget.episodeTarget!.episodeId,
+                );
       if (!mounted) return;
       setState(() {
         _message =
@@ -329,7 +391,9 @@ class _AdminMediaIngestionPanelState
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Secure media ingestion',
+                  widget.episodeTarget == null
+                      ? 'Secure media ingestion'
+                      : 'Episode media',
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     color: context.tobyColors.primaryText,
                     fontWeight: FontWeight.w800,
@@ -337,7 +401,9 @@ class _AdminMediaIngestionPanelState
                 ),
               ),
               IconButton(
-                tooltip: 'Reload eligible titles',
+                tooltip: widget.episodeTarget == null
+                    ? 'Reload eligible titles'
+                    : 'Refresh episode media',
                 onPressed: _busy ? null : _reloadDrafts,
                 icon: const Icon(Icons.refresh_rounded),
               ),
@@ -345,7 +411,9 @@ class _AdminMediaIngestionPanelState
           ),
           const SizedBox(height: 6),
           Text(
-            'Choose a draft, upload directly to Mux, then wait for verified processing. Viewer publication stays locked until rights and availability gates pass.',
+            widget.episodeTarget == null
+                ? 'Choose a draft, upload directly to Mux, then wait for verified processing. Viewer publication stays locked until rights and availability gates pass.'
+                : 'Upload this episode directly to Mux, then wait for verified protected playback before publishing it.',
             style: TextStyle(
               color: context.tobyColors.secondaryText,
               height: 1.4,
@@ -353,7 +421,9 @@ class _AdminMediaIngestionPanelState
           ),
           const SizedBox(height: AppSpacing.large),
           Text(
-            '01  TITLE  /  02  SOURCE VIDEO  /  03  PROCESSING',
+            widget.episodeTarget == null
+                ? '01  TITLE  /  02  SOURCE VIDEO  /  03  PROCESSING'
+                : '01  EPISODE  /  02  SOURCE VIDEO  /  03  PROCESSING',
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: context.tobyColors.secondaryText,
               letterSpacing: 1.1,
@@ -407,7 +477,9 @@ class _AdminMediaIngestionPanelState
                             ),
                           )
                           .toList(),
-                      onChanged: _busy ? null : _selectTitle,
+                      onChanged: _busy || widget.episodeTarget != null
+                          ? null
+                          : _selectTitle,
                     ),
                     Container(
                       padding: const EdgeInsets.all(24),
