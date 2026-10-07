@@ -172,6 +172,155 @@ describe('administrator authorization foundation', () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 
+  it('rejects an equivalent draft rights record without deleting prior evidence', async () => {
+    const create = vi.fn();
+    const transaction = {
+      catalogueTitle: { findUnique: vi.fn().mockResolvedValue({ id: 'title-id' }) },
+      rightsEvidence: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'existing-draft' }),
+        create,
+      },
+      adminAuditEvent: { create: vi.fn() },
+    };
+    const service = new AdminService({
+      $transaction: <T>(callback: (tx: typeof transaction) => Promise<T>) => callback(transaction),
+    } as unknown as PrismaService);
+
+    await expect(service.createEvidence(actor, 'title-id', {
+      licensor: 'Example Licensor',
+      licenceType: 'SVOD',
+      permittedTerritories: ['WORLDWIDE'],
+      validFrom: '2026-01-01T00:00:00.000Z',
+      evidenceRef: 'internal-rights-record-1',
+    })).rejects.toMatchObject({ status: 409 });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('reports the exact series publication gates without treating the parent as a media target', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: 'series-id',
+      kind: 'SERIES',
+      title: 'Blue Lock',
+      synopsis: 'A football series.',
+      releaseYear: 2022,
+      maturityRating: '13+',
+      runtimeMinutes: null,
+      publicationState: 'DRAFT',
+      availableFrom: new Date('2026-01-01T00:00:00.000Z'),
+      availableUntil: null,
+      playbackProvider: null,
+      protectedPlaybackRef: null,
+      customArtwork: [],
+      genres: [],
+      rightsEvidence: [],
+    });
+    const rightsCount = vi.fn().mockResolvedValue(0);
+    const playableEpisode = vi.fn().mockResolvedValue(null);
+    const service = new AdminService({
+      catalogueTitle: { findUnique },
+      rightsEvidence: { count: rightsCount },
+      catalogueEpisode: { findFirst: playableEpisode },
+    } as unknown as PrismaService);
+
+    const result = await service.detail(actor, 'series-id');
+
+    expect(result.publicationRequirements).toMatchObject({
+      metadataComplete: true,
+      availabilityValid: true,
+      approvedRights: false,
+      mediaReady: false,
+      approved: false,
+    });
+    expect(result.publicationRequirements.blockers).toContain(
+      'Publish a season with a playable published episode.',
+    );
+    expect(playableEpisode).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          season: expect.objectContaining({ seriesId: 'series-id' }),
+        }),
+      }),
+    );
+  });
+
+  it('treats any current approved rights row as sufficient despite older drafts', async () => {
+    const service = new AdminService({
+      catalogueTitle: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'series-id',
+          kind: 'SERIES',
+          title: 'Blue Lock',
+          synopsis: 'A football series.',
+          releaseYear: 2022,
+          maturityRating: '13+',
+          runtimeMinutes: null,
+          publicationState: 'APPROVED',
+          availableFrom: new Date('2026-01-01T00:00:00.000Z'),
+          availableUntil: null,
+          playbackProvider: null,
+          protectedPlaybackRef: null,
+          customArtwork: [],
+          genres: [],
+          rightsEvidence: [
+            { reviewStatus: 'DRAFT' },
+            { reviewStatus: 'DRAFT' },
+            { reviewStatus: 'APPROVED' },
+          ],
+        }),
+      },
+      rightsEvidence: { count: vi.fn().mockResolvedValue(1) },
+      catalogueEpisode: { findFirst: vi.fn().mockResolvedValue({ id: 'episode-id' }) },
+    } as unknown as PrismaService);
+
+    const result = await service.detail(actor, 'series-id');
+
+    expect(result.publicationRequirements).toMatchObject({
+      metadataComplete: true,
+      availabilityValid: true,
+      approvedRights: true,
+      mediaReady: true,
+      approved: true,
+      blockers: [],
+    });
+    expect(result.publicationRequirements.approvedRights).toBe(true);
+  });
+
+  it('does not treat expired approved rights as current publication evidence', async () => {
+    const service = new AdminService({
+      catalogueTitle: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'series-id',
+          kind: 'SERIES',
+          title: 'Blue Lock',
+          synopsis: 'A football series.',
+          releaseYear: 2022,
+          maturityRating: '13+',
+          runtimeMinutes: null,
+          publicationState: 'APPROVED',
+          availableFrom: new Date('2026-01-01T00:00:00.000Z'),
+          availableUntil: null,
+          playbackProvider: null,
+          protectedPlaybackRef: null,
+          customArtwork: [],
+          genres: [],
+          rightsEvidence: [{ reviewStatus: 'APPROVED' }],
+        }),
+      },
+      // The production query applies validFrom <= now and validUntil > now;
+      // an expired APPROVED record therefore contributes zero.
+      rightsEvidence: { count: vi.fn().mockResolvedValue(0) },
+      catalogueEpisode: { findFirst: vi.fn().mockResolvedValue({ id: 'episode-id' }) },
+    } as unknown as PrismaService);
+
+    const result = await service.detail(actor, 'series-id');
+
+    expect(result.publicationRequirements).toMatchObject({
+      approved: true,
+      approvedRights: false,
+      mediaReady: true,
+    });
+  });
+
   it('does not allow expired or missing evidence to publish', async () => {
     const update = vi.fn();
     const createAudit = vi.fn();

@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 
+import 'admin_artwork_upload_transport.dart';
+
 class PickedAdminArtwork {
   const PickedAdminArtwork({
     required this.name,
@@ -76,37 +78,52 @@ class HttpAdminArtworkUploadClient implements AdminArtworkUploadClient {
     required void Function(double progress) onProgress,
   }) async {
     try {
-      final request = http.StreamedRequest('PUT', uploadUrl)
-        ..headers.addAll(headers)
-        ..contentLength = artwork.size;
-      const chunkSize = 64 * 1024;
-      var sent = 0;
-      unawaited(() async {
-        for (var offset = 0; offset < artwork.size; offset += chunkSize) {
-          final end = (offset + chunkSize).clamp(0, artwork.size);
-          request.sink.add(artwork.bytes.sublist(offset, end));
-          sent = end;
-          // Bytes queued by the browser are not yet acknowledged by remote
-          // storage. Reserve 100% for a successful HTTP response.
-          onProgress(sent >= artwork.size ? 0.99 : sent / artwork.size);
-          await Future<void>.delayed(Duration.zero);
-        }
-        await request.sink.close();
-      }());
-      final response = await _client
-          .send(request)
-          .timeout(const Duration(minutes: 2));
-      await response.stream.drain<void>();
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw const AdminArtworkUploadFailure();
+      // The Web transport uses native XHR so the browser, rather than Dart,
+      // owns the forbidden Content-Length header. The R2 signature requires
+      // only the returned Content-Type header.
+      onProgress(0.99);
+      final statusCode = await putArtworkBytes(
+        bytes: artwork.bytes,
+        uploadUrl: uploadUrl,
+        headers: headers,
+        client: _client,
+      ).timeout(const Duration(minutes: 2));
+      if (statusCode < 200 || statusCode >= 300) {
+        throw AdminArtworkUploadFailure.rejected(statusCode);
       }
       onProgress(1);
+    } on AdminArtworkUploadFailure {
+      rethrow;
+    } on TimeoutException {
+      throw const AdminArtworkUploadFailure.timedOut();
+    } on http.ClientException {
+      // Browser CORS and offline failures intentionally surface the same way:
+      // neither one exposes a trustworthy HTTP response to Flutter Web.
+      throw const AdminArtworkUploadFailure.networkOrCors();
+    } on ArtworkUploadTransportNetworkException {
+      throw const AdminArtworkUploadFailure.networkOrCors();
     } catch (_) {
-      throw const AdminArtworkUploadFailure();
+      throw const AdminArtworkUploadFailure.unexpected();
     }
   }
 }
 
 class AdminArtworkUploadFailure implements Exception {
-  const AdminArtworkUploadFailure();
+  const AdminArtworkUploadFailure._(this.diagnosticCode, {this.statusCode});
+
+  const AdminArtworkUploadFailure() : this._('unexpected');
+
+  const AdminArtworkUploadFailure.networkOrCors() : this._('network-or-cors');
+
+  const AdminArtworkUploadFailure.timedOut() : this._('timed-out');
+
+  const AdminArtworkUploadFailure.unexpected() : this._('unexpected');
+
+  const AdminArtworkUploadFailure.rejected(int statusCode)
+    : this._('storage-http-$statusCode', statusCode: statusCode);
+
+  /// Stable, non-secret classification for debug logs and tests. It never
+  /// includes a signed URL, storage key, provider response body, or headers.
+  final String diagnosticCode;
+  final int? statusCode;
 }

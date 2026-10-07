@@ -28,6 +28,7 @@ void main() {
     );
 
     expect(captured.headers['content-type'], 'image/png');
+    expect(captured, isA<http.Request>());
     expect(captured.headers.keys, containsAll(<String>['content-type']));
     expect(captured.headers, isNot(contains('cache-control')));
     expect(captured.headers, isNot(contains('authorization')));
@@ -86,6 +87,34 @@ void main() {
 
     expect(progress, isNotEmpty);
     expect(progress, isNot(contains(1)));
+  });
+
+  test('reports a safe diagnostic code for an R2 HTTP rejection', () async {
+    final uploader = HttpAdminArtworkUploadClient(
+      client: MockClient((_) async => http.Response('', 403)),
+    );
+
+    await expectLater(
+      uploader.upload(
+        artwork: PickedAdminArtwork(
+          name: 'poster.png',
+          bytes: Uint8List.fromList([1]),
+          mimeType: 'image/png',
+        ),
+        uploadUrl: Uri.parse('https://storage.example.test/temporary'),
+        headers: const {'content-type': 'image/png'},
+        onProgress: (_) {},
+      ),
+      throwsA(
+        isA<AdminArtworkUploadFailure>()
+            .having(
+              (error) => error.diagnosticCode,
+              'diagnosticCode',
+              'storage-http-403',
+            )
+            .having((error) => error.statusCode, 'statusCode', 403),
+      ),
+    );
   });
 }
 

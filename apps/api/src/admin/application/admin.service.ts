@@ -157,6 +157,7 @@ export class AdminService {
 
   async detail(actor: AdminIdentity, titleId: string) {
     this.require(actor, "VIEW_ADMIN");
+    const now = new Date();
     const title = await this.prisma.catalogueTitle.findUnique({
       where: { id: titleId },
       include: {
@@ -185,9 +186,69 @@ export class AdminService {
       },
     });
     if (!title) this.notFound();
+
+    const [validRights, playableEpisode] = await Promise.all([
+      this.prisma.rightsEvidence.count({
+        where: {
+          titleId,
+          reviewStatus: "APPROVED",
+          validFrom: { lte: now },
+          OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+        },
+      }),
+      title.kind === "SERIES"
+        ? this.prisma.catalogueEpisode.findFirst({
+            where: {
+              publicationState: "PUBLISHED",
+              playbackProvider: "MUX",
+              protectedPlaybackRef: { not: null },
+              AND: [
+                {
+                  OR: [
+                    { availableFrom: null },
+                    { availableFrom: { lte: now } },
+                  ],
+                },
+                {
+                  OR: [
+                    { availableUntil: null },
+                    { availableUntil: { gt: now } },
+                  ],
+                },
+              ],
+              season: {
+                seriesId: titleId,
+                publicationState: "PUBLISHED",
+                AND: [
+                  {
+                    OR: [
+                      { availableFrom: null },
+                      { availableFrom: { lte: now } },
+                    ],
+                  },
+                  {
+                    OR: [
+                      { availableUntil: null },
+                      { availableUntil: { gt: now } },
+                    ],
+                  },
+                ],
+              },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
     return {
       ...title,
       genres: title.genres.map((item) => item.genre.name),
+      publicationRequirements: this.publicationRequirements(
+        title,
+        validRights > 0,
+        playableEpisode !== null,
+        now,
+      ),
     };
   }
 
@@ -254,6 +315,19 @@ export class AdminService {
           select: { id: true },
         });
         if (!title) this.notFound();
+        // A browser retry after an interrupted response must not create a
+        // second copy of the same still-editable evidence record. Keep older
+        // review history intact; only an equivalent DRAFT is rejected.
+        const equivalentDraft = await tx.rightsEvidence.findFirst({
+          where: {
+            titleId,
+            evidenceRef: input.evidenceRef,
+            reviewStatus: "DRAFT",
+          },
+          select: { id: true },
+        });
+        if (equivalentDraft)
+          this.conflict("An equivalent draft rights evidence record already exists.");
         return tx.rightsEvidence.create({
           data: { titleId, createdById: actor.id, ...input, ...window },
           select: evidenceSelect,
@@ -687,6 +761,85 @@ export class AdminService {
     const validUntil = input.validUntil ? new Date(input.validUntil) : null;
     if (validUntil && validUntil <= validFrom) this.invalidWindow();
     return { validFrom, validUntil };
+  }
+
+  private publicationRequirements(
+    title: {
+      kind: "MOVIE" | "SERIES";
+      title: string;
+      synopsis: string;
+      releaseYear: number;
+      maturityRating: string;
+      runtimeMinutes: number | null;
+      publicationState: PublicationState;
+      availableFrom: Date | null;
+      availableUntil: Date | null;
+      playbackProvider: "MUX" | null;
+      protectedPlaybackRef: string | null;
+    },
+    approvedRights: boolean,
+    hasPlayablePublishedEpisode: boolean,
+    now: Date,
+  ) {
+    const metadataComplete = Boolean(
+      title.title.trim() &&
+          title.synopsis.trim() &&
+          title.maturityRating.trim() &&
+          title.releaseYear >= 1888 &&
+          (title.kind !== "MOVIE" ||
+            (title.runtimeMinutes != null && title.runtimeMinutes > 0)),
+    );
+    const availabilityValid = Boolean(
+      title.availableFrom &&
+          (!title.availableUntil ||
+            (title.availableUntil > title.availableFrom &&
+              title.availableUntil > now)),
+    );
+    const mediaReady =
+      title.kind === "MOVIE"
+        ? title.playbackProvider === "MUX" && Boolean(title.protectedPlaybackRef)
+        : hasPlayablePublishedEpisode;
+    const approved = title.publicationState === "APPROVED";
+    const blockers = [
+      ...(!metadataComplete ? ["Complete the required title metadata."] : []),
+      ...(!availabilityValid
+        ? ["Set a current, valid availability window."]
+        : []),
+      ...(!approvedRights ? ["Approve currently valid rights evidence."] : []),
+      ...(!mediaReady
+        ? [
+            title.kind === "SERIES"
+              ? "Publish a season with a playable published episode."
+              : "Wait for secure movie media to become ready.",
+          ]
+        : []),
+      ...(!approved ? [this.approvalBlocker(title.publicationState)] : []),
+    ];
+    return {
+      metadataComplete,
+      availabilityValid,
+      approvedRights,
+      mediaReady,
+      approved,
+      blockers,
+    };
+  }
+
+  private approvalBlocker(state: PublicationState): string {
+    switch (state) {
+      case "DRAFT":
+        return "Submit rights evidence for review.";
+      case "IN_REVIEW":
+        return "Wait for a rights reviewer to approve the title.";
+      case "PUBLISHED":
+        return "This title is already published.";
+      case "UNPUBLISHED":
+        return "Submit the title for review again before publishing.";
+      case "ARCHIVED":
+        return "Restore the title before publishing.";
+      default:
+        return "Approve the title before publishing.";
+    }
   }
 
   private async mutateWithAudit<T>(

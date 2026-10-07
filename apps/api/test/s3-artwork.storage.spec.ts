@@ -75,6 +75,43 @@ describe('S3 artwork upload authorization', () => {
       'x-amz-content-sha256',
     );
   });
+
+  it('fails closed with a safe code when Render lacks artwork storage configuration', async () => {
+    const configured = config();
+    const storage = new S3ArtworkStorage({
+      ...configured,
+      artworkStorage: {...configured.artworkStorage, enabled: false},
+    });
+
+    await expect(
+      storage.createUploadAuthorization({
+        storageKey: 'catalogue/title/poster/artwork.png',
+        mimeType: 'image/png',
+        fileSizeBytes: 1024,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      }),
+    ).rejects.toMatchObject({
+      code: 'ARTWORK_STORAGE_UNAVAILABLE',
+      status: 503,
+    });
+  });
+
+  it('builds a versioned public URL with exactly one base-path separator', () => {
+    const configured = config();
+    const storage = new S3ArtworkStorage({
+      ...configured,
+      artworkStorage: {
+        ...configured.artworkStorage,
+        publicBaseUrl: 'https://cdn.example.test/artwork/',
+      },
+    });
+
+    expect(
+      storage.publicReference('catalogue/title/poster/cover image.png', 4),
+    ).toBe(
+      'https://cdn.example.test/artwork/catalogue/title/poster/cover%20image.png?v=4',
+    );
+  });
 });
 
 function config(): AppConfig {

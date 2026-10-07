@@ -16,6 +16,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('admin-series-panel')), findsOneWidget);
+      expect(
+        find.textContaining('Series media is uploaded from each episode'),
+        findsOneWidget,
+      );
       expect(find.text('Season 1 — Season 1'), findsOneWidget);
       await tester.tap(find.text('Season 1 — Season 1'));
       await tester.pumpAndSettle();
@@ -49,6 +53,30 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repository.createdSeason, {'seasonNumber': 1, 'title': 'Season 1'});
+  });
+
+  testWidgets('add season rejects a non-positive or non-numeric season number', (
+    tester,
+  ) async {
+    final repository = _FakeSeriesRepository();
+    await tester.pumpWidget(_app(repository));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('admin-add-season')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('admin-season-number')),
+      'S1E1',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('admin-season-title')),
+      'Season 1',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter a valid season number'), findsOneWidget);
+    expect(repository.createdSeason, isNull);
   });
 
   testWidgets(
@@ -131,7 +159,7 @@ Widget _app(_FakeSeriesRepository repository) => ProviderScope(
         child: AdminSeriesPanel(
           title: _title(),
           editable: true,
-          onChanged: () {},
+          onChanged: () async {},
         ),
       ),
     ),

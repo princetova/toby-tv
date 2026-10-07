@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/surfaces/toby_presentation.dart';
 import '../../../design_system/tokens/app_spacing.dart';
+import '../../auth/domain/auth_models.dart';
 import '../application/admin_controller.dart';
 import '../domain/admin_models.dart';
 import 'admin_artwork_panel.dart';
@@ -27,8 +28,9 @@ class AdminTitleEditorScreen extends ConsumerStatefulWidget {
 
 class _AdminTitleEditorScreenState
     extends ConsumerState<AdminTitleEditorScreen> {
-  late Future<(AdminTitleDetail, List<AdminAuditEvent>)> _data;
+  late Future<(AdminTitleDetail, List<AdminAuditEvent>, bool)> _data;
   bool _busy = false;
+  bool _evidenceMutationInFlight = false;
 
   @override
   void initState() {
@@ -36,16 +38,41 @@ class _AdminTitleEditorScreenState
     _data = _load();
   }
 
-  Future<(AdminTitleDetail, List<AdminAuditEvent>)> _load() async {
+  Future<(AdminTitleDetail, List<AdminAuditEvent>, bool)> _load() async {
     final repository = ref.read(adminRepositoryProvider);
-    final result = await Future.wait<dynamic>([
-      repository.detail(widget.titleId),
-      repository.audit(widget.titleId),
-    ]);
-    return (result[0] as AdminTitleDetail, result[1] as List<AdminAuditEvent>);
+    // Title data is the critical path. Audit history is supplementary, so a
+    // transient audit failure must not turn a valid title into a blank screen.
+    final title = await repository.detail(widget.titleId);
+    try {
+      return (title, await repository.audit(widget.titleId), false);
+    } catch (_) {
+      return (title, const <AdminAuditEvent>[], true);
+    }
   }
 
   void _reload() => setState(() => _data = _load());
+
+  /// Keeps the currently rendered title usable while an authoritative refresh
+  /// runs. A completed mutation must not be reported as failed merely because
+  /// this best-effort read happens to fail afterwards.
+  Future<void> _refreshAfterMutation() async {
+    try {
+      final refreshed = await _load();
+      if (mounted) {
+        setState(() => _data = Future.value(refreshed));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Saved successfully, but the latest data could not be refreshed.',
+            ),
+          ),
+        );
+      }
+    }
+  }
 
   Future<void> _run(Future<void> Function() operation) async {
     if (_busy) return;
@@ -53,13 +80,19 @@ class _AdminTitleEditorScreenState
     try {
       await operation();
       if (mounted) {
-        _reload();
+        await _refreshAfterMutation();
+      }
+    } on AuthApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(_adminActionMessage(error))),
+        );
       }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('The administrative action could not be completed.'),
+            content: Text('The action could not be completed. Check your connection and try again.'),
           ),
         );
       }
@@ -83,7 +116,7 @@ class _AdminTitleEditorScreenState
               ),
             ],
           ),
-          body: FutureBuilder<(AdminTitleDetail, List<AdminAuditEvent>)>(
+          body: FutureBuilder<(AdminTitleDetail, List<AdminAuditEvent>, bool)>(
             future: _data,
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
@@ -91,13 +124,20 @@ class _AdminTitleEditorScreenState
               }
               if (snapshot.hasError || snapshot.data == null) {
                 return Center(
-                  child: FilledButton(
-                    onPressed: _reload,
-                    child: const Text('Retry'),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Title details could not be loaded.'),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: _reload,
+                        child: const Text('Retry'),
+                      ),
+                    ],
                   ),
                 );
               }
-              final (title, audit) = snapshot.data!;
+              final (title, audit, auditUnavailable) = snapshot.data!;
               return AbsorbPointer(
                 absorbing: _busy,
                 child: ListView(
@@ -184,7 +224,7 @@ class _AdminTitleEditorScreenState
                       AdminSeriesPanel(
                         title: title,
                         editable: widget.role != AdminRole.rightsReviewer,
-                        onChanged: _reload,
+                        onChanged: _refreshAfterMutation,
                       ),
                       const SizedBox(height: AppSpacing.extraLarge),
                     ],
@@ -216,7 +256,14 @@ class _AdminTitleEditorScreenState
                       ),
                     ),
                     const SizedBox(height: 12),
-                    if (audit.isEmpty)
+                    if (auditUnavailable)
+                      Text(
+                        'Audit history is temporarily unavailable. Title operations are still available.',
+                        style: TextStyle(
+                          color: context.tobyColors.secondaryText,
+                        ),
+                      )
+                    else if (audit.isEmpty)
                       Text(
                         'No administrative actions have been recorded.',
                         style: TextStyle(
@@ -246,18 +293,20 @@ class _AdminTitleEditorScreenState
     final evidenceRef = TextEditingController();
     final notes = TextEditingController();
     final formKey = GlobalKey<FormState>();
+    var submitting = false;
     final submit = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Add rights evidence'),
-        content: SizedBox(
-          width: 560,
-          child: Form(
-            key: formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Add rights evidence'),
+          content: SizedBox(
+            width: 560,
+            child: Form(
+              key: formKey,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                   _Field(
                     controller: licensor,
                     label: 'Licensor or rightsholder',
@@ -293,52 +342,65 @@ class _AdminTitleEditorScreenState
                       ),
                     ),
                   ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: submitting
+                  ? null
+                  : () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: submitting
+                  ? null
+                  : () {
+                      if (formKey.currentState!.validate()) {
+                        setDialogState(() => submitting = true);
+                        Navigator.pop(dialogContext, true);
+                      }
+                    },
+              child: const Text('Save evidence'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.pop(dialogContext, true);
-              }
-            },
-            child: const Text('Save evidence'),
-          ),
-        ],
       ),
     );
-    if (submit == true) {
+    if (submit == true && !_evidenceMutationInFlight && !_busy) {
       // Allow the dialog route and its Form/TextField dependencies
       // to fully detach before rebuilding the title screen.
       await WidgetsBinding.instance.endOfFrame;
 
       if (!mounted) return;
 
-      await _run(
-        () => ref.read(adminRepositoryProvider).createEvidence(title.id, {
-          'licensor': licensor.text.trim(),
-          'licenceType': licence.text.trim(),
-          'permittedTerritories': territories.text
-              .split(',')
-              .map((value) => value.trim().toUpperCase())
-              .where((value) => value.isNotEmpty)
-              .toList(),
-          'validFrom': DateTime.parse(validFrom.text).toUtc().toIso8601String(),
-          if (validUntil.text.trim().isNotEmpty)
-            'validUntil': DateTime.parse(
-              validUntil.text,
+      setState(() => _evidenceMutationInFlight = true);
+      try {
+        await _run(
+          () => ref.read(adminRepositoryProvider).createEvidence(title.id, {
+            'licensor': licensor.text.trim(),
+            'licenceType': licence.text.trim(),
+            'permittedTerritories': territories.text
+                .split(',')
+                .map((value) => value.trim().toUpperCase())
+                .where((value) => value.isNotEmpty)
+                .toList(),
+            'validFrom': DateTime.parse(
+              validFrom.text,
             ).toUtc().toIso8601String(),
-          'evidenceRef': evidenceRef.text.trim(),
-          if (notes.text.trim().isNotEmpty) 'notes': notes.text.trim(),
-        }),
-      );
+            if (validUntil.text.trim().isNotEmpty)
+              'validUntil': DateTime.parse(
+                validUntil.text,
+              ).toUtc().toIso8601String(),
+            'evidenceRef': evidenceRef.text.trim(),
+            if (notes.text.trim().isNotEmpty) 'notes': notes.text.trim(),
+          }),
+        );
+      } finally {
+        if (mounted) setState(() => _evidenceMutationInFlight = false);
+      }
     }
     await WidgetsBinding.instance.endOfFrame;
     for (final controller in [
@@ -395,6 +457,23 @@ class _AdminTitleEditorScreenState
     'restore' => 'Restore title',
     _ => action,
   };
+
+  String _adminActionMessage(AuthApiException error) {
+    // API domain messages are intentionally safe and describe the actionable
+    // lifecycle gate. Keep unknown server failures generic.
+    switch (error.code) {
+      case 'INVALID_STATE':
+      case 'INVALID_METADATA':
+      case 'INVALID_WINDOW':
+      case 'FORBIDDEN':
+      case 'NOT_FOUND':
+        return error.message;
+      default:
+        return error.statusCode != null && error.statusCode! >= 500
+            ? 'The service is temporarily unavailable. Try again shortly.'
+            : 'The action could not be completed. Check your details and try again.';
+    }
+  }
 }
 
 class _MetadataPanel extends StatefulWidget {
@@ -520,7 +599,6 @@ class _MetadataPanelState extends State<_MetadataPanel> {
     ),
   );
 }
-
 class _RightsPanel extends StatelessWidget {
   const _RightsPanel({
     required this.title,
@@ -545,6 +623,7 @@ class _RightsPanel extends StatelessWidget {
         break;
       }
     }
+    final requirements = title.publicationRequirements;
     return _Panel(
       title: 'Rights and lifecycle',
       child: Column(
@@ -567,6 +646,45 @@ class _RightsPanel extends StatelessWidget {
                 ),
               ),
             ),
+          const SizedBox(height: 16),
+          Text(
+            'Publication requirements',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _RequirementRow(
+            met: requirements.metadataComplete,
+            label: 'Metadata complete',
+          ),
+          _RequirementRow(
+            met: requirements.availabilityValid,
+            label: 'Availability configured',
+          ),
+          _RequirementRow(
+            met: requirements.approvedRights,
+            label: 'Rights approved and current',
+          ),
+          _RequirementRow(
+            met: requirements.mediaReady,
+            label: title.kind == 'SERIES'
+                ? 'Published season has a playable episode'
+                : 'Secure movie media is ready',
+          ),
+          _RequirementRow(
+            met: requirements.approved,
+            label: 'Title approved for publication',
+          ),
+          if (requirements.blockers.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            ...requirements.blockers.map(
+              (blocker) => Text(
+                blocker,
+                style: TextStyle(color: context.tobyColors.secondaryText),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
@@ -602,8 +720,19 @@ class _RightsPanel extends StatelessWidget {
               ],
               if (canPublish && title.state == 'APPROVED')
                 FilledButton(
-                  onPressed: () => onLifecycle('publish', const {}),
+                  onPressed: requirements.canPublish
+                      ? () => onLifecycle('publish', const {})
+                      : null,
                   child: const Text('Publish'),
+                ),
+
+              if (canPublish &&
+                  title.state != 'APPROVED' &&
+                  title.state != 'PUBLISHED' &&
+                  title.state != 'ARCHIVED')
+                const FilledButton(
+                  onPressed: null,
+                  child: Text('Publish'),
                 ),
 
               if (canPublish && title.state == 'PUBLISHED')
@@ -631,6 +760,31 @@ class _RightsPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+class _RequirementRow extends StatelessWidget {
+  const _RequirementRow({required this.met, required this.label});
+
+  final bool met;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Row(
+      children: [
+        Icon(
+          met ? Icons.check_circle_outline : Icons.cancel_outlined,
+          size: 18,
+          color: met
+              ? Colors.green.shade500
+              : Theme.of(context).colorScheme.error,
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: Text(label)),
+      ],
+    ),
+  );
 }
 
 class _Panel extends StatelessWidget {

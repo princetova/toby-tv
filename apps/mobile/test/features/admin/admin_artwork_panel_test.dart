@@ -9,6 +9,7 @@ import 'package:toby_tv/features/admin/data/admin_artwork_upload.dart';
 import 'package:toby_tv/features/admin/data/admin_repository.dart';
 import 'package:toby_tv/features/admin/domain/admin_models.dart';
 import 'package:toby_tv/features/admin/presentation/admin_artwork_panel.dart';
+import 'package:toby_tv/features/auth/domain/auth_models.dart';
 
 void main() {
   testWidgets('renders poster and backdrop guidance', (tester) async {
@@ -56,6 +57,14 @@ void main() {
     expect(repository.completeCalls, 1);
     expect(uploader.progressValues, containsAllInOrder([0.4, 1.0]));
     expect(changed, 1);
+    expect(
+      find.byKey(
+        const ValueKey(
+          'catalogue-artwork-network-https://cdn.example.test/artwork.png?v=1',
+        ),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('removes only the custom reference after confirmation', (
@@ -91,6 +100,29 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repository.removeCalls, 1);
+  });
+
+  testWidgets('shows a safe actionable storage configuration error', (
+    tester,
+  ) async {
+    final repository = _Repository()..storageUnavailable = true;
+    await _pump(tester, repository: repository);
+
+    final choosePoster = find.byKey(const ValueKey('choose-poster'));
+    await tester.ensureVisible(choosePoster);
+    await tester.tap(choosePoster);
+    await tester.pumpAndSettle();
+    final uploadPoster = find.byKey(const ValueKey('upload-poster'));
+    await tester.ensureVisible(uploadPoster);
+    await tester.tap(uploadPoster);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Artwork storage is not configured yet. Contact an administrator.',
+      ),
+      findsOneWidget,
+    );
   });
 }
 
@@ -153,6 +185,7 @@ class _Picker implements AdminArtworkPicker {
 
 class _Uploader implements AdminArtworkUploadClient {
   bool fail = false;
+  AdminArtworkUploadFailure? failure;
   final progressValues = <double>[];
 
   @override
@@ -162,7 +195,7 @@ class _Uploader implements AdminArtworkUploadClient {
     required Map<String, String> headers,
     required void Function(double progress) onProgress,
   }) async {
-    if (fail) throw const AdminArtworkUploadFailure();
+    if (fail) throw failure ?? const AdminArtworkUploadFailure();
     for (final value in [0.4, 1.0]) {
       progressValues.add(value);
       onProgress(value);
@@ -173,6 +206,7 @@ class _Uploader implements AdminArtworkUploadClient {
 class _Repository implements AdminRepository {
   int completeCalls = 0;
   int removeCalls = 0;
+  bool storageUnavailable = false;
 
   @override
   Future<AdminArtworkUploadSession> createArtworkUploadSession(
@@ -180,12 +214,21 @@ class _Repository implements AdminRepository {
     AdminArtworkType type,
     String mimeType,
     int fileSizeBytes,
-  ) async => AdminArtworkUploadSession(
-    storageKey: 'catalogue/$titleId/${type.name}/safe.png',
-    uploadUrl: Uri.parse('https://storage.example.test/temporary'),
-    expiresAt: DateTime.now().add(const Duration(minutes: 5)),
-    requiredHeaders: {'content-type': mimeType},
-  );
+  ) async {
+    if (storageUnavailable) {
+      throw const AuthApiException(
+        code: 'ARTWORK_STORAGE_UNAVAILABLE',
+        message: 'Custom artwork storage is not configured yet.',
+        statusCode: 503,
+      );
+    }
+    return AdminArtworkUploadSession(
+      storageKey: 'catalogue/$titleId/${type.name}/safe.png',
+      uploadUrl: Uri.parse('https://storage.example.test/temporary'),
+      expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+      requiredHeaders: {'content-type': mimeType},
+    );
+  }
 
   @override
   Future<AdminCatalogueArtwork> completeArtworkUpload(

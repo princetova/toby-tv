@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
@@ -18,7 +21,7 @@ class AdminSeriesPanel extends ConsumerStatefulWidget {
 
   final AdminTitleDetail title;
   final bool editable;
-  final VoidCallback onChanged;
+  final Future<void> Function() onChanged;
 
   @override
   ConsumerState<AdminSeriesPanel> createState() => _AdminSeriesPanelState();
@@ -39,7 +42,27 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
 
   void _reload() {
     setState(() => _seasons = _load());
-    widget.onChanged();
+    unawaited(widget.onChanged());
+  }
+
+  Future<void> _refreshAfterMutation() async {
+    try {
+      final refreshed = await _load();
+      if (mounted) {
+        setState(() => _seasons = Future.value(refreshed));
+      }
+      await widget.onChanged();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Saved successfully, but the latest data could not be refreshed.',
+            ),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _run(Future<void> Function() operation) async {
@@ -47,7 +70,7 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
     setState(() => _busy = true);
     try {
       await operation();
-      if (mounted) _reload();
+      if (mounted) await _refreshAfterMutation();
     } on AuthApiException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -77,48 +100,72 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
     final availableUntil = TextEditingController(
       text: season?.availableUntil?.toIso8601String() ?? '',
     );
+    final formKey = GlobalKey<FormState>();
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(season == null ? 'Add season' : 'Edit season'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              key: const ValueKey('admin-season-number'),
-              controller: number,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Season number'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('admin-season-title'),
-              controller: title,
-              decoration: const InputDecoration(labelText: 'Title'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: synopsis,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Synopsis (optional)'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: availableFrom,
-              keyboardType: TextInputType.datetime,
-              decoration: const InputDecoration(
-                labelText: 'Available from (optional ISO 8601)',
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                key: const ValueKey('admin-season-number'),
+                controller: number,
+                keyboardType: TextInputType.number,
+                // Reject non-digits instead of stripping them: pasting S1E1
+                // must not silently become season 11.
+                inputFormatters: [
+                  TextInputFormatter.withFunction((oldValue, newValue) {
+                    return RegExp(r'^\d*$').hasMatch(newValue.text)
+                        ? newValue
+                        : oldValue;
+                  }),
+                ],
+                decoration: const InputDecoration(labelText: 'Season number'),
+                validator: (value) {
+                  final parsed = int.tryParse(value?.trim() ?? '');
+                  return parsed == null || parsed <= 0
+                      ? 'Enter a valid season number'
+                      : null;
+                },
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: availableUntil,
-              keyboardType: TextInputType.datetime,
-              decoration: const InputDecoration(
-                labelText: 'Available until (optional ISO 8601)',
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('admin-season-title'),
+                controller: title,
+                decoration: const InputDecoration(labelText: 'Title'),
+                validator: (value) => (value?.trim().isEmpty ?? true)
+                    ? 'Enter a season title'
+                    : null,
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: synopsis,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Synopsis (optional)',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: availableFrom,
+                keyboardType: TextInputType.datetime,
+                decoration: const InputDecoration(
+                  labelText: 'Available from (optional ISO 8601)',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: availableUntil,
+                keyboardType: TextInputType.datetime,
+                decoration: const InputDecoration(
+                  labelText: 'Available until (optional ISO 8601)',
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -126,15 +173,17 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
+            onPressed: () {
+              if (formKey.currentState!.validate()) {
+                Navigator.pop(dialogContext, true);
+              }
+            },
             child: const Text('Save'),
           ),
         ],
       ),
     );
-    if (accepted == true &&
-        int.tryParse(number.text) != null &&
-        title.text.trim().isNotEmpty) {
+    if (accepted == true) {
       final input = {
         'seasonNumber': int.parse(number.text),
         'title': title.text.trim(),
@@ -155,15 +204,17 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
       );
     }
     await WidgetsBinding.instance.endOfFrame;
-    for (final controller in [
-      number,
-      title,
-      synopsis,
-      availableFrom,
-      availableUntil,
-    ]) {
-      controller.dispose();
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final controller in [
+        number,
+        title,
+        synopsis,
+        availableFrom,
+        availableUntil,
+      ]) {
+        controller.dispose();
+      }
+    });
   }
 
   Future<void> _episodeForm(AdminSeason season, [AdminEpisode? episode]) async {
@@ -272,16 +323,18 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
       );
     }
     await WidgetsBinding.instance.endOfFrame;
-    for (final controller in [
-      number,
-      title,
-      synopsis,
-      runtime,
-      availableFrom,
-      availableUntil,
-    ]) {
-      controller.dispose();
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final controller in [
+        number,
+        title,
+        synopsis,
+        runtime,
+        availableFrom,
+        availableUntil,
+      ]) {
+        controller.dispose();
+      }
+    });
   }
 
   Future<void> _action(String path, String action) => _run(
@@ -318,6 +371,11 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
                   label: const Text('Add season'),
                 ),
             ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Series media is uploaded from each episode. Publish a ready episode, then its season, before publishing the series.',
+            style: TextStyle(color: context.tobyColors.secondaryText),
           ),
           const SizedBox(height: 12),
           FutureBuilder<List<AdminSeason>>(

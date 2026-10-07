@@ -8,7 +8,7 @@ import 'package:toby_tv/features/admin/domain/admin_models.dart';
 import 'package:toby_tv/features/admin/presentation/admin_media_ingestion_panel.dart';
 
 void main() {
-  testWidgets('shows a safe empty state when no draft titles exist', (
+  testWidgets('explains that top-level ingestion is movie-only when no movies exist', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -25,7 +25,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.text('No eligible titles are available for media ingestion.'),
+      find.text(
+        'No eligible movies are available for media ingestion. Series media is uploaded from its individual episodes.',
+      ),
       findsOneWidget,
     );
   });

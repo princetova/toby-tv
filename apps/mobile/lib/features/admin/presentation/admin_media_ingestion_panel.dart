@@ -450,7 +450,7 @@ class _AdminMediaIngestionPanelState
                 return const _InlineState(
                   icon: Icons.video_file_outlined,
                   message:
-                      'No eligible titles are available for media ingestion.',
+                      'No eligible movies are available for media ingestion. Series media is uploaded from its individual episodes.',
                 );
               }
               return LayoutBuilder(

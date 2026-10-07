@@ -128,6 +128,7 @@ class AdminTitleDetail {
     required this.state,
     required this.evidence,
     required this.artwork,
+    this.publicationRequirements = const AdminPublicationRequirements(),
   });
 
   factory AdminTitleDetail.fromJson(Map<String, dynamic> json) =>
@@ -153,6 +154,9 @@ class AdminTitleDetail {
                   AdminCatalogueArtwork.fromJson(item as Map<String, dynamic>),
             )
             .toList(growable: false),
+        publicationRequirements: AdminPublicationRequirements.fromJson(
+          json['publicationRequirements'] as Map<String, dynamic>?,
+        ),
       );
 
   final String id;
@@ -166,6 +170,7 @@ class AdminTitleDetail {
   final String state;
   final List<AdminRightsEvidence> evidence;
   final List<AdminCatalogueArtwork> artwork;
+  final AdminPublicationRequirements publicationRequirements;
 
   AdminCatalogueArtwork? artworkFor(AdminArtworkType type) {
     for (final item in artwork) {
@@ -173,6 +178,43 @@ class AdminTitleDetail {
     }
     return null;
   }
+}
+
+class AdminPublicationRequirements {
+  const AdminPublicationRequirements({
+    this.metadataComplete = false,
+    this.availabilityValid = false,
+    this.approvedRights = false,
+    this.mediaReady = false,
+    this.approved = false,
+    this.blockers = const [],
+  });
+
+  factory AdminPublicationRequirements.fromJson(Map<String, dynamic>? json) =>
+      AdminPublicationRequirements(
+        metadataComplete: json?['metadataComplete'] as bool? ?? false,
+        availabilityValid: json?['availabilityValid'] as bool? ?? false,
+        approvedRights: json?['approvedRights'] as bool? ?? false,
+        mediaReady: json?['mediaReady'] as bool? ?? false,
+        approved: json?['approved'] as bool? ?? false,
+        blockers: (json?['blockers'] as List<dynamic>? ?? const [])
+            .whereType<String>()
+            .toList(growable: false),
+      );
+
+  final bool metadataComplete;
+  final bool availabilityValid;
+  final bool approvedRights;
+  final bool mediaReady;
+  final bool approved;
+  final List<String> blockers;
+
+  bool get canPublish =>
+      metadataComplete &&
+      availabilityValid &&
+      approvedRights &&
+      mediaReady &&
+      approved;
 }
 
 class AdminSeason {

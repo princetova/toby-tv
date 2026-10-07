@@ -1,9 +1,9 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../auth/domain/auth_models.dart';
 import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
 import '../application/admin_controller.dart';
 import '../data/admin_artwork_upload.dart';
@@ -27,6 +27,10 @@ class AdminArtworkPanel extends ConsumerStatefulWidget {
 
 class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
   final Map<AdminArtworkType, PickedAdminArtwork?> _selected = {};
+  // The completion response is the server-verified public reference. Keep it
+  // long enough to bridge the title-detail refetch below; otherwise this panel
+  // would continue rendering the old immutable title snapshot after success.
+  final Map<AdminArtworkType, AdminCatalogueArtwork> _completedArtwork = {};
   final Map<AdminArtworkType, double> _progress = {};
   final Set<AdminArtworkType> _busy = {};
   final Map<AdminArtworkType, String> _errors = {};
@@ -73,7 +77,7 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
   );
 
   Widget _artworkCard(AdminArtworkType type) {
-    final existing = widget.title.artworkFor(type);
+    final existing = _completedArtwork[type] ?? widget.title.artworkFor(type);
     final selected = _selected[type];
     final busy = _busy.contains(type);
     final progress = _progress[type];
@@ -271,12 +275,41 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
             },
           );
 
-      await repository.completeArtworkUpload(
+      final completedArtwork = await repository.completeArtworkUpload(
         widget.title.id,
         type,
         session.storageKey,
       );
-    } catch (_) {
+
+      // Do not make visible artwork depend solely on a second request. The
+      // response was generated after the object was inspected and persisted,
+      // so its versioned publicRef is safe to render immediately.
+      if (mounted) {
+        setState(() => _completedArtwork[type] = completedArtwork);
+      }
+    } on AdminArtworkUploadFailure catch (error, stackTrace) {
+      _reportUploadFailure(error.diagnosticCode, stackTrace);
+      if (mounted) {
+        setState(() {
+          _errors[type] = _uploadFailureMessage(error.diagnosticCode);
+          _progress.remove(type);
+        });
+      }
+      return;
+    } on AuthApiException catch (error, stackTrace) {
+      _reportUploadFailure(
+        'api-${error.code}${error.statusCode == null ? '' : '-${error.statusCode}'}',
+        stackTrace,
+      );
+      if (mounted) {
+        setState(() {
+          _errors[type] = _apiFailureMessage(error.code);
+          _progress.remove(type);
+        });
+      }
+      return;
+    } catch (_, stackTrace) {
+      _reportUploadFailure('unexpected', stackTrace);
       if (mounted) {
         setState(() {
           _errors[type] =
@@ -306,6 +339,33 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
     widget.onChanged();
   }
 
+  void _reportUploadFailure(String code, StackTrace stackTrace) {
+    if (!kDebugMode) return;
+    // Keep diagnostics useful without ever emitting an upload URL, storage
+    // key, headers, file bytes, or provider response text.
+    debugPrint('Admin artwork upload failed [$code]');
+    debugPrintStack(stackTrace: stackTrace, maxFrames: 4);
+  }
+
+  String _uploadFailureMessage(String code) => switch (code) {
+    'network-or-cors' =>
+      'Artwork storage could not be reached. Check your connection and try again.',
+    'timed-out' => 'Artwork upload timed out. Try the upload again.',
+    _ when code.startsWith('storage-http-') =>
+      'Artwork storage rejected the upload. Check the file and try again.',
+    _ => 'The artwork could not be uploaded. Check the file and try again.',
+  };
+
+  String _apiFailureMessage(String code) => switch (code) {
+    'ARTWORK_STORAGE_UNAVAILABLE' =>
+      'Artwork storage is not configured yet. Contact an administrator.',
+    'ARTWORK_UPLOAD_NOT_FOUND' =>
+      'Artwork storage could not confirm the upload. Try again.',
+    'INVALID_ARTWORK_FILE' =>
+      'The uploaded file is not a supported image. Choose a JPG, PNG, or WebP file.',
+    _ => 'The artwork could not be uploaded. Check the file and try again.',
+  };
+
   Future<void> _remove(AdminArtworkType type) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -332,6 +392,9 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
       await ref
           .read(adminRepositoryProvider)
           .removeArtwork(widget.title.id, type);
+      if (mounted) {
+        setState(() => _completedArtwork.remove(type));
+      }
       widget.onChanged();
     } catch (_) {
       if (mounted) {
