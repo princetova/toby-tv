@@ -158,7 +158,9 @@ void main() {
       title: 'Remote Artwork',
       synopsis: 'The API supplies this episode artwork reference.',
       runtimeMinutes: 42,
-      artworkRef: 'https://media.example.test/episode.webp',
+      artworkRef:
+          'https://image.mux.com/episode-signed-id/thumbnail.jpg?token=temporary',
+      artworkExpiresAt: DateTime.now().add(const Duration(minutes: 5)),
       isAvailable: true,
     );
     await _pumpScreen(
@@ -170,7 +172,7 @@ void main() {
     expect(
       find.byKey(
         const ValueKey(
-          'catalogue-artwork-network-https://media.example.test/episode.webp',
+          'catalogue-artwork-network-https://image.mux.com/episode-signed-id/thumbnail.jpg?token=temporary',
         ),
       ),
       findsOneWidget,

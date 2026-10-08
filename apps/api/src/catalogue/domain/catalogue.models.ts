@@ -28,7 +28,7 @@ export interface CatalogueSummary extends CatalogueAvailability {
   readonly runtimeMinutes: number | null;
   readonly posterRef: string | null;
   readonly backdropRef: string | null;
-  readonly artworkExpiresAt: Date | null;
+  readonly artworkExpiresAt?: Date | null;
   readonly posterArtworkExpiresAt: Date | null;
   readonly backdropArtworkExpiresAt: Date | null;
   readonly playbackAvailable: boolean;
@@ -55,6 +55,7 @@ export interface CatalogueEpisodeSummary extends CatalogueAvailability {
   readonly synopsis: string;
   readonly runtimeMinutes: number;
   readonly artworkRef: string | null;
+  readonly artworkExpiresAt: Date | null;
   readonly isAvailable: true;
   readonly playbackAvailable?: boolean;
 }

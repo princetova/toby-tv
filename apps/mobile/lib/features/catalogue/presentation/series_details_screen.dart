@@ -154,17 +154,22 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
                             ref.invalidate(seasonEpisodesProvider(request)),
                       ),
                     ),
-                    data: (values) => EpisodeList(
-                      episodes: values,
-                      onSelected: (episode) => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => EpisodeInformationScreen(
-                            seriesId: title.id,
-                            seriesSlug: widget.slug,
-                            seasonNumber: episode.seasonNumber,
-                            episodeNumber: episode.episodeNumber,
-                          ),
-                        ),
+                    data: (values) => CatalogueArtworkRefreshScope(
+                      onRetry: () =>
+                          ref.invalidate(seasonEpisodesProvider(request)),
+                      child: EpisodeList(
+                        episodes: values,
+                        onSelected: (episode) =>
+                            Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) => EpisodeInformationScreen(
+                                  seriesId: title.id,
+                                  seriesSlug: widget.slug,
+                                  seasonNumber: episode.seasonNumber,
+                                  episodeNumber: episode.episodeNumber,
+                                ),
+                              ),
+                            ),
                       ),
                     ),
                   ),

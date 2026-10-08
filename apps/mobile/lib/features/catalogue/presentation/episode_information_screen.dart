@@ -60,6 +60,8 @@ class EpisodeInformationScreen extends ConsumerWidget {
                     episode: retainedEpisode,
                     seriesId: seriesId,
                     driverFactory: driverFactory,
+                    onRefreshArtwork: () =>
+                        ref.invalidate(episodeDetailsProvider(request)),
                   ),
                 ),
               ],
@@ -95,11 +97,13 @@ class _EpisodeInformationBody extends ConsumerWidget {
     required this.episode,
     required this.seriesId,
     required this.driverFactory,
+    required this.onRefreshArtwork,
   });
 
   final CatalogueEpisode episode;
   final String seriesId;
   final MoviePlaybackDriverFactory driverFactory;
+  final VoidCallback onRefreshArtwork;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => SafeArea(
@@ -123,6 +127,8 @@ class _EpisodeInformationBody extends ConsumerWidget {
                   reference: episode.artworkRef,
                   variant: CatalogueArtworkVariant.backdrop,
                   borderRadius: 18,
+                  expiresAt: episode.artworkExpiresAt,
+                  onRetry: onRefreshArtwork,
                 ),
               ),
               const SizedBox(height: AppSpacing.large),

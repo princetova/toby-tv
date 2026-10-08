@@ -14,6 +14,45 @@ interface ArtworkSource {
   }[];
 }
 
+interface EpisodeArtworkSource {
+  readonly artworkRef: string | null;
+  readonly playbackProvider: 'MUX' | null;
+  readonly protectedPlaybackRef: string | null;
+  readonly hasReadyMedia: boolean;
+}
+
+export function resolveEpisodeArtwork(
+  source: EpisodeArtworkSource,
+  signer: MuxPlaybackSigner,
+  config: AppConfig,
+  now: Date,
+) {
+  if (
+    !source.hasReadyMedia ||
+    source.playbackProvider !== 'MUX' ||
+    !source.protectedPlaybackRef
+  ) {
+    return { artworkRef: source.artworkRef, artworkExpiresAt: null };
+  }
+  try {
+    const thumbnail = signer.createThumbnail({
+      playbackId: source.protectedPlaybackRef,
+      now,
+      ttlSeconds: config.mux.artworkTokenTtlSeconds,
+      timeSeconds: 10,
+      width: 640,
+      height: 360,
+      fitMode: 'crop',
+    });
+    return {
+      artworkRef: thumbnail.thumbnailUrl,
+      artworkExpiresAt: thumbnail.expiresAt,
+    };
+  } catch {
+    return { artworkRef: source.artworkRef, artworkExpiresAt: null };
+  }
+}
+
 export function resolveCatalogueArtwork(
   source: ArtworkSource,
   signer: MuxPlaybackSigner,

@@ -7,7 +7,10 @@ import {
   MUX_PLAYBACK_SIGNER,
   type MuxPlaybackSigner,
 } from '../../playback/domain/playback.ports.js';
-import { resolveCatalogueArtwork } from './catalogue-artwork.mapper.js';
+import {
+  resolveCatalogueArtwork,
+  resolveEpisodeArtwork,
+} from './catalogue-artwork.mapper.js';
 import { viewerTitleVisibility } from './catalogue-visibility.js';
 import { resolvePlaybackAvailability } from '../domain/catalogue.models.js';
 import type {
@@ -213,12 +216,9 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
         },
       },
     });
-    return rows.map((row) => ({
-      ...row,
-      seasonNumber,
-      isAvailable: true,
-      playbackAvailable: hasReadyEpisodeMedia(row),
-    }));
+    return rows.map((row) =>
+      mapEpisode(row, seasonNumber, this.muxSigner, this.config, now),
+    );
   }
 
   async findEpisode(
@@ -257,12 +257,7 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
       },
     });
     return row
-      ? {
-          ...row,
-          seasonNumber,
-          isAvailable: true,
-          playbackAvailable: hasReadyEpisodeMedia(row),
-        }
+      ? mapEpisode(row, seasonNumber, this.muxSigner, this.config, now)
       : null;
   }
 
@@ -340,6 +335,47 @@ function hasReadyEpisodeMedia(value: {
       (job) => job.protectedPlaybackRef === value.protectedPlaybackRef,
     )
   );
+}
+
+function mapEpisode(
+  row: {
+    readonly id: string;
+    readonly episodeNumber: number;
+    readonly title: string;
+    readonly synopsis: string;
+    readonly runtimeMinutes: number;
+    readonly artworkRef: string | null;
+    readonly availableFrom: Date | null;
+    readonly availableUntil: Date | null;
+    readonly playbackProvider: 'MUX' | null;
+    readonly protectedPlaybackRef: string | null;
+    readonly mediaIngestionJobs: readonly { protectedPlaybackRef: string | null }[];
+  },
+  seasonNumber: number,
+  signer: MuxPlaybackSigner,
+  config: AppConfig,
+  now: Date,
+): CatalogueEpisodeSummary {
+  const playbackAvailable = hasReadyEpisodeMedia(row);
+  const artwork = resolveEpisodeArtwork(
+    { ...row, hasReadyMedia: playbackAvailable },
+    signer,
+    config,
+    now,
+  );
+  return {
+    id: row.id,
+    episodeNumber: row.episodeNumber,
+    title: row.title,
+    synopsis: row.synopsis,
+    runtimeMinutes: row.runtimeMinutes,
+    availableFrom: row.availableFrom,
+    availableUntil: row.availableUntil,
+    ...artwork,
+    seasonNumber,
+    isAvailable: true,
+    playbackAvailable,
+  };
 }
 
 function hasReadyTitleMedia(value: {

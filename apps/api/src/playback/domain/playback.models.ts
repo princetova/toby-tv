@@ -33,6 +33,11 @@ export interface MuxArtworkSession {
   readonly expiresAt: Date;
 }
 
+export interface MuxThumbnailSession {
+  readonly thumbnailUrl: string;
+  readonly expiresAt: Date;
+}
+
 export interface FindPlayableContentInput {
   readonly firebaseUid: string;
   readonly titleId: string;
@@ -53,6 +58,13 @@ export interface SignMuxPlaybackInput {
 }
 
 export type SignMuxArtworkInput = SignMuxPlaybackInput;
+
+export interface SignMuxThumbnailInput extends SignMuxPlaybackInput {
+  readonly timeSeconds: number;
+  readonly width: number;
+  readonly height: number;
+  readonly fitMode: 'crop' | 'smartcrop';
+}
 
 export interface SignMuxDownloadInput extends SignMuxPlaybackInput {
   readonly renditionName: string;

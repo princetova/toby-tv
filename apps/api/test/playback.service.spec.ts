@@ -13,10 +13,12 @@ import type {
   FindPlayableContentInput,
   MuxArtworkSession,
   MuxDownloadSession,
+  MuxThumbnailSession,
   PlayableContent,
   PlaybackSession,
   SignMuxDownloadInput,
   SignMuxPlaybackInput,
+  SignMuxThumbnailInput,
 } from '../src/playback/domain/playback.models.js';
 import type {
   MuxPlaybackSigner,
@@ -90,6 +92,13 @@ class MemorySigner implements MuxPlaybackSigner {
     return {
       posterUrl: 'https://image.mux.com/signed/thumbnail.jpg?token=temporary',
       backdropUrl: 'https://image.mux.com/signed/thumbnail.jpg?token=temporary',
+      expiresAt: new Date('2026-08-09T12:05:00.000Z'),
+    };
+  }
+
+  createThumbnail(_: SignMuxThumbnailInput): MuxThumbnailSession {
+    return {
+      thumbnailUrl: 'https://image.mux.com/signed/thumbnail.jpg?token=temporary',
       expiresAt: new Date('2026-08-09T12:05:00.000Z'),
     };
   }
@@ -232,6 +241,7 @@ describe('RS256 Mux playback signer', () => {
     const poster = new URL(artwork.posterUrl);
     const backdrop = new URL(artwork.backdropUrl);
     const token = poster.searchParams.get('token')!;
+    const backdropToken = backdrop.searchParams.get('token')!;
     const [encodedHeader, encodedPayload, encodedSignature] = token.split('.');
     const payload = JSON.parse(
       Buffer.from(encodedPayload!, 'base64url').toString('utf8'),
@@ -241,6 +251,10 @@ describe('RS256 Mux playback signer', () => {
       aud: 't',
       exp: Math.floor(now.getTime() / 1000) + 300,
       kid: 'test-key-id',
+      time: 10,
+      width: 600,
+      height: 900,
+      fit_mode: 'smartcrop',
     });
     expect(
       verify(
@@ -251,8 +265,19 @@ describe('RS256 Mux playback signer', () => {
       ),
     ).toBe(true);
     expect(poster.host).toBe('image.mux.com');
-    expect(poster.searchParams.get('width')).toBe('600');
-    expect(backdrop.searchParams.get('width')).toBe('1280');
+    expect([...poster.searchParams.keys()]).toEqual(['token']);
+    expect([...backdrop.searchParams.keys()]).toEqual(['token']);
+    expect(
+      JSON.parse(
+        Buffer.from(backdropToken.split('.')[1]!, 'base64url').toString('utf8'),
+      ),
+    ).toMatchObject({
+      aud: 't',
+      time: 10,
+      width: 1280,
+      height: 720,
+      fit_mode: 'smartcrop',
+    });
     expect(artwork.expiresAt.toISOString()).toBe('2026-08-09T12:05:00.000Z');
     expect(JSON.stringify(artwork)).not.toContain(
       baseConfig.mux.signingPrivateKeyBase64,

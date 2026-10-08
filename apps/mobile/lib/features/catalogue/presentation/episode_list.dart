@@ -63,6 +63,7 @@ class _EpisodeTile extends StatelessWidget {
                 reference: episode.artworkRef,
                 variant: CatalogueArtworkVariant.backdrop,
                 borderRadius: 12,
+                expiresAt: episode.artworkExpiresAt,
               ),
             );
             final details = Expanded(
