@@ -198,43 +198,7 @@ export class AdminService {
       }),
       title.kind === "SERIES"
         ? this.prisma.catalogueEpisode.findFirst({
-            where: {
-              publicationState: "PUBLISHED",
-              playbackProvider: "MUX",
-              protectedPlaybackRef: { not: null },
-              AND: [
-                {
-                  OR: [
-                    { availableFrom: null },
-                    { availableFrom: { lte: now } },
-                  ],
-                },
-                {
-                  OR: [
-                    { availableUntil: null },
-                    { availableUntil: { gt: now } },
-                  ],
-                },
-              ],
-              season: {
-                seriesId: titleId,
-                publicationState: "PUBLISHED",
-                AND: [
-                  {
-                    OR: [
-                      { availableFrom: null },
-                      { availableFrom: { lte: now } },
-                    ],
-                  },
-                  {
-                    OR: [
-                      { availableUntil: null },
-                      { availableUntil: { gt: now } },
-                    ],
-                  },
-                ],
-              },
-            },
+            where: this.playableSeriesEpisodeWhere(titleId, now),
             select: { id: true },
           })
         : Promise.resolve(null),
@@ -493,43 +457,7 @@ export class AdminService {
           );
         if (title.kind === "SERIES") {
           const playableEpisode = await tx.catalogueEpisode.findFirst({
-            where: {
-              publicationState: "PUBLISHED",
-              playbackProvider: "MUX",
-              protectedPlaybackRef: { not: null },
-              AND: [
-                {
-                  OR: [
-                    { availableFrom: null },
-                    { availableFrom: { lte: now } },
-                  ],
-                },
-                {
-                  OR: [
-                    { availableUntil: null },
-                    { availableUntil: { gt: now } },
-                  ],
-                },
-              ],
-              season: {
-                seriesId: titleId,
-                publicationState: "PUBLISHED",
-                AND: [
-                  {
-                    OR: [
-                      { availableFrom: null },
-                      { availableFrom: { lte: now } },
-                    ],
-                  },
-                  {
-                    OR: [
-                      { availableUntil: null },
-                      { availableUntil: { gt: now } },
-                    ],
-                  },
-                ],
-              },
-            },
+            where: this.playableSeriesEpisodeWhere(titleId, now),
             select: { id: true },
           });
           if (!playableEpisode) {
@@ -761,6 +689,54 @@ export class AdminService {
     const validUntil = input.validUntil ? new Date(input.validUntil) : null;
     if (validUntil && validUntil <= validFrom) this.invalidWindow();
     return { validFrom, validUntil };
+  }
+
+  private playableSeriesEpisodeWhere(
+    titleId: string,
+    now: Date,
+  ): Prisma.CatalogueEpisodeWhereInput {
+    return {
+      publicationState: "PUBLISHED",
+      playbackProvider: "MUX",
+      protectedPlaybackRef: { not: null },
+      // A protected playback reference is only authoritative after the
+      // corresponding episode ingestion job reaches READY.
+      mediaIngestionJobs: {
+        some: { state: "READY", protectedPlaybackRef: { not: null } },
+      },
+      AND: [
+        {
+          OR: [
+            { availableFrom: null },
+            { availableFrom: { lte: now } },
+          ],
+        },
+        {
+          OR: [
+            { availableUntil: null },
+            { availableUntil: { gt: now } },
+          ],
+        },
+      ],
+      season: {
+        seriesId: titleId,
+        publicationState: "PUBLISHED",
+        AND: [
+          {
+            OR: [
+              { availableFrom: null },
+              { availableFrom: { lte: now } },
+            ],
+          },
+          {
+            OR: [
+              { availableUntil: null },
+              { availableUntil: { gt: now } },
+            ],
+          },
+        ],
+      },
+    };
   }
 
   private publicationRequirements(

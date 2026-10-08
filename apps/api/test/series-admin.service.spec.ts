@@ -103,6 +103,41 @@ describe('SeriesAdminService', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it('requires a matching READY media job before publishing an episode', async () => {
+    const update = vi.fn();
+    const readyMedia = vi.fn().mockResolvedValue(null);
+    const tx = {
+      catalogueEpisode: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: episodeId,
+          publicationState: 'DRAFT',
+          playbackProvider: 'MUX',
+          protectedPlaybackRef: 'protected-playback-id',
+        }),
+        update,
+      },
+      mediaIngestionJob: { findFirst: readyMedia },
+      adminAuditEvent: { create: vi.fn() },
+    };
+    const service = new SeriesAdminService({
+      $transaction: (operation: (value: unknown) => unknown) => operation(tx),
+    } as unknown as PrismaService);
+
+    await expect(
+      service.episodeAction(actor, titleId, seasonId, episodeId, 'publish'),
+    ).rejects.toMatchObject({ status: 409 });
+
+    expect(readyMedia).toHaveBeenCalledWith({
+      where: {
+        episodeId,
+        state: 'READY',
+        protectedPlaybackRef: 'protected-playback-id',
+      },
+      select: { id: true },
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('publishes a season only after it has a playable published episode', async () => {
     const update = vi.fn().mockResolvedValue({ id: seasonId, publicationState: 'PUBLISHED' });
     const tx = {
@@ -122,6 +157,17 @@ describe('SeriesAdminService', () => {
     expect(update).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: seasonId },
       data: expect.objectContaining({ publicationState: 'PUBLISHED' }),
+    }));
+    expect(tx.catalogueEpisode.count).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        seasonId,
+        publicationState: 'PUBLISHED',
+        playbackProvider: 'MUX',
+        protectedPlaybackRef: { not: null },
+        mediaIngestionJobs: {
+          some: { state: 'READY', protectedPlaybackRef: { not: null } },
+        },
+      }),
     }));
   });
 });

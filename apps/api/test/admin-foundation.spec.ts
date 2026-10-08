@@ -244,6 +244,7 @@ describe('administrator authorization foundation', () => {
   });
 
   it('treats any current approved rights row as sufficient despite older drafts', async () => {
+    const playableEpisode = vi.fn().mockResolvedValue({ id: 'episode-id' });
     const service = new AdminService({
       catalogueTitle: {
         findUnique: vi.fn().mockResolvedValue({
@@ -269,7 +270,7 @@ describe('administrator authorization foundation', () => {
         }),
       },
       rightsEvidence: { count: vi.fn().mockResolvedValue(1) },
-      catalogueEpisode: { findFirst: vi.fn().mockResolvedValue({ id: 'episode-id' }) },
+      catalogueEpisode: { findFirst: playableEpisode },
     } as unknown as PrismaService);
 
     const result = await service.detail(actor, 'series-id');
@@ -283,7 +284,65 @@ describe('administrator authorization foundation', () => {
       blockers: [],
     });
     expect(result.publicationRequirements.approvedRights).toBe(true);
+    expect(playableEpisode).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          publicationState: 'PUBLISHED',
+          playbackProvider: 'MUX',
+          protectedPlaybackRef: { not: null },
+          mediaIngestionJobs: {
+            some: { state: 'READY', protectedPlaybackRef: { not: null } },
+          },
+          season: expect.objectContaining({
+            seriesId: 'series-id',
+            publicationState: 'PUBLISHED',
+          }),
+        }),
+      }),
+    );
   });
+
+  it.each([
+    ['the season is still DRAFT', ['season', 'publicationState'], 'PUBLISHED'],
+    ['the episode is still DRAFT', ['publicationState'], 'PUBLISHED'],
+    ['the authoritative episode media is not READY', ['mediaIngestionJobs', 'some', 'state'], 'READY'],
+  ])(
+    'does not count an episode as playable when %s',
+    async (_caseName, path, expectedValue) => {
+      const playableEpisode = vi.fn().mockResolvedValue(null);
+      const service = new AdminService({
+        catalogueTitle: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'series-id',
+            kind: 'SERIES',
+            title: 'Blue Lock',
+            synopsis: 'A football series.',
+            releaseYear: 2022,
+            maturityRating: '13+',
+            runtimeMinutes: null,
+            publicationState: 'APPROVED',
+            availableFrom: new Date('2026-01-01T00:00:00.000Z'),
+            availableUntil: null,
+            playbackProvider: null,
+            protectedPlaybackRef: null,
+            customArtwork: [],
+            genres: [],
+            rightsEvidence: [],
+          }),
+        },
+        rightsEvidence: { count: vi.fn().mockResolvedValue(1) },
+        catalogueEpisode: { findFirst: playableEpisode },
+      } as unknown as PrismaService);
+
+      const result = await service.detail(actor, 'series-id');
+      const where = playableEpisode.mock.calls[0]?.[0]?.where;
+      let actualValue = where;
+      for (const segment of path) actualValue = actualValue?.[segment];
+
+      expect(result.publicationRequirements.mediaReady).toBe(false);
+      expect(actualValue).toBe(expectedValue);
+    },
+  );
 
   it('does not treat expired approved rights as current publication evidence', async () => {
     const service = new AdminService({
@@ -381,7 +440,7 @@ describe('administrator authorization foundation', () => {
     expect(createAudit).not.toHaveBeenCalled();
   });
 
-  it('publishes a series without parent media when a playable published episode exists', async () => {
+  it('publishes an APPROVED series when a PUBLISHED season contains a PUBLISHED episode with READY secure media', async () => {
     const update = vi.fn().mockResolvedValue({
       id: 'series',
       publicationState: 'PUBLISHED',
@@ -416,7 +475,22 @@ describe('administrator authorization foundation', () => {
     await expect(
       service.publish(actor, '30000000-0000-4000-8000-000000000001'),
     ).resolves.toMatchObject({ publicationState: 'PUBLISHED' });
-    expect(transaction.catalogueEpisode.findFirst).toHaveBeenCalled();
+    expect(transaction.catalogueEpisode.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          publicationState: 'PUBLISHED',
+          playbackProvider: 'MUX',
+          protectedPlaybackRef: { not: null },
+          mediaIngestionJobs: {
+            some: { state: 'READY', protectedPlaybackRef: { not: null } },
+          },
+          season: expect.objectContaining({
+            seriesId: '30000000-0000-4000-8000-000000000001',
+            publicationState: 'PUBLISHED',
+          }),
+        }),
+      }),
+    );
   });
 
   it('rejects series publication when no playable published episode exists', async () => {

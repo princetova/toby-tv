@@ -209,6 +209,9 @@ export class SeriesAdminService {
             publicationState: 'PUBLISHED',
             playbackProvider: 'MUX',
             protectedPlaybackRef: { not: null },
+            mediaIngestionJobs: {
+              some: { state: 'READY', protectedPlaybackRef: { not: null } },
+            },
             ...this.availableNow(new Date()),
           },
         });
@@ -243,6 +246,19 @@ export class SeriesAdminService {
         (episode.playbackProvider !== 'MUX' || !episode.protectedPlaybackRef)
       ) {
         this.conflict('Ready secure episode media is required before publication.');
+      }
+      if (action === 'publish') {
+        const readyMedia = await tx.mediaIngestionJob.findFirst({
+          where: {
+            episodeId,
+            state: 'READY',
+            protectedPlaybackRef: episode.protectedPlaybackRef,
+          },
+          select: { id: true },
+        });
+        if (!readyMedia) {
+          this.conflict('Ready secure episode media is required before publication.');
+        }
       }
       return tx.catalogueEpisode.update({
         where: { id: episodeId },
