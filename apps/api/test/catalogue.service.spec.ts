@@ -187,6 +187,7 @@ const episodes: CatalogueEpisodeSummary[] = [2, 1].map((episodeNumber) => ({
   synopsis: 'Fictional episode synopsis.',
   runtimeMinutes: 44,
   artworkRef: null,
+  artworkExpiresAt: null,
   isAvailable: true,
   availableFrom,
   availableUntil,

@@ -7,7 +7,10 @@ import {
   MUX_PLAYBACK_SIGNER,
   type MuxPlaybackSigner,
 } from '../../playback/domain/playback.ports.js';
-import { resolveCatalogueArtwork } from '../../catalogue/infrastructure/catalogue-artwork.mapper.js';
+import {
+  resolveCatalogueArtwork,
+  resolveEpisodeArtwork,
+} from '../../catalogue/infrastructure/catalogue-artwork.mapper.js';
 import { viewerTitleVisibility } from '../../catalogue/infrastructure/catalogue-visibility.js';
 import { resolvePlaybackAvailability } from '../../catalogue/domain/catalogue.models.js';
 import type {
@@ -70,6 +73,16 @@ const episodeSelect = {
   artworkRef: true,
   availableFrom: true,
   availableUntil: true,
+  playbackProvider: true,
+  protectedPlaybackRef: true,
+  mediaIngestionJobs: {
+    where: {
+      state: 'READY',
+      muxAssetId: { not: null },
+      protectedPlaybackRef: { not: null },
+    },
+    select: { protectedPlaybackRef: true },
+  },
   season: { select: { seasonNumber: true } },
 } satisfies Prisma.CatalogueEpisodeSelect;
 
@@ -161,9 +174,42 @@ function mapTitle(
   };
 }
 
-function mapEpisode(row: EpisodeRow): CatalogueEpisodeSummary {
-  const { season, ...episode } = row;
-  return { ...episode, seasonNumber: season.seasonNumber, isAvailable: true };
+function mapEpisode(
+  row: EpisodeRow,
+  signer: MuxPlaybackSigner,
+  config: AppConfig,
+  now: Date,
+): CatalogueEpisodeSummary {
+  const {
+    season,
+    playbackProvider,
+    protectedPlaybackRef,
+    mediaIngestionJobs,
+    ...episode
+  } = row;
+  const playbackAvailable =
+    resolvePlaybackAvailability(playbackProvider, protectedPlaybackRef) &&
+    mediaIngestionJobs.some(
+      (job) => job.protectedPlaybackRef === protectedPlaybackRef,
+    );
+  const artwork = resolveEpisodeArtwork(
+    {
+      ...episode,
+      playbackProvider,
+      protectedPlaybackRef,
+      hasReadyMedia: playbackAvailable,
+    },
+    signer,
+    config,
+    now,
+  );
+  return {
+    ...episode,
+    ...artwork,
+    seasonNumber: season.seasonNumber,
+    isAvailable: true,
+    playbackAvailable,
+  };
 }
 
 function mapProgress(
@@ -175,7 +221,9 @@ function mapProgress(
   return {
     id: row.id,
     title: mapTitle(row.title, signer, config, now),
-    episode: row.episode ? mapEpisode(row.episode) : null,
+    episode: row.episode
+        ? mapEpisode(row.episode, signer, config, now)
+        : null,
     positionSeconds: row.positionSeconds,
     durationSeconds: row.durationSeconds,
     completed: row.completed,
