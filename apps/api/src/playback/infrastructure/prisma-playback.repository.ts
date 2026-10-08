@@ -77,7 +77,8 @@ export class PrismaPlaybackRepository implements PlaybackRepository {
         },
       },
     });
-    const mediaAssetId = mediaAsset?.id ?? title.id;
+    if (!mediaAsset) return null;
+    const mediaAssetId = mediaAsset.id;
     return {
       profileId,
       titleId: title.id,
@@ -118,17 +119,47 @@ export class PrismaPlaybackRepository implements PlaybackRepository {
         id: true,
         protectedPlaybackRef: true,
         season: { select: { seriesId: true } },
+        mediaIngestionJobs: {
+          where: {
+            state: 'READY',
+            muxAssetId: { not: null },
+            protectedPlaybackRef: { not: null },
+          },
+          orderBy: [{ readyAt: 'desc' }, { id: 'desc' }],
+          select: {
+            id: true,
+            protectedPlaybackRef: true,
+            captionTracks: {
+              where: { status: 'READY' },
+              orderBy: [{ languageCode: 'asc' }, { id: 'asc' }],
+              select: {
+                id: true,
+                languageCode: true,
+                displayLabel: true,
+              },
+            },
+          },
+        },
       },
     });
     if (!episode?.protectedPlaybackRef) return null;
+    const mediaAsset = episode.mediaIngestionJobs.find(
+      (job) => job.protectedPlaybackRef === episode.protectedPlaybackRef,
+    );
+    if (!mediaAsset) return null;
     return {
       profileId,
       titleId: episode.season.seriesId,
       episodeId: episode.id,
       provider: 'MUX',
       protectedPlaybackId: episode.protectedPlaybackRef,
-      mediaAssetId: episode.id,
-      subtitleTracks: [],
+      mediaAssetId: mediaAsset.id,
+      subtitleTracks: mediaAsset.captionTracks.map((track) => ({
+        id: track.id,
+        mediaAssetId: mediaAsset.id,
+        languageCode: track.languageCode,
+        displayLabel: track.displayLabel,
+      })),
     };
   }
 }

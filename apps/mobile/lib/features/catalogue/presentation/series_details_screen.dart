@@ -159,6 +159,7 @@ class _SeriesDetailsScreenState extends ConsumerState<SeriesDetailsScreen> {
                       onSelected: (episode) => Navigator.of(context).push<void>(
                         MaterialPageRoute(
                           builder: (_) => EpisodeInformationScreen(
+                            seriesId: title.id,
                             seriesSlug: widget.slug,
                             seasonNumber: episode.seasonNumber,
                             episodeNumber: episode.episodeNumber,

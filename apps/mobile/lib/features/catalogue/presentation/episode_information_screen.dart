@@ -2,23 +2,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../../../design_system/tokens/app_spacing.dart';
+import '../../playback/application/playback_session_controller.dart';
 import '../application/catalogue_controller.dart';
 import '../domain/catalogue_models.dart';
+import 'movie_player_screen.dart';
 import 'widgets/catalogue_artwork.dart';
 import 'widgets/catalogue_states.dart';
 
 class EpisodeInformationScreen extends ConsumerWidget {
   const EpisodeInformationScreen({
+    required this.seriesId,
     required this.seriesSlug,
     required this.seasonNumber,
     required this.episodeNumber,
+    this.driverFactory = createMoviePlaybackDriver,
     super.key,
   });
 
+  final String seriesId;
   final String seriesSlug;
   final int seasonNumber;
   final int episodeNumber;
+  final MoviePlaybackDriverFactory driverFactory;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -49,7 +56,11 @@ class EpisodeInformationScreen extends ConsumerWidget {
                         ref.invalidate(episodeDetailsProvider(request)),
                   ),
                 Expanded(
-                  child: _EpisodeInformationBody(episode: retainedEpisode),
+                  child: _EpisodeInformationBody(
+                    episode: retainedEpisode,
+                    seriesId: seriesId,
+                    driverFactory: driverFactory,
+                  ),
                 ),
               ],
             ),
@@ -79,12 +90,19 @@ class _EpisodeRefreshFailure extends StatelessWidget {
   );
 }
 
-class _EpisodeInformationBody extends StatelessWidget {
-  const _EpisodeInformationBody({required this.episode});
+class _EpisodeInformationBody extends ConsumerWidget {
+  const _EpisodeInformationBody({
+    required this.episode,
+    required this.seriesId,
+    required this.driverFactory,
+  });
+
   final CatalogueEpisode episode;
+  final String seriesId;
+  final MoviePlaybackDriverFactory driverFactory;
 
   @override
-  Widget build(BuildContext context) => SafeArea(
+  Widget build(BuildContext context, WidgetRef ref) => SafeArea(
     top: false,
     child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
@@ -125,14 +143,51 @@ class _EpisodeInformationBody extends StatelessWidget {
               const SizedBox(height: AppSpacing.large),
               _AvailabilityCard(episode: episode),
               const SizedBox(height: AppSpacing.large),
+              if (episode.playbackAvailable) ...[
+                TobyPrimaryButton(
+                  key: const ValueKey('episode-details-play'),
+                  label: 'Play',
+                  fullWidth: true,
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => MoviePlayerScreen(
+                        title: episode.title,
+                        titleId: seriesId,
+                        loadPlaybackSession: () => ref
+                            .read(playbackSessionRepositoryProvider)
+                            .create(titleId: seriesId, episodeId: episode.id),
+                        loadPlaybackSessionForQuality: (quality) => ref
+                            .read(playbackSessionRepositoryProvider)
+                            .create(
+                              titleId: seriesId,
+                              episodeId: episode.id,
+                              quality: quality,
+                            ),
+                        loadPlaybackSessionForConfiguration:
+                            (quality, subtitleTrackId) => ref
+                                .read(playbackSessionRepositoryProvider)
+                                .create(
+                                  titleId: seriesId,
+                                  episodeId: episode.id,
+                                  quality: quality,
+                                  subtitleTrackId: subtitleTrackId,
+                                ),
+                        driverFactory: driverFactory,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.large),
+              ] else if (episode.isAvailable) ...[
+                Text(
+                  'This episode is still processing.',
+                  style: TextStyle(color: context.tobyColors.secondaryText),
+                ),
+                const SizedBox(height: AppSpacing.large),
+              ],
               Text(
                 episode.synopsis,
                 style: const TextStyle(fontSize: 16, height: 1.55),
-              ),
-              const SizedBox(height: AppSpacing.large),
-              Text(
-                'Playback and downloads are planned for later milestones.',
-                style: TextStyle(color: context.tobyColors.secondaryText),
               ),
             ],
           ),

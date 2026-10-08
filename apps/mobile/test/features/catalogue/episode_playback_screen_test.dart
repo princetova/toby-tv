@@ -1,0 +1,200 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:toby_tv/app/theme/app_theme.dart';
+import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
+import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
+import 'package:toby_tv/features/catalogue/presentation/episode_information_screen.dart';
+import 'package:toby_tv/features/catalogue/presentation/movie_player_screen.dart';
+import 'package:toby_tv/features/playback/application/playback_session_controller.dart';
+import 'package:toby_tv/features/playback/data/playback_session_repository.dart';
+import 'package:toby_tv/features/playback/domain/playback_diagnostics.dart';
+import 'package:toby_tv/features/playback/domain/playback_session.dart';
+
+import 'catalogue_test_repository.dart';
+
+const _seriesId = 'series-id';
+const _episodeId = 'episode-id';
+
+void main() {
+  testWidgets('a playable episode requests its own protected playback session', (
+    tester,
+  ) async {
+    final playback = _RecordingPlaybackRepository();
+    final driver = _EpisodeDriver();
+    await _pumpEpisode(
+      tester,
+      episode: _playableEpisode,
+      playback: playback,
+      driver: driver,
+    );
+
+    expect(find.byKey(const ValueKey('episode-details-play')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('episode-details-play')));
+    await tester.pumpAndSettle();
+
+    expect(playback.calls, [(_seriesId, _episodeId)]);
+    expect(find.byType(MoviePlayerScreen), findsOneWidget);
+    expect(driver.initializeCalls, 1);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(driver.closed, isTrue);
+  });
+
+  testWidgets('an episode without ready media does not expose Play', (
+    tester,
+  ) async {
+    await _pumpEpisode(
+      tester,
+      episode: const CatalogueEpisode(
+        id: _episodeId,
+        seasonNumber: 1,
+        episodeNumber: 1,
+        title: 'Dream',
+        synopsis: 'The first match begins.',
+        runtimeMinutes: 24,
+        isAvailable: true,
+      ),
+      playback: _RecordingPlaybackRepository(),
+      driver: _EpisodeDriver(),
+    );
+
+    expect(find.byKey(const ValueKey('episode-details-play')), findsNothing);
+    expect(find.text('This episode is still processing.'), findsOneWidget);
+  });
+
+  testWidgets('an episode playback authorization failure stays viewer-safe', (
+    tester,
+  ) async {
+    await _pumpEpisode(
+      tester,
+      episode: _playableEpisode,
+      playback: _RecordingPlaybackRepository(fail: true),
+      driver: _EpisodeDriver(),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('episode-details-play')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Playback authorization failed'), findsOneWidget);
+    expect(find.text('TOBY TV could not authorize this playback request.'), findsOneWidget);
+  });
+}
+
+const _playableEpisode = CatalogueEpisode(
+  id: _episodeId,
+  seasonNumber: 1,
+  episodeNumber: 1,
+  title: 'Dream',
+  synopsis: 'The first match begins.',
+  runtimeMinutes: 24,
+  isAvailable: true,
+  playbackAvailable: true,
+);
+
+Future<void> _pumpEpisode(
+  WidgetTester tester, {
+  required CatalogueEpisode episode,
+  required PlaybackSessionRepository playback,
+  required _EpisodeDriver driver,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        catalogueRepositoryProvider.overrideWithValue(_EpisodeRepository(episode)),
+        playbackSessionRepositoryProvider.overrideWithValue(playback),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.dark,
+        home: EpisodeInformationScreen(
+          seriesId: _seriesId,
+          seriesSlug: 'blue-lock',
+          seasonNumber: 1,
+          episodeNumber: 1,
+          driverFactory: (_) => driver,
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+class _EpisodeRepository extends FakeCatalogueRepository {
+  _EpisodeRepository(this._episode);
+
+  final CatalogueEpisode _episode;
+
+  @override
+  Future<CatalogueEpisode> episode(
+    String seriesSlug,
+    int seasonNumber,
+    int episodeNumber,
+  ) async => _episode;
+}
+
+class _RecordingPlaybackRepository implements PlaybackSessionRepository {
+  _RecordingPlaybackRepository({this.fail = false});
+
+  final bool fail;
+  final calls = <(String titleId, String? episodeId)>[];
+
+  @override
+  Future<PlaybackSession> create({
+    required String titleId,
+    String? episodeId,
+    PlaybackQuality quality = PlaybackQuality.auto,
+    String? subtitleTrackId,
+  }) async {
+    calls.add((titleId, episodeId));
+    if (fail) {
+      throw const PlaybackDiagnosticException(
+        PlaybackDiagnosticStage.sessionHttpResponse,
+      );
+    }
+    return PlaybackSession(
+      playbackUri: Uri.parse('https://stream.mux.com/test.m3u8?token=temporary'),
+      expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+    );
+  }
+}
+
+class _EpisodeDriver extends MoviePlaybackDriver {
+  var initializeCalls = 0;
+  var closed = false;
+  var _snapshot = const MoviePlaybackSnapshot();
+
+  @override
+  MoviePlaybackSnapshot get snapshot => _snapshot;
+
+  @override
+  Widget buildVideo() => const ColoredBox(color: Colors.black);
+
+  @override
+  Future<void> close() async {
+    closed = true;
+    dispose();
+  }
+
+  @override
+  Future<void> initialize() async {
+    initializeCalls++;
+    _snapshot = const MoviePlaybackSnapshot(
+      initialized: true,
+      duration: Duration(minutes: 24),
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> pause() async {}
+
+  @override
+  Future<void> play() async {}
+
+  @override
+  Future<void> seekTo(Duration position) async {}
+
+  @override
+  Future<void> setPlaybackSpeed(double speed) async {}
+}

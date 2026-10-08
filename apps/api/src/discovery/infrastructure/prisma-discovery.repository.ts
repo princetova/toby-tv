@@ -40,6 +40,14 @@ const titleSelect = {
   backdropRef: true,
   playbackProvider: true,
   protectedPlaybackRef: true,
+  mediaIngestionJobs: {
+    where: {
+      state: 'READY',
+      muxAssetId: { not: null },
+      protectedPlaybackRef: { not: null },
+    },
+    select: { protectedPlaybackRef: true },
+  },
   licenceName: true,
   attributionText: true,
   rightsSourceUrl: true,
@@ -128,8 +136,13 @@ function mapTitle(
   const genres = row.genres
     .map(({ genre }) => genre)
     .sort((left, right) => left.name.localeCompare(right.name));
-  const { playbackProvider, protectedPlaybackRef, customArtwork, ...title } =
-    row;
+  const {
+    playbackProvider,
+    protectedPlaybackRef,
+    mediaIngestionJobs,
+    customArtwork,
+    ...title
+  } = row;
   const artwork = resolveCatalogueArtwork(
     { ...title, playbackProvider, protectedPlaybackRef, customArtwork },
     signer,
@@ -139,10 +152,11 @@ function mapTitle(
   return {
     ...title,
     ...artwork,
-    playbackAvailable: resolvePlaybackAvailability(
-      playbackProvider,
-      protectedPlaybackRef,
-    ),
+    playbackAvailable:
+      resolvePlaybackAvailability(playbackProvider, protectedPlaybackRef) &&
+      mediaIngestionJobs.some(
+        (job) => job.protectedPlaybackRef === protectedPlaybackRef,
+      ),
     genres,
   };
 }

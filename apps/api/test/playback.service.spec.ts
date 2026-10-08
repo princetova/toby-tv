@@ -3,7 +3,7 @@ import {
   verify,
 } from 'node:crypto';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { FirebaseIdentity } from '../src/auth/domain/auth.models.js';
 import { AccessTokenGuard } from '../src/auth/presentation/access-token.guard.js';
@@ -23,6 +23,7 @@ import type {
   PlaybackRepository,
 } from '../src/playback/domain/playback.ports.js';
 import { Rs256MuxPlaybackSigner } from '../src/playback/infrastructure/mux-playback.signer.js';
+import { PrismaPlaybackRepository } from '../src/playback/infrastructure/prisma-playback.repository.js';
 import { PlaybackController } from '../src/playback/presentation/playback.controller.js';
 
 const titleId = '10000000-0000-4000-8000-000000000001';
@@ -366,3 +367,129 @@ describe('PlaybackController protections', () => {
     expect(headers.get('Cache-Control')).toBe('no-store');
   });
 });
+
+describe('PrismaPlaybackRepository ready-media authorization', () => {
+  const now = new Date('2026-10-08T08:00:00.000Z');
+
+  it('finds a published READY movie only when its media matches the protected playback reference', async () => {
+    const mediaJob = vi.fn().mockResolvedValue({
+      id: 'movie-media-job',
+      captionTracks: [],
+    });
+    const repository = new PrismaPlaybackRepository({
+      viewingProfile: { findFirst: vi.fn().mockResolvedValue({ id: profileId }) },
+      catalogueTitle: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: titleId,
+          protectedPlaybackRef: protectedPlaybackId,
+        }),
+      },
+      mediaIngestionJob: { findFirst: mediaJob },
+    } as never);
+
+    await expect(
+      repository.findPlayableContent({
+        firebaseUid: identity.uid,
+        titleId,
+        episodeId: null,
+        now,
+      }),
+    ).resolves.toMatchObject({
+      titleId,
+      episodeId: null,
+      mediaAssetId: 'movie-media-job',
+    });
+    expect(mediaJob).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        state: 'READY',
+        protectedPlaybackRef: protectedPlaybackId,
+      }),
+    }));
+  });
+
+  it('finds a published series episode only with matching READY episode media', async () => {
+    const episodeQuery = vi.fn().mockResolvedValue({
+      id: 'episode-id',
+      protectedPlaybackRef: protectedPlaybackId,
+      season: { seriesId: titleId },
+      mediaIngestionJobs: [
+        {
+          id: 'episode-media-job',
+          protectedPlaybackRef: protectedPlaybackId,
+          captionTracks: [],
+        },
+      ],
+    });
+    const repository = new PrismaPlaybackRepository({
+      viewingProfile: { findFirst: vi.fn().mockResolvedValue({ id: profileId }) },
+      catalogueEpisode: { findFirst: episodeQuery },
+    } as never);
+
+    await expect(
+      repository.findPlayableContent({
+        firebaseUid: identity.uid,
+        titleId,
+        episodeId: 'episode-id',
+        now,
+      }),
+    ).resolves.toMatchObject({
+      titleId,
+      episodeId: 'episode-id',
+      mediaAssetId: 'episode-media-job',
+    });
+    finalEpisodeQueryChecks(episodeQuery, titleId);
+  });
+
+  it('rejects an unpublished episode, a draft season, or an episode without READY media', async () => {
+    const episodeQuery = vi
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          id: 'episode-id',
+          protectedPlaybackRef: protectedPlaybackId,
+          season: { seriesId: titleId },
+          mediaIngestionJobs: [],
+        });
+    const repository = new PrismaPlaybackRepository({
+      viewingProfile: { findFirst: vi.fn().mockResolvedValue({ id: profileId }) },
+      catalogueEpisode: { findFirst: episodeQuery },
+    } as never);
+
+    for (var index = 0; index < 3; index++) {
+      await expect(
+        repository.findPlayableContent({
+          firebaseUid: identity.uid,
+          titleId,
+          episodeId: 'episode-id',
+          now,
+        }),
+      ).resolves.toBeNull();
+    }
+    expect(episodeQuery).toHaveBeenCalledTimes(3);
+    finalEpisodeQueryChecks(episodeQuery, titleId);
+  });
+});
+
+function finalEpisodeQueryChecks(
+  query: ReturnType<typeof vi.fn>,
+  expectedTitleId: string,
+) {
+  const options = query.mock.calls.at(-1)?.[0];
+  expect(options.where).toMatchObject({
+    playbackProvider: 'MUX',
+    protectedPlaybackRef: { not: null },
+    season: { seriesId: expectedTitleId },
+  });
+  expect(options.where.AND[0]).toMatchObject({
+    publicationState: 'PUBLISHED',
+  });
+  expect(options.where.season.AND[0]).toMatchObject({
+    publicationState: 'PUBLISHED',
+  });
+  expect(options.select.mediaIngestionJobs.where).toEqual({
+    state: 'READY',
+    muxAssetId: { not: null },
+    protectedPlaybackRef: { not: null },
+  });
+}

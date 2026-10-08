@@ -33,6 +33,14 @@ const titleSelect = {
   backdropRef: true,
   playbackProvider: true,
   protectedPlaybackRef: true,
+  mediaIngestionJobs: {
+    where: {
+      state: 'READY',
+      muxAssetId: { not: null },
+      protectedPlaybackRef: { not: null },
+    },
+    select: { protectedPlaybackRef: true },
+  },
   licenceName: true,
   attributionText: true,
   rightsSourceUrl: true,
@@ -67,12 +75,18 @@ function mapTitle(
   const genres = row.genres
     .map(({ genre }) => genre)
     .sort((left, right) => left.name.localeCompare(right.name));
-  const { playbackProvider, protectedPlaybackRef, customArtwork, ...title } =
-    row;
-  const playbackAvailable = resolvePlaybackAvailability(
+  const {
     playbackProvider,
     protectedPlaybackRef,
-  );
+    mediaIngestionJobs,
+    customArtwork,
+    ...title
+  } = row;
+  const playbackAvailable = hasReadyTitleMedia({
+    playbackProvider,
+    protectedPlaybackRef,
+    mediaIngestionJobs,
+  });
   const artwork = resolveCatalogueArtwork(
     { ...title, playbackProvider, protectedPlaybackRef, customArtwork },
     signer,
@@ -187,12 +201,23 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
         artworkRef: true,
         availableFrom: true,
         availableUntil: true,
+        playbackProvider: true,
+        protectedPlaybackRef: true,
+        mediaIngestionJobs: {
+          where: {
+            state: 'READY',
+            muxAssetId: { not: null },
+            protectedPlaybackRef: { not: null },
+          },
+          select: { protectedPlaybackRef: true },
+        },
       },
     });
     return rows.map((row) => ({
       ...row,
       seasonNumber,
       isAvailable: true,
+      playbackAvailable: hasReadyEpisodeMedia(row),
     }));
   }
 
@@ -219,9 +244,26 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
         artworkRef: true,
         availableFrom: true,
         availableUntil: true,
+        playbackProvider: true,
+        protectedPlaybackRef: true,
+        mediaIngestionJobs: {
+          where: {
+            state: 'READY',
+            muxAssetId: { not: null },
+            protectedPlaybackRef: { not: null },
+          },
+          select: { protectedPlaybackRef: true },
+        },
       },
     });
-    return row ? { ...row, seasonNumber, isAvailable: true } : null;
+    return row
+      ? {
+          ...row,
+          seasonNumber,
+          isAvailable: true,
+          playbackAvailable: hasReadyEpisodeMedia(row),
+        }
+      : null;
   }
 
   private async findTitle(
@@ -284,4 +326,34 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
     });
     return rows;
   }
+}
+
+function hasReadyEpisodeMedia(value: {
+  readonly playbackProvider: 'MUX' | null;
+  readonly protectedPlaybackRef: string | null;
+  readonly mediaIngestionJobs: readonly { protectedPlaybackRef: string | null }[];
+}): boolean {
+  return (
+    value.playbackProvider === 'MUX' &&
+    value.protectedPlaybackRef !== null &&
+    value.mediaIngestionJobs.some(
+      (job) => job.protectedPlaybackRef === value.protectedPlaybackRef,
+    )
+  );
+}
+
+function hasReadyTitleMedia(value: {
+  readonly playbackProvider: 'MUX' | null;
+  readonly protectedPlaybackRef: string | null;
+  readonly mediaIngestionJobs: readonly { protectedPlaybackRef: string | null }[];
+}): boolean {
+  return (
+    resolvePlaybackAvailability(
+      value.playbackProvider,
+      value.protectedPlaybackRef,
+    ) &&
+    value.mediaIngestionJobs.some(
+      (job) => job.protectedPlaybackRef === value.protectedPlaybackRef,
+    )
+  );
 }

@@ -167,6 +167,7 @@ class CatalogueEpisode {
     required this.synopsis,
     required this.runtimeMinutes,
     required this.isAvailable,
+    this.playbackAvailable = false,
     this.artworkRef,
     this.availableFrom,
     this.availableUntil,
@@ -182,6 +183,7 @@ class CatalogueEpisode {
         runtimeMinutes: json['runtimeMinutes'] as int,
         artworkRef: json['artworkRef'] as String?,
         isAvailable: json['isAvailable'] as bool? ?? true,
+        playbackAvailable: json['playbackAvailable'] as bool? ?? false,
         availableFrom: _date(json['availableFrom']),
         availableUntil: _date(json['availableUntil']),
       );
@@ -194,6 +196,7 @@ class CatalogueEpisode {
   final int runtimeMinutes;
   final String? artworkRef;
   final bool isAvailable;
+  final bool playbackAvailable;
   final DateTime? availableFrom;
   final DateTime? availableUntil;
 }

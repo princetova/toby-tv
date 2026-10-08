@@ -56,6 +56,7 @@ export interface CatalogueEpisodeSummary extends CatalogueAvailability {
   readonly runtimeMinutes: number;
   readonly artworkRef: string | null;
   readonly isAvailable: true;
+  readonly playbackAvailable?: boolean;
 }
 
 export interface CatalogueCursor {
