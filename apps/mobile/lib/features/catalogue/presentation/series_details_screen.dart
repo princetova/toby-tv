@@ -1,3 +1,4 @@
+import 'package:toby_tv/features/catalogue/presentation/widgets/catalogue_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 

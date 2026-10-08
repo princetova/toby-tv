@@ -151,7 +151,7 @@ void main() {
       findsOneWidget,
     );
 
-    const episode = CatalogueEpisode(
+    final episode = CatalogueEpisode(
       id: 'episode-with-art',
       seasonNumber: 1,
       episodeNumber: 1,
@@ -166,7 +166,7 @@ void main() {
     await _pumpScreen(
       tester,
       repository,
-      EpisodeList(episodes: const [episode], onSelected: (_) {}),
+      EpisodeList(episodes: [episode], onSelected: (_) {}),
     );
     await tester.pump();
     expect(
