@@ -79,6 +79,56 @@ describe('SeriesAdminService', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('creates a displayable episode under the requested season', async () => {
+    const created = {
+      id: episodeId,
+      seasonId,
+      episodeNumber: 1,
+      title: 'Dream',
+      synopsis: 'The first episode.',
+      runtimeMinutes: 24,
+      publicationState: 'DRAFT',
+      availableFrom: new Date('2026-10-01T00:00:00.000Z'),
+      availableUntil: null,
+      publishedAt: null,
+      playbackProvider: null,
+      protectedPlaybackRef: null,
+      mediaIngestionJobs: [],
+    };
+    const create = vi.fn().mockResolvedValue(created);
+    const tx = {
+      catalogueSeason: {
+        findFirst: vi.fn().mockResolvedValue({ id: seasonId, publicationState: 'DRAFT' }),
+      },
+      catalogueEpisode: { create },
+      adminAuditEvent: { create: vi.fn().mockResolvedValue({}) },
+    };
+    const service = new SeriesAdminService({
+      $transaction: (operation: (value: unknown) => unknown) => operation(tx),
+    } as unknown as PrismaService);
+
+    await expect(
+      service.createEpisode(actor, titleId, seasonId, {
+        episodeNumber: 1,
+        title: 'Dream',
+        synopsis: 'The first episode.',
+        runtimeMinutes: 24,
+      }),
+    ).resolves.toEqual(created);
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ seasonId, episodeNumber: 1 }),
+        select: expect.objectContaining({
+          seasonId: true,
+          title: true,
+          runtimeMinutes: true,
+          publicationState: true,
+        }),
+      }),
+    );
+  });
+
   it('requires secure media before publishing an episode', async () => {
     const update = vi.fn();
     const tx = {

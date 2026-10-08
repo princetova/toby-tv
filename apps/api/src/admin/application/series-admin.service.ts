@@ -155,7 +155,10 @@ export class SeriesAdminService {
             runtimeMinutes: input.runtimeMinutes,
             ...window,
           },
-          select: { id: true, seasonId: true, episodeNumber: true },
+          // Give the client the normal episode read shape so a successful
+          // create can be rendered immediately while the authoritative list
+          // refresh completes.
+          select: episodeSelect,
         });
       } catch (error) {
         this.translateUnique(error, 'That episode number already exists.');

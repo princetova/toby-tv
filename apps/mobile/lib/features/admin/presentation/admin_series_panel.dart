@@ -29,6 +29,7 @@ class AdminSeriesPanel extends ConsumerStatefulWidget {
 
 class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
   late Future<List<AdminSeason>> _seasons;
+  final Set<String> _expandedSeasonIds = <String>{};
   bool _busy = false;
 
   @override
@@ -65,11 +66,16 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
     }
   }
 
-  Future<void> _run(Future<void> Function() operation) async {
+  Future<void> _run<T>(
+    Future<T> Function() operation, {
+    Future<void> Function(T result)? onSuccess,
+  }) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await operation();
+      final result = await operation();
+      if (!mounted) return;
+      await onSuccess?.call(result);
       if (mounted) await _refreshAfterMutation();
     } on AuthApiException catch (error) {
       if (mounted) {
@@ -232,57 +238,95 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
     final availableUntil = TextEditingController(
       text: episode?.availableUntil?.toIso8601String() ?? '',
     );
+    final formKey = GlobalKey<FormState>();
+    String? optionalIsoDate(String? value) {
+      final trimmed = value?.trim() ?? '';
+      if (trimmed.isEmpty) return null;
+      return DateTime.tryParse(trimmed) == null
+          ? 'Enter an ISO 8601 date or leave this blank'
+          : null;
+    }
+
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(episode == null ? 'Add episode' : 'Edit episode'),
         content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                key: const ValueKey('admin-episode-number'),
-                controller: number,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Episode number'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('admin-episode-title'),
-                controller: title,
-                decoration: const InputDecoration(labelText: 'Title'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: synopsis,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Synopsis'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: runtime,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Runtime (minutes)',
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  key: const ValueKey('admin-episode-number'),
+                  controller: number,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: 'Episode number',
+                  ),
+                  validator: (value) {
+                    final parsed = int.tryParse(value?.trim() ?? '');
+                    return parsed == null || parsed <= 0
+                        ? 'Enter a valid episode number'
+                        : null;
+                  },
                 ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: availableFrom,
-                keyboardType: TextInputType.datetime,
-                decoration: const InputDecoration(
-                  labelText: 'Available from (optional ISO 8601)',
+                const SizedBox(height: 10),
+                TextFormField(
+                  key: const ValueKey('admin-episode-title'),
+                  controller: title,
+                  decoration: const InputDecoration(labelText: 'Title'),
+                  validator: (value) => (value?.trim().isEmpty ?? true)
+                      ? 'Enter an episode title'
+                      : null,
                 ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: availableUntil,
-                keyboardType: TextInputType.datetime,
-                decoration: const InputDecoration(
-                  labelText: 'Available until (optional ISO 8601)',
+                const SizedBox(height: 10),
+                TextFormField(
+                  key: const ValueKey('admin-episode-synopsis'),
+                  controller: synopsis,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'Synopsis'),
+                  validator: (value) => (value?.trim().isEmpty ?? true)
+                      ? 'Enter an episode synopsis'
+                      : null,
                 ),
-              ),
-            ],
+                const SizedBox(height: 10),
+                TextFormField(
+                  key: const ValueKey('admin-episode-runtime'),
+                  controller: runtime,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: 'Runtime (minutes)',
+                  ),
+                  validator: (value) {
+                    final parsed = int.tryParse(value?.trim() ?? '');
+                    return parsed == null || parsed <= 0
+                        ? 'Enter a valid runtime'
+                        : null;
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: availableFrom,
+                  keyboardType: TextInputType.datetime,
+                  decoration: const InputDecoration(
+                    labelText: 'Available from (optional ISO 8601)',
+                  ),
+                  validator: optionalIsoDate,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: availableUntil,
+                  keyboardType: TextInputType.datetime,
+                  decoration: const InputDecoration(
+                    labelText: 'Available until (optional ISO 8601)',
+                  ),
+                  validator: optionalIsoDate,
+                ),
+              ],
+            ),
           ),
         ),
         actions: [
@@ -291,17 +335,17 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
+            onPressed: () {
+              if (formKey.currentState!.validate()) {
+                Navigator.pop(dialogContext, true);
+              }
+            },
             child: const Text('Save'),
           ),
         ],
       ),
     );
-    if (accepted == true &&
-        int.tryParse(number.text) != null &&
-        int.tryParse(runtime.text) != null &&
-        title.text.trim().isNotEmpty &&
-        synopsis.text.trim().isNotEmpty) {
+    if (accepted == true) {
       final input = {
         'episodeNumber': int.parse(number.text),
         'title': title.text.trim(),
@@ -312,15 +356,20 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
         if (availableUntil.text.trim().isNotEmpty)
           'availableUntil': availableUntil.text.trim(),
       };
-      await _run(
-        () => episode == null
-            ? ref
-                  .read(adminSeriesRepositoryProvider)
-                  .createEpisode(widget.title.id, season.id, input)
-            : ref
-                  .read(adminSeriesRepositoryProvider)
-                  .updateEpisode(widget.title.id, season.id, episode.id, input),
-      );
+      if (episode == null) {
+        await _run<AdminEpisode>(
+          () => ref
+              .read(adminSeriesRepositoryProvider)
+              .createEpisode(widget.title.id, season.id, input),
+          onSuccess: (created) => _appendCreatedEpisode(season.id, created),
+        );
+      } else {
+        await _run(
+          () => ref
+              .read(adminSeriesRepositoryProvider)
+              .updateEpisode(widget.title.id, season.id, episode.id, input),
+        );
+      }
     }
     await WidgetsBinding.instance.endOfFrame;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -335,6 +384,41 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
         controller.dispose();
       }
     });
+  }
+
+  Future<void> _appendCreatedEpisode(
+    String seasonId,
+    AdminEpisode created,
+  ) async {
+    final seasons = await _seasons;
+    if (!mounted) return;
+    final updated = seasons
+        .map(
+          (season) => season.id != seasonId
+              ? season
+              : AdminSeason(
+                  id: season.id,
+                  seriesId: season.seriesId,
+                  seasonNumber: season.seasonNumber,
+                  title: season.title,
+                  state: season.state,
+                  synopsis: season.synopsis,
+                  availableFrom: season.availableFrom,
+                  availableUntil: season.availableUntil,
+                  episodes:
+                      [
+                        ...season.episodes.where(
+                          (item) => item.id != created.id,
+                        ),
+                        created,
+                      ]..sort(
+                        (left, right) =>
+                            left.episodeNumber.compareTo(right.episodeNumber),
+                      ),
+                ),
+        )
+        .toList(growable: false);
+    setState(() => _seasons = Future.value(updated));
   }
 
   Future<void> _action(String path, String action) => _run(
@@ -413,6 +497,16 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
     color: Colors.transparent,
     child: ExpansionTile(
       key: ValueKey('admin-season-${season.id}'),
+      initiallyExpanded: _expandedSeasonIds.contains(season.id),
+      onExpansionChanged: (expanded) {
+        setState(() {
+          if (expanded) {
+            _expandedSeasonIds.add(season.id);
+          } else {
+            _expandedSeasonIds.remove(season.id);
+          }
+        });
+      },
       title: Text('Season ${season.seasonNumber} — ${season.title}'),
       subtitle: Text('${season.episodes.length} episodes • ${season.state}'),
       trailing: widget.editable
@@ -439,7 +533,7 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               key: ValueKey('admin-add-episode-${season.id}'),
-              onPressed: () => _episodeForm(season),
+              onPressed: _busy ? null : () => _episodeForm(season),
               icon: const Icon(Icons.add_rounded),
               label: const Text('Add episode'),
             ),

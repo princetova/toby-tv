@@ -56,7 +56,7 @@ abstract interface class AdminSeriesRepository {
     String seasonId,
     Map<String, dynamic> input,
   );
-  Future<void> createEpisode(
+  Future<AdminEpisode> createEpisode(
     String titleId,
     String seasonId,
     Map<String, dynamic> input,
@@ -255,18 +255,18 @@ class HttpAdminRepository implements AdminRepository, AdminSeriesRepository {
   }
 
   @override
-  Future<void> createEpisode(
+  Future<AdminEpisode> createEpisode(
     String titleId,
     String seasonId,
     Map<String, dynamic> input,
-  ) async {
+  ) async => AdminEpisode.fromJson(
     await _client.post(
       'admin/catalogue/$titleId/seasons/$seasonId/episodes',
       input,
       bearerToken: await _token(),
       acceptedStatuses: const {200, 201},
-    );
-  }
+    ),
+  );
 
   @override
   Future<void> updateEpisode(
