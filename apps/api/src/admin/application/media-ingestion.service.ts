@@ -685,8 +685,7 @@ export class MediaIngestionService {
           );
         } else if (title.kind !== 'MOVIE') {
           this.conflict('Series media must be uploaded to an episode.');
-        }
-        if (!["DRAFT", "APPROVED"].includes(title.publicationState)) {
+        } else if (!["DRAFT", "APPROVED"].includes(title.publicationState)) {
           this.conflict(
             "Media can only be ingested for a draft or approved catalogue title.",
           );
@@ -703,7 +702,9 @@ export class MediaIngestionService {
         if (active) {
           throw new ApiHttpException(
             "ACTIVE_INGESTION_EXISTS",
-            "This title already has an active media ingestion.",
+            target
+              ? "This episode already has an active media ingestion."
+              : "This title already has an active media ingestion.",
             409,
           );
         }
@@ -725,7 +726,9 @@ export class MediaIngestionService {
       if (this.isUniqueViolation(error)) {
         throw new ApiHttpException(
           "ACTIVE_INGESTION_EXISTS",
-          "This title already has an active media ingestion.",
+          target
+            ? "This episode already has an active media ingestion."
+            : "This title already has an active media ingestion.",
           409,
         );
       }
@@ -1089,7 +1092,16 @@ export class MediaIngestionService {
           series: { kind: 'SERIES' },
         },
       },
-      select: { id: true, publicationState: true },
+      select: {
+        id: true,
+        publicationState: true,
+        season: {
+          select: {
+            publicationState: true,
+            series: { select: { publicationState: true } },
+          },
+        },
+      },
     });
     if (!episode) this.notFound();
     if (
@@ -1098,6 +1110,15 @@ export class MediaIngestionService {
     ) {
       this.conflict(
         'Media can only be ingested for a draft, approved, or unpublished episode.',
+      );
+    }
+    if (
+      requireIngestible &&
+      (episode.season.publicationState === 'ARCHIVED' ||
+        episode.season.series.publicationState === 'ARCHIVED')
+    ) {
+      this.conflict(
+        'Media cannot be ingested for an episode in an archived series or season.',
       );
     }
   }

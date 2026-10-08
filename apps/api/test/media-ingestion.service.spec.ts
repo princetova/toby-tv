@@ -88,7 +88,7 @@ function gateway() {
 const verifier = { verify: vi.fn() } as unknown as MuxWebhookVerifier;
 
 describe('MediaIngestionService', () => {
-  it('creates an episode-targeted upload without attaching media to the series title', async () => {
+  it('allows a draft episode upload under a published series and season without attaching media to the series title', async () => {
     const mux = gateway();
     const audit = vi.fn().mockResolvedValue({});
     const transactions = [
@@ -97,13 +97,17 @@ describe('MediaIngestionService', () => {
           findUnique: vi.fn().mockResolvedValue({
             id: titleId,
             kind: 'SERIES',
-            publicationState: 'DRAFT',
+            publicationState: 'PUBLISHED',
           }),
         },
         catalogueEpisode: {
           findFirst: vi.fn().mockResolvedValue({
             id: episodeId,
             publicationState: 'DRAFT',
+            season: {
+              publicationState: 'PUBLISHED',
+              series: { publicationState: 'PUBLISHED' },
+            },
           }),
         },
         mediaIngestionJob: {
@@ -128,6 +132,126 @@ describe('MediaIngestionService', () => {
 
     expect(transactions).toHaveLength(0);
     expect(mux.createDirectUpload).toHaveBeenCalledWith({ passthrough: ingestionId });
+  });
+
+  it('allows a draft episode in a valid draft season while its published series remains online', async () => {
+    const mux = gateway();
+    const audit = vi.fn().mockResolvedValue({});
+    const transactions = [
+      {
+        catalogueTitle: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: titleId,
+            kind: 'SERIES',
+            publicationState: 'PUBLISHED',
+          }),
+        },
+        catalogueEpisode: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: episodeId,
+            publicationState: 'DRAFT',
+            season: {
+              publicationState: 'DRAFT',
+              series: { publicationState: 'PUBLISHED' },
+            },
+          }),
+        },
+        mediaIngestionJob: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          create: vi.fn().mockResolvedValue({ id: ingestionId, titleId, episodeId }),
+        },
+        adminAuditEvent: { create: audit },
+      },
+      {
+        mediaIngestionJob: { update: vi.fn().mockResolvedValue(safeJob()) },
+        adminAuditEvent: { create: audit },
+      },
+    ];
+    const prisma = {
+      $transaction: vi.fn(async (operation: (tx: unknown) => unknown) =>
+        operation(transactions.shift()),
+      ),
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+
+    await expect(
+      service.createEpisode(contentAdmin, titleId, seasonId, episodeId),
+    ).resolves.toMatchObject({ ingestionId, state: 'CREATED' });
+  });
+
+  it('rejects an archived episode before creating a secure upload', async () => {
+    const mux = gateway();
+    const tx = {
+      catalogueTitle: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: titleId,
+          kind: 'SERIES',
+          publicationState: 'PUBLISHED',
+        }),
+      },
+      catalogueEpisode: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: episodeId,
+          publicationState: 'ARCHIVED',
+          season: {
+            publicationState: 'PUBLISHED',
+            series: { publicationState: 'PUBLISHED' },
+          },
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (operation: (value: unknown) => unknown) =>
+        operation(tx),
+      ),
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+
+    await expect(
+      service.createEpisode(contentAdmin, titleId, seasonId, episodeId),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(mux.createDirectUpload).not.toHaveBeenCalled();
+  });
+
+  it('keeps parent-series and published-movie ingestion blocked', async () => {
+    const mux = gateway();
+    const transactions = [
+      {
+        catalogueTitle: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: titleId,
+            kind: 'SERIES',
+            publicationState: 'PUBLISHED',
+          }),
+        },
+      },
+      {
+        catalogueTitle: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: titleId,
+            kind: 'MOVIE',
+            publicationState: 'PUBLISHED',
+          }),
+        },
+      },
+    ];
+    const prisma = {
+      $transaction: vi.fn(async (operation: (value: unknown) => unknown) =>
+        operation(transactions.shift()),
+      ),
+    } as unknown as PrismaService;
+    const service = new MediaIngestionService(prisma, mux, verifier);
+
+    await expect(service.create(contentAdmin, titleId)).rejects.toMatchObject({
+      status: 409,
+      message: 'Series media must be uploaded to an episode.',
+    });
+    await expect(service.create(contentAdmin, titleId)).rejects.toMatchObject({
+      status: 409,
+      message:
+        'Media can only be ingested for a draft or approved catalogue title.',
+    });
+    expect(mux.createDirectUpload).not.toHaveBeenCalled();
   });
 
   it('permits content administrators to create one draft upload session with mocked Mux', async () => {
