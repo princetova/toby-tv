@@ -775,7 +775,12 @@ export class AdminService {
       title.kind === "MOVIE"
         ? title.playbackProvider === "MUX" && Boolean(title.protectedPlaybackRef)
         : hasPlayablePublishedEpisode;
-    const approved = title.publicationState === "APPROVED";
+    // A published title already passed the approval gate. Keep this display
+    // requirement aligned with the lifecycle while leaving publish transitions
+    // themselves governed by their existing state rules.
+    const approved =
+      title.publicationState === "APPROVED" ||
+      title.publicationState === "PUBLISHED";
     const blockers = [
       ...(!metadataComplete ? ["Complete the required title metadata."] : []),
       ...(!availabilityValid

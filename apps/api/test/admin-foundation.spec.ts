@@ -302,6 +302,43 @@ describe('administrator authorization foundation', () => {
     );
   });
 
+  it('keeps a published series internally consistent in publication requirements', async () => {
+    const service = new AdminService({
+      catalogueTitle: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'series-id',
+          kind: 'SERIES',
+          title: 'Blue Lock',
+          synopsis: 'A football series.',
+          releaseYear: 2022,
+          maturityRating: '13+',
+          runtimeMinutes: null,
+          publicationState: 'PUBLISHED',
+          availableFrom: new Date('2026-01-01T00:00:00.000Z'),
+          availableUntil: null,
+          playbackProvider: null,
+          protectedPlaybackRef: null,
+          customArtwork: [],
+          genres: [],
+          rightsEvidence: [],
+        }),
+      },
+      rightsEvidence: { count: vi.fn().mockResolvedValue(1) },
+      catalogueEpisode: { findFirst: vi.fn().mockResolvedValue({ id: 'episode-id' }) },
+    } as unknown as PrismaService);
+
+    const result = await service.detail(actor, 'series-id');
+
+    expect(result.publicationRequirements).toMatchObject({
+      metadataComplete: true,
+      availabilityValid: true,
+      approvedRights: true,
+      mediaReady: true,
+      approved: true,
+      blockers: [],
+    });
+  });
+
   it.each([
     ['the season is still DRAFT', ['season', 'publicationState'], 'PUBLISHED'],
     ['the episode is still DRAFT', ['publicationState'], 'PUBLISHED'],
