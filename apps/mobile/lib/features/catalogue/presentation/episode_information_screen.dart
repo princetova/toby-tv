@@ -5,6 +5,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../playback/application/playback_session_controller.dart';
+import '../../comments/presentation/movie_comments_section.dart';
 import '../application/catalogue_controller.dart';
 import '../domain/catalogue_models.dart';
 import 'movie_player_screen.dart';
@@ -195,6 +196,7 @@ class _EpisodeInformationBody extends ConsumerWidget {
                 episode.synopsis,
                 style: const TextStyle(fontSize: 16, height: 1.55),
               ),
+              EpisodeCommentsSection(episodeId: episode.id),
             ],
           ),
         ),

@@ -697,6 +697,8 @@ model CatalogueEpisode {
   season               CatalogueSeason     @relation(fields: [seasonId], references: [id], onDelete: Cascade)
   watchProgress        WatchProgress[]
   mediaIngestionJobs   MediaIngestionJob[]
+  comments             Comment[]
+  notifications        Notification[]
 
   @@unique([seasonId, episodeNumber])
   @@index([seasonId, publicationState, episodeNumber])
@@ -742,7 +744,8 @@ model WatchProgress {
 
 model Comment {
   id              String                 @id @default(uuid()) @db.Uuid
-  titleId         String                 @map("title_id") @db.Uuid
+  titleId         String?                @map("title_id") @db.Uuid
+  episodeId       String?                @map("episode_id") @db.Uuid
   profileId       String                 @map("profile_id") @db.Uuid
   parentCommentId String?                @map("parent_comment_id") @db.Uuid
   body            String                 @db.Text
@@ -758,7 +761,8 @@ model Comment {
   editedAt        DateTime?              @map("edited_at") @db.Timestamptz(3)
   createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
-  title           CatalogueTitle         @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  title           CatalogueTitle?        @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  episode         CatalogueEpisode?      @relation(fields: [episodeId], references: [id], onDelete: Cascade)
   profile         ViewingProfile         @relation(fields: [profileId], references: [id], onDelete: Cascade)
   parent          Comment?               @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: Cascade)
   replies         Comment[]              @relation("CommentReplies")
@@ -767,6 +771,7 @@ model Comment {
   notifications   Notification[]
 
   @@index([titleId, parentCommentId, moderationState, createdAt(sort: Desc), id])
+  @@index([episodeId, parentCommentId, moderationState, createdAt(sort: Desc), id])
   @@index([parentCommentId, moderationState, createdAt(sort: Desc), id])
   @@index([profileId, createdAt(sort: Desc), id])
   @@map("comments")
@@ -780,6 +785,7 @@ model Notification {
   title              String           @db.VarChar(120)
   body               String           @db.VarChar(300)
   titleId            String?          @map("title_id") @db.Uuid
+  episodeId          String?          @map("episode_id") @db.Uuid
   commentId          String?          @map("comment_id") @db.Uuid
   chatRequestId      String?          @map("chat_request_id") @db.Uuid
   deduplicationKey   String           @unique @map("deduplication_key") @db.VarChar(200)
@@ -788,6 +794,7 @@ model Notification {
   recipient          ViewingProfile   @relation("NotificationRecipient", fields: [recipientProfileId], references: [id], onDelete: Cascade)
   actor              ViewingProfile?  @relation("NotificationActor", fields: [actorProfileId], references: [id], onDelete: SetNull)
   catalogueTitle     CatalogueTitle?  @relation(fields: [titleId], references: [id], onDelete: SetNull)
+  episode            CatalogueEpisode? @relation(fields: [episodeId], references: [id], onDelete: SetNull)
   comment            Comment?         @relation(fields: [commentId], references: [id], onDelete: SetNull)
   chatRequest        ChatRequest?     @relation(fields: [chatRequestId], references: [id], onDelete: SetNull)
 
@@ -795,6 +802,7 @@ model Notification {
   @@index([recipientProfileId, readAt, createdAt(sort: Desc)])
   @@index([actorProfileId, createdAt(sort: Desc)])
   @@index([commentId, type])
+  @@index([episodeId, type])
   @@index([chatRequestId, type])
   @@map("notifications")
 }

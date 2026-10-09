@@ -8,12 +8,18 @@ import '../../profile/presentation/public_profile_screen.dart';
 import '../../social_media/domain/social_media_asset.dart';
 import '../../social_media/presentation/social_media_picker.dart';
 import '../application/comment_controller.dart';
+import '../data/comment_repository.dart';
 import '../domain/comment_models.dart';
 
 class MovieCommentsSection extends ConsumerStatefulWidget {
-  const MovieCommentsSection({required this.titleId, super.key});
+  const MovieCommentsSection({
+    required this.titleId,
+    this.semanticLabel = 'Movie comments',
+    super.key,
+  });
 
   final String titleId;
+  final String semanticLabel;
 
   @override
   ConsumerState<MovieCommentsSection> createState() =>
@@ -74,7 +80,7 @@ class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
     );
     return Semantics(
       container: true,
-      label: 'Movie comments',
+      label: widget.semanticLabel,
       child: Padding(
         padding: const EdgeInsets.only(top: AppSpacing.extraLarge),
         child: switch (phase) {
@@ -142,6 +148,31 @@ class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
             ],
           ),
         },
+      ),
+    );
+  }
+}
+
+/// Episode threads deliberately reuse the established comments widget and its
+/// profile, reply, reaction, edit, delete and report flows. Only the initial
+/// list/create transport changes to the dedicated episode endpoints.
+class EpisodeCommentsSection extends ConsumerWidget {
+  const EpisodeCommentsSection({required this.episodeId, super.key});
+
+  final String episodeId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final repository = ref.watch(commentRepositoryProvider);
+    return ProviderScope(
+      overrides: [
+        commentRepositoryProvider.overrideWithValue(
+          EpisodeCommentRepository(repository),
+        ),
+      ],
+      child: MovieCommentsSection(
+        titleId: episodeId,
+        semanticLabel: 'Episode comments',
       ),
     );
   }

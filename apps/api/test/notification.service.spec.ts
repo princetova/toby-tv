@@ -22,6 +22,7 @@ const publicId = randomUUID();
 const notificationId = randomUUID();
 const titleId = randomUUID();
 const commentId = randomUUID();
+const episodeId = randomUUID();
 const requestId = randomUUID();
 const identity: FirebaseIdentity = {
   uid: "firebase-fixture",
@@ -43,6 +44,7 @@ function row(overrides: Record<string, unknown> = {}) {
     readAt: null,
     createdAt: new Date("2026-09-04T10:00:00Z"),
     titleId,
+    episodeId: null,
     commentId,
     actor: {
       publicId: randomUUID(),
@@ -59,6 +61,7 @@ function row(overrides: Record<string, unknown> = {}) {
       availableFrom: null,
       availableUntil: null,
     },
+    episode: null,
     ...overrides,
   };
 }
@@ -169,9 +172,65 @@ describe("Notification Center V1", () => {
       publicProfileId: item.actor!.publicProfileId,
       titleId: null,
       titleSlug: null,
+      episodeId: null,
+      seriesId: null,
+      seriesSlug: null,
+      seasonNumber: null,
+      episodeNumber: null,
       commentId: null,
     });
     expect(JSON.stringify(item)).not.toContain("Reply body");
+  });
+
+  it("deep-links episode comment notifications to the visible episode context", async () => {
+    const seriesId = randomUUID();
+    const { service } = setup([
+      row({
+        titleId: null,
+        catalogueTitle: null,
+        episodeId,
+        episode: {
+          id: episodeId,
+          episodeNumber: 1,
+          publicationState: "PUBLISHED",
+          availableFrom: null,
+          availableUntil: null,
+          season: {
+            id: randomUUID(),
+            seasonNumber: 1,
+            publicationState: "PUBLISHED",
+            availableFrom: null,
+            availableUntil: null,
+            series: {
+              id: seriesId,
+              slug: "blue-lock",
+              kind: "SERIES",
+              publicationState: "PUBLISHED",
+              availableFrom: null,
+              availableUntil: null,
+              rightsEvidence: [
+                {
+                  reviewStatus: "APPROVED",
+                  validFrom: new Date("2026-01-01T00:00:00Z"),
+                  validUntil: null,
+                },
+              ],
+            },
+          },
+        },
+      }),
+    ]);
+
+    expect((await service.list(identity, { limit: 20 })).items[0]!.action).toEqual(
+      expect.objectContaining({
+        kind: "EPISODE_COMMENTS",
+        episodeId,
+        seriesId,
+        seriesSlug: "blue-lock",
+        seasonNumber: 1,
+        episodeNumber: 1,
+      }),
+    );
   });
 
   it("uses a separate recipient-scoped unread count without loading the feed", async () => {
@@ -379,7 +438,7 @@ describe("social notification event transactions", () => {
       prisma as unknown as PrismaService,
     );
     await repository.create({
-      titleId,
+      target: { kind: "MOVIE", titleId },
       profileId: actorId,
       parentCommentId: created.parentCommentId,
       body: created.body,
@@ -431,7 +490,7 @@ describe("social notification event transactions", () => {
       commentId,
       viewerProfileId: actorId,
       liked: true,
-      titleId,
+      target: { kind: "MOVIE", titleId },
       notificationRecipientProfileId: recipientId,
     });
     expect(transaction.notification.upsert).toHaveBeenCalledWith(
@@ -446,7 +505,7 @@ describe("social notification event transactions", () => {
       commentId,
       viewerProfileId: actorId,
       liked: true,
-      titleId,
+      target: { kind: "MOVIE", titleId },
       notificationRecipientProfileId: actorId,
     });
     expect(transaction.notification.upsert).not.toHaveBeenCalled();

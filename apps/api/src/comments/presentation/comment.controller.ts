@@ -22,6 +22,7 @@ import {
   CommentEditDto,
   CommentParamsDto,
   CommentReportDto,
+  EpisodeCommentParamsDto,
   MovieCommentParamsDto,
   ReplyPageDto,
   TopLevelCommentPageDto,
@@ -50,6 +51,25 @@ export class CommentController {
     @Body() body: CommentContentDto,
   ) {
     return this.comments.create(identity, params.titleId, body);
+  }
+
+  @Get('catalogue/episodes/:episodeId/comments')
+  listEpisode(
+    @CurrentFirebaseUser() identity: FirebaseIdentity,
+    @Param() params: EpisodeCommentParamsDto,
+    @Query() query: TopLevelCommentPageDto,
+  ) {
+    return this.comments.listEpisode(identity, params.episodeId, query);
+  }
+
+  @Post('catalogue/episodes/:episodeId/comments')
+  @Throttle({ default: { limit: 6, ttl: minutes(1) } })
+  createEpisode(
+    @CurrentFirebaseUser() identity: FirebaseIdentity,
+    @Param() params: EpisodeCommentParamsDto,
+    @Body() body: CommentContentDto,
+  ) {
+    return this.comments.createEpisode(identity, params.episodeId, body);
   }
 
   @Get('comments/:commentId/replies')

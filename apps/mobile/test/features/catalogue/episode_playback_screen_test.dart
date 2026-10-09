@@ -6,12 +6,15 @@ import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart
 import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
 import 'package:toby_tv/features/catalogue/presentation/episode_information_screen.dart';
 import 'package:toby_tv/features/catalogue/presentation/movie_player_screen.dart';
+import 'package:toby_tv/features/comments/application/comment_controller.dart';
+import 'package:toby_tv/features/comments/domain/comment_models.dart';
 import 'package:toby_tv/features/playback/application/playback_session_controller.dart';
 import 'package:toby_tv/features/playback/data/playback_session_repository.dart';
 import 'package:toby_tv/features/playback/domain/playback_diagnostics.dart';
 import 'package:toby_tv/features/playback/domain/playback_session.dart';
 
 import 'catalogue_test_repository.dart';
+import '../comments/comment_test_repository.dart';
 
 const _seriesId = 'series-id';
 const _episodeId = 'episode-id';
@@ -64,6 +67,22 @@ void main() {
     expect(find.text('This episode is still processing.'), findsOneWidget);
   });
 
+  testWidgets('loads the shared discussion through the episode comment path', (
+    tester,
+  ) async {
+    final comments = FakeCommentRepository();
+    await _pumpEpisode(
+      tester,
+      episode: _playableEpisode,
+      playback: _RecordingPlaybackRepository(),
+      driver: _EpisodeDriver(),
+      comments: comments,
+    );
+
+    expect(find.bySemanticsLabel('Episode comments'), findsOneWidget);
+    expect(comments.episodeCommentCalls, [(_episodeId, CommentSort.newest, null)]);
+  });
+
   testWidgets('an episode playback authorization failure stays viewer-safe', (
     tester,
   ) async {
@@ -98,12 +117,15 @@ Future<void> _pumpEpisode(
   required CatalogueEpisode episode,
   required PlaybackSessionRepository playback,
   required _EpisodeDriver driver,
+  FakeCommentRepository? comments,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         catalogueRepositoryProvider.overrideWithValue(_EpisodeRepository(episode)),
         playbackSessionRepositoryProvider.overrideWithValue(playback),
+        if (comments != null)
+          commentRepositoryProvider.overrideWithValue(comments),
       ],
       child: MaterialApp(
         theme: AppTheme.dark,

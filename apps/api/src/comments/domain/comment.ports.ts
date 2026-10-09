@@ -4,6 +4,7 @@ import type {
   CommentReportReason,
   CommentSort,
   CommentTarget,
+  CommentRecordTarget,
   ViewerComment,
   ViewerProfileContext,
 } from "./comment.models.js";
@@ -11,7 +12,7 @@ import type {
 export const COMMENT_REPOSITORY = Symbol("COMMENT_REPOSITORY");
 
 export interface ListCommentsInput {
-  readonly titleId: string;
+  readonly target: CommentTarget;
   readonly viewerProfileId: string;
   readonly sort: CommentSort;
   readonly limit: number;
@@ -28,14 +29,15 @@ export interface ListRepliesInput {
 export interface CommentRepository {
   findViewer(firebaseUid: string): Promise<ViewerProfileContext | null>;
   isVisibleMovie(titleId: string, now: Date): Promise<boolean>;
+  isVisibleEpisode(episodeId: string, now: Date): Promise<boolean>;
   findVisibleTarget(
     commentId: string,
     now: Date,
-  ): Promise<CommentTarget | null>;
+  ): Promise<CommentRecordTarget | null>;
   listTopLevel(input: ListCommentsInput): Promise<CommentPage>;
   listReplies(input: ListRepliesInput): Promise<CommentPage>;
   create(input: {
-    readonly titleId: string;
+    readonly target: CommentTarget;
     readonly profileId: string;
     readonly parentCommentId: string | null;
     readonly body: string;
@@ -57,7 +59,7 @@ export interface CommentRepository {
     readonly commentId: string;
     readonly viewerProfileId: string;
     readonly liked: boolean;
-    readonly titleId?: string;
+    readonly target?: CommentTarget;
     readonly notificationRecipientProfileId?: string;
   }): Promise<ViewerComment | null>;
   report(input: {

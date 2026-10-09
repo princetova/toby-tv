@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../catalogue/presentation/movie_details_screen.dart';
+import '../../catalogue/presentation/episode_information_screen.dart';
 import '../../chat_requests/presentation/chat_requests_screen.dart';
 import '../../profile/presentation/public_profile_screen.dart';
 import '../../messaging/presentation/private_conversation_screen.dart';
@@ -146,6 +147,19 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       NotificationActionKind.movieComments when action.titleSlug != null =>
         MaterialPageRoute<void>(
           builder: (_) => MovieDetailsScreen(slug: action.titleSlug!),
+        ),
+      NotificationActionKind.episodeComments
+          when action.seriesId != null &&
+              action.seriesSlug != null &&
+              action.seasonNumber != null &&
+              action.episodeNumber != null =>
+        MaterialPageRoute<void>(
+          builder: (_) => EpisodeInformationScreen(
+            seriesId: action.seriesId!,
+            seriesSlug: action.seriesSlug!,
+            seasonNumber: action.seasonNumber!,
+            episodeNumber: action.episodeNumber!,
+          ),
         ),
       NotificationActionKind.privateConversation
           when action.publicProfileId != null =>

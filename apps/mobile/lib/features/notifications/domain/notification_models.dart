@@ -11,6 +11,7 @@ enum NotificationActionKind {
   chatRequests,
   publicProfile,
   movieComments,
+  episodeComments,
   privateConversation,
 }
 
@@ -31,12 +32,22 @@ class NotificationAction {
     this.publicProfileId,
     this.titleId,
     this.titleSlug,
+    this.episodeId,
+    this.seriesId,
+    this.seriesSlug,
+    this.seasonNumber,
+    this.episodeNumber,
     this.commentId,
   });
   final NotificationActionKind kind;
   final String? publicProfileId;
   final String? titleId;
   final String? titleSlug;
+  final String? episodeId;
+  final String? seriesId;
+  final String? seriesSlug;
+  final int? seasonNumber;
+  final int? episodeNumber;
   final String? commentId;
 }
 
@@ -84,6 +95,7 @@ class TobyNotification {
                 'CHAT_REQUESTS' => NotificationActionKind.chatRequests,
                 'PUBLIC_PROFILE' => NotificationActionKind.publicProfile,
                 'MOVIE_COMMENTS' => NotificationActionKind.movieComments,
+                'EPISODE_COMMENTS' => NotificationActionKind.episodeComments,
                 'PRIVATE_CONVERSATION' =>
                   NotificationActionKind.privateConversation,
                 _ => throw const FormatException(
@@ -93,6 +105,11 @@ class TobyNotification {
               publicProfileId: action['publicProfileId'] as String?,
               titleId: action['titleId'] as String?,
               titleSlug: action['titleSlug'] as String?,
+              episodeId: action['episodeId'] as String?,
+              seriesId: action['seriesId'] as String?,
+              seriesSlug: action['seriesSlug'] as String?,
+              seasonNumber: action['seasonNumber'] as int?,
+              episodeNumber: action['episodeNumber'] as int?,
               commentId: action['commentId'] as String?,
             ),
     );

@@ -23,6 +23,7 @@ import { SocialMediaService } from "../src/social-media/application/social-media
 
 const movieId = "10000000-0000-4000-8000-000000000001";
 const otherMovieId = "20000000-0000-4000-8000-000000000001";
+const episodeId = "30000000-0000-4000-8000-000000000001";
 const viewerA: FirebaseIdentity = {
   uid: "viewer-a",
   email: "a@example.com",
@@ -78,6 +79,27 @@ describe("CommentService", () => {
     expect(page.items[0]?.body).toBe("Perfect reaction");
     expect(page.items[0]?.media?.mediaId).toBe("gif-1");
     expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates and lists comments for a visible published episode", async () => {
+    const repository = new MemoryCommentRepository();
+    const service = new CommentService(repository);
+
+    const created = await service.createEpisode(viewerA, episodeId, "Dream");
+    const page = await service.listEpisode(viewerB, episodeId, {
+      limit: 20,
+      sort: "NEWEST",
+    });
+
+    expect(created.episodeId).toBe(episodeId);
+    expect(created.titleId).toBeNull();
+    expect(page.items.map((item) => item.id)).toEqual([created.id]);
+    repository.visibleEpisodes.delete(episodeId);
+    await expectCode(
+      service.listEpisode(viewerA, episodeId, { limit: 20, sort: "NEWEST" }),
+      "CONTENT_NOT_AVAILABLE",
+      404,
+    );
   });
 
   it("supports text plus a canonical sticker", async () => {
@@ -448,6 +470,7 @@ describe("CommentController protections", () => {
 
   it.each([
     ["create", 6, 60_000],
+    ["createEpisode", 6, 60_000],
     ["reply", 10, 60_000],
     ["edit", 20, 60_000],
     ["remove", 20, 60_000],
@@ -474,6 +497,7 @@ class MemoryCommentRepository implements CommentRepository {
     [viewerB.uid, "bbbbbbbb-0000-4000-8000-000000000001"],
   ]);
   readonly visibleMovies = new Set([movieId, otherMovieId]);
+  readonly visibleEpisodes = new Set([episodeId]);
   readonly comments: MutableComment[] = [];
   readonly likes = new Set<string>();
   readonly reports = new Map<string, CommentReportReason>();
@@ -491,13 +515,24 @@ class MemoryCommentRepository implements CommentRepository {
     return this.visibleMovies.has(titleId);
   }
 
-  async findVisibleTarget(commentId: string): Promise<CommentTarget | null> {
+  async isVisibleEpisode(value: string): Promise<boolean> {
+    return this.visibleEpisodes.has(value);
+  }
+
+  async findVisibleTarget(commentId: string) {
     this.targetCalls++;
     const comment = this.comments.find((item) => item.id === commentId);
-    if (!comment || !this.visibleMovies.has(comment.titleId)) return null;
+    if (
+      !comment ||
+      (comment.target.kind === "MOVIE"
+        ? !this.visibleMovies.has(comment.target.titleId)
+        : !this.visibleEpisodes.has(comment.target.episodeId))
+    ) {
+      return null;
+    }
     return {
       id: comment.id,
-      titleId: comment.titleId,
+      target: comment.target,
       profileId: comment.profileId,
       parentCommentId: comment.parentCommentId,
       moderationState: comment.moderationState,
@@ -511,7 +546,7 @@ class MemoryCommentRepository implements CommentRepository {
     const items = this.comments
       .filter(
         (item) =>
-          item.titleId === input.titleId &&
+          sameTarget(item.target, input.target) &&
           item.parentCommentId === null &&
           item.moderationState !== "MODERATED",
       )
@@ -539,7 +574,7 @@ class MemoryCommentRepository implements CommentRepository {
   }
 
   async create(input: {
-    readonly titleId: string;
+    readonly target: CommentTarget;
     readonly profileId: string;
     readonly parentCommentId: string | null;
     readonly body: string;
@@ -548,7 +583,7 @@ class MemoryCommentRepository implements CommentRepository {
     const createdAt = new Date(Date.UTC(2026, 8, 1, 12, this.sequence));
     const comment: MutableComment = {
       id: `30000000-0000-4000-8000-${String(++this.sequence).padStart(12, "0")}`,
-      titleId: input.titleId,
+      target: input.target,
       profileId: input.profileId,
       parentCommentId: input.parentCommentId,
       body: input.body,
@@ -605,6 +640,7 @@ class MemoryCommentRepository implements CommentRepository {
     readonly commentId: string;
     readonly viewerProfileId: string;
     readonly liked: boolean;
+    readonly target?: CommentTarget;
   }): Promise<ViewerComment | null> {
     const comment = this.comments.find((item) => item.id === input.commentId);
     if (!comment) return null;
@@ -671,7 +707,9 @@ class MemoryCommentRepository implements CommentRepository {
     const deleted = comment.moderationState === "DELETED";
     return {
       id: comment.id,
-      titleId: comment.titleId,
+      titleId: comment.target.kind === "MOVIE" ? comment.target.titleId : null,
+      episodeId:
+        comment.target.kind === "EPISODE" ? comment.target.episodeId : null,
       parentCommentId: comment.parentCommentId,
       body: deleted ? "Comment deleted" : comment.body,
       media: deleted ? null : comment.media,
@@ -708,7 +746,7 @@ class MemoryCommentRepository implements CommentRepository {
 
 interface MutableComment {
   readonly id: string;
-  readonly titleId: string;
+  readonly target: CommentTarget;
   readonly profileId: string;
   readonly parentCommentId: string | null;
   body: string;
@@ -717,6 +755,15 @@ interface MutableComment {
   readonly createdAt: Date;
   updatedAt: Date;
   edited: boolean;
+}
+
+function sameTarget(left: CommentTarget, right: CommentTarget): boolean {
+  if (left.kind !== right.kind) return false;
+  return left.kind === "MOVIE" && right.kind === "MOVIE"
+    ? left.titleId === right.titleId
+    : left.kind === "EPISODE" && right.kind === "EPISODE"
+      ? left.episodeId === right.episodeId
+      : false;
 }
 
 function media(type: "GIF" | "STICKER") {

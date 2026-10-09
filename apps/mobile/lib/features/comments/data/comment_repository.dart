@@ -11,6 +11,12 @@ abstract interface class CommentRepository {
     String? cursor,
     int limit = 20,
   });
+  Future<CommentPage> episodeComments(
+    String episodeId, {
+    required CommentSort sort,
+    String? cursor,
+    int limit = 20,
+  });
   Future<CommentPage> replies(
     String commentId, {
     String? cursor,
@@ -18,6 +24,11 @@ abstract interface class CommentRepository {
   });
   Future<MovieComment> create(
     String titleId,
+    String body, {
+    SocialMediaAsset? media,
+  });
+  Future<MovieComment> createEpisode(
+    String episodeId,
     String body, {
     SocialMediaAsset? media,
   });
@@ -66,6 +77,29 @@ class HttpCommentRepository implements CommentRepository {
   );
 
   @override
+  Future<CommentPage> episodeComments(
+    String episodeId, {
+    required CommentSort sort,
+    String? cursor,
+    int limit = 20,
+  }) => _authorized(
+    (token) async => _page(
+      await _client.get(
+        Uri(
+          path: 'catalogue/episodes/$episodeId/comments',
+          queryParameters: {
+            'sort': sort.apiValue,
+            'limit': '$limit',
+            'cursor': ?cursor,
+          },
+        ).toString(),
+        bearerToken: token,
+      ),
+      includeTotal: true,
+    ),
+  );
+
+  @override
   Future<CommentPage> replies(
     String commentId, {
     String? cursor,
@@ -91,6 +125,22 @@ class HttpCommentRepository implements CommentRepository {
     (token) async => MovieComment.fromJson(
       await _client.post(
         'catalogue/movies/$titleId/comments',
+        _content(body, media),
+        bearerToken: token,
+        acceptedStatuses: const {200, 201},
+      ),
+    ),
+  );
+
+  @override
+  Future<MovieComment> createEpisode(
+    String episodeId,
+    String body, {
+    SocialMediaAsset? media,
+  }) => _authorized(
+    (token) async => MovieComment.fromJson(
+      await _client.post(
+        'catalogue/episodes/$episodeId/comments',
         _content(body, media),
         bearerToken: token,
         acceptedStatuses: const {200, 201},
@@ -195,4 +245,85 @@ class HttpCommentRepository implements CommentRepository {
         'mediaId': media.mediaId,
       },
   };
+}
+
+/// Adapts the established comments controller/widget contract to episode
+/// endpoints. Replies, reactions, edits, deletion and reporting stay global
+/// comment operations, exactly as they do for movies.
+class EpisodeCommentRepository implements CommentRepository {
+  const EpisodeCommentRepository(this._delegate);
+
+  final CommentRepository _delegate;
+
+  @override
+  Future<CommentPage> comments(
+    String episodeId, {
+    required CommentSort sort,
+    String? cursor,
+    int limit = 20,
+  }) => _delegate.episodeComments(
+    episodeId,
+    sort: sort,
+    cursor: cursor,
+    limit: limit,
+  );
+
+  @override
+  Future<CommentPage> episodeComments(
+    String episodeId, {
+    required CommentSort sort,
+    String? cursor,
+    int limit = 20,
+  }) => _delegate.episodeComments(
+    episodeId,
+    sort: sort,
+    cursor: cursor,
+    limit: limit,
+  );
+
+  @override
+  Future<MovieComment> create(
+    String episodeId,
+    String body, {
+    SocialMediaAsset? media,
+  }) => _delegate.createEpisode(episodeId, body, media: media);
+
+  @override
+  Future<MovieComment> createEpisode(
+    String episodeId,
+    String body, {
+    SocialMediaAsset? media,
+  }) => _delegate.createEpisode(episodeId, body, media: media);
+
+  @override
+  Future<MovieComment> reply(
+    String commentId,
+    String body, {
+    SocialMediaAsset? media,
+  }) => _delegate.reply(commentId, body, media: media);
+
+  @override
+  Future<MovieComment> edit(
+    String commentId,
+    String body, {
+    bool removeMedia = false,
+  }) => _delegate.edit(commentId, body, removeMedia: removeMedia);
+
+  @override
+  Future<MovieComment> delete(String commentId) => _delegate.delete(commentId);
+
+  @override
+  Future<MovieComment> setLiked(String commentId, {required bool liked}) =>
+      _delegate.setLiked(commentId, liked: liked);
+
+  @override
+  Future<void> report(String commentId, CommentReportReason reason) =>
+      _delegate.report(commentId, reason);
+
+  @override
+  Future<CommentPage> replies(
+    String commentId, {
+    String? cursor,
+    int limit = 10,
+  }) => _delegate.replies(commentId, cursor: cursor, limit: limit);
 }

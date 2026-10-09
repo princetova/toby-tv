@@ -59,7 +59,9 @@ class MovieComment {
 
   factory MovieComment.fromJson(Map<String, dynamic> json) => MovieComment(
     id: json['id'] as String,
-    titleId: json['titleId'] as String,
+    // Existing comments use titleId. Episode comments carry episodeId instead;
+    // the shared controller only needs a stable target identifier.
+    titleId: (json['titleId'] ?? json['episodeId']) as String,
     parentCommentId: json['parentCommentId'] as String?,
     body: json['body'] as String,
     media: json['media'] == null

@@ -53,6 +53,7 @@ export class NotificationService {
         readAt: true,
         createdAt: true,
         titleId: true,
+        episodeId: true,
         commentId: true,
         actor: {
           select: {
@@ -71,6 +72,41 @@ export class NotificationService {
             publicationState: true,
             availableFrom: true,
             availableUntil: true,
+          },
+        },
+        episode: {
+          select: {
+            id: true,
+            episodeNumber: true,
+            publicationState: true,
+            availableFrom: true,
+            availableUntil: true,
+            season: {
+              select: {
+                id: true,
+                seasonNumber: true,
+                publicationState: true,
+                availableFrom: true,
+                availableUntil: true,
+                series: {
+                  select: {
+                    id: true,
+                    slug: true,
+                    kind: true,
+                    publicationState: true,
+                    availableFrom: true,
+                    availableUntil: true,
+                    rightsEvidence: {
+                      select: {
+                        reviewStatus: true,
+                        validFrom: true,
+                        validUntil: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -183,6 +219,7 @@ export class NotificationService {
     readAt: Date | null;
     createdAt: Date;
     titleId: string | null;
+    episodeId: string | null;
     commentId: string | null;
     actor: {
       publicId: string;
@@ -199,6 +236,33 @@ export class NotificationService {
       availableFrom: Date | null;
       availableUntil: Date | null;
     } | null;
+    episode: {
+      id: string;
+      episodeNumber: number;
+      publicationState: string;
+      availableFrom: Date | null;
+      availableUntil: Date | null;
+      season: {
+        id: string;
+        seasonNumber: number;
+        publicationState: string;
+        availableFrom: Date | null;
+        availableUntil: Date | null;
+        series: {
+          id: string;
+          slug: string;
+          kind: string;
+          publicationState: string;
+          availableFrom: Date | null;
+          availableUntil: Date | null;
+          rightsEvidence: readonly {
+            reviewStatus: string;
+            validFrom: Date;
+            validUntil: Date | null;
+          }[];
+        };
+      };
+    } | null;
   }) {
     const actor = row.actor?.user.status === "ACTIVE" ? row.actor : null;
     const now = new Date();
@@ -209,13 +273,15 @@ export class NotificationService {
         row.catalogueTitle.availableFrom <= now) &&
       (!row.catalogueTitle.availableUntil ||
         row.catalogueTitle.availableUntil > now);
+    const episodeVisible = isVisibleEpisode(row.episode, now);
     const actionable =
       row.type === "CHAT_REQUEST_RECEIVED"
         ? row.chatRequest?.status === "PENDING"
         : row.type === "CHAT_REQUEST_ACCEPTED"
           ? row.chatRequest?.status === "ACCEPTED"
           : row.type === "COMMENT_REPLY" || row.type === "COMMENT_LIKE"
-            ? row.comment?.moderationState === "VISIBLE" && titleVisible
+            ? row.comment?.moderationState === "VISIBLE" &&
+              (titleVisible || episodeVisible)
             : row.type === "MESSAGE_RECEIVED"
               ? actor !== null
             : false;
@@ -242,10 +308,17 @@ export class NotificationService {
                   ? "PUBLIC_PROFILE"
                   : row.type === "MESSAGE_RECEIVED"
                     ? "PRIVATE_CONVERSATION"
-                  : "MOVIE_COMMENTS",
+                  : titleVisible
+                    ? "MOVIE_COMMENTS"
+                    : "EPISODE_COMMENTS",
             publicProfileId: actor?.publicId ?? null,
             titleId: row.titleId,
             titleSlug: row.catalogueTitle?.slug ?? null,
+            episodeId: row.episodeId,
+            seriesId: row.episode?.season.series.id ?? null,
+            seriesSlug: row.episode?.season.series.slug ?? null,
+            seasonNumber: row.episode?.season.seasonNumber ?? null,
+            episodeNumber: row.episode?.episodeNumber ?? null,
             commentId: row.commentId,
           }
         : null,
@@ -284,4 +357,57 @@ export class NotificationService {
       404,
     );
   }
+}
+
+function isVisibleEpisode(
+  episode: {
+    publicationState: string;
+    availableFrom: Date | null;
+    availableUntil: Date | null;
+    season: {
+      publicationState: string;
+      availableFrom: Date | null;
+      availableUntil: Date | null;
+      series: {
+        kind: string;
+        publicationState: string;
+        availableFrom: Date | null;
+        availableUntil: Date | null;
+        rightsEvidence: readonly {
+          reviewStatus: string;
+          validFrom: Date;
+          validUntil: Date | null;
+        }[];
+      };
+    };
+  } | null,
+  now: Date,
+): boolean {
+  if (!episode || episode.publicationState !== "PUBLISHED") return false;
+  if (!available(episode.availableFrom, episode.availableUntil, now)) return false;
+  if (episode.season.publicationState !== "PUBLISHED") return false;
+  if (!available(episode.season.availableFrom, episode.season.availableUntil, now)) {
+    return false;
+  }
+  const series = episode.season.series;
+  return (
+    series.kind === "SERIES" &&
+    series.publicationState === "PUBLISHED" &&
+    available(series.availableFrom, series.availableUntil, now) &&
+    series.rightsEvidence.some(
+      (rights) =>
+        rights.reviewStatus === "APPROVED" &&
+        rights.validFrom <= now &&
+        (!rights.validUntil || rights.validUntil > now),
+    )
+  );
+}
+
+function available(
+  availableFrom: Date | null,
+  availableUntil: Date | null,
+  now: Date,
+): boolean {
+  return (!availableFrom || availableFrom <= now) &&
+    (!availableUntil || availableUntil > now);
 }

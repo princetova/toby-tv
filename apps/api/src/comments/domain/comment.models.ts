@@ -1,4 +1,7 @@
 export type CommentSort = 'NEWEST' | 'TOP';
+export type CommentTarget =
+  | { readonly kind: 'MOVIE'; readonly titleId: string }
+  | { readonly kind: 'EPISODE'; readonly episodeId: string };
 export type CommentModerationState = 'VISIBLE' | 'DELETED' | 'MODERATED';
 export type CommentReportReason =
   | 'SPAM'
@@ -15,7 +18,8 @@ export interface CommentAuthor {
 
 export interface ViewerComment {
   readonly id: string;
-  readonly titleId: string;
+  readonly titleId: string | null;
+  readonly episodeId: string | null;
   readonly parentCommentId: string | null;
   readonly body: string;
   readonly media: CommentMediaPresentation | null;
@@ -57,9 +61,9 @@ export interface ViewerProfileContext {
   readonly profileId: string;
 }
 
-export interface CommentTarget {
+export interface CommentRecordTarget {
   readonly id: string;
-  readonly titleId: string;
+  readonly target: CommentTarget;
   readonly profileId: string;
   readonly parentCommentId: string | null;
   readonly moderationState: CommentModerationState;

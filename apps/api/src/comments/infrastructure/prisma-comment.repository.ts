@@ -6,6 +6,7 @@ import { PrismaService } from "../../prisma/prisma.service.js";
 import type {
   CommentPage,
   CommentReportReason,
+  CommentRecordTarget,
   CommentTarget,
   ViewerComment,
   ViewerProfileContext,
@@ -22,6 +23,7 @@ const commentSelect = (viewerProfileId: string) =>
   ({
     id: true,
     titleId: true,
+    episodeId: true,
     parentCommentId: true,
     body: true,
     mediaType: true,
@@ -90,31 +92,58 @@ export class PrismaCommentRepository implements CommentRepository {
     );
   }
 
+  async isVisibleEpisode(episodeId: string, now: Date): Promise<boolean> {
+    return (
+      (await this.prisma.catalogueEpisode.count({
+        where: {
+          id: episodeId,
+          AND: [episodeVisibility(now)],
+        },
+      })) === 1
+    );
+  }
+
   async findVisibleTarget(
     commentId: string,
     now: Date,
-  ): Promise<CommentTarget | null> {
+  ): Promise<CommentRecordTarget | null> {
     return this.prisma.comment.findFirst({
       where: {
         id: commentId,
-        title: { is: { kind: "MOVIE", AND: [viewerTitleVisibility(now)] } },
+        OR: [
+          { title: { is: { kind: "MOVIE", AND: [viewerTitleVisibility(now)] } } },
+          { episode: { is: episodeVisibility(now) } },
+        ],
       },
       select: {
         id: true,
         titleId: true,
+        episodeId: true,
         profileId: true,
         parentCommentId: true,
         moderationState: true,
         mediaType: true,
       },
-    }).then((target) =>
-      target ? { ...target, hasMedia: target.mediaType !== null } : null,
-    );
+    }).then((target) => {
+      if (!target) return null;
+      return {
+        id: target.id,
+        target: target.titleId
+          ? { kind: "MOVIE", titleId: target.titleId }
+          : { kind: "EPISODE", episodeId: target.episodeId! },
+        profileId: target.profileId,
+        parentCommentId: target.parentCommentId,
+        moderationState: target.moderationState,
+        hasMedia: target.mediaType !== null,
+      };
+    });
   }
 
   async listTopLevel(input: ListCommentsInput): Promise<CommentPage> {
     const where = {
-      titleId: input.titleId,
+      ...(input.target.kind === "MOVIE"
+        ? { titleId: input.target.titleId }
+        : { episodeId: input.target.episodeId }),
       parentCommentId: null,
       moderationState: { in: [...readableStates] },
     } satisfies Prisma.CommentWhereInput;
@@ -155,7 +184,7 @@ export class PrismaCommentRepository implements CommentRepository {
   }
 
   async create(input: {
-    readonly titleId: string;
+    readonly target: CommentTarget;
     readonly profileId: string;
     readonly parentCommentId: string | null;
     readonly body: string;
@@ -165,7 +194,9 @@ export class PrismaCommentRepository implements CommentRepository {
     const row = await this.prisma.$transaction(async (transaction) => {
       const created = await transaction.comment.create({
         data: {
-          titleId: input.titleId,
+          ...(input.target.kind === "MOVIE"
+            ? { titleId: input.target.titleId }
+            : { episodeId: input.target.episodeId }),
           profileId: input.profileId,
           parentCommentId: input.parentCommentId,
           body: input.body,
@@ -197,7 +228,9 @@ export class PrismaCommentRepository implements CommentRepository {
             type: "COMMENT_REPLY",
             title: "New reply",
             body: "replied to your comment.",
-            titleId: input.titleId,
+            ...(input.target.kind === "MOVIE"
+              ? { titleId: input.target.titleId }
+              : { episodeId: input.target.episodeId }),
             commentId: created.id,
             deduplicationKey: `comment-reply:${created.id}`,
           },
@@ -278,7 +311,7 @@ export class PrismaCommentRepository implements CommentRepository {
     readonly commentId: string;
     readonly viewerProfileId: string;
     readonly liked: boolean;
-    readonly titleId?: string;
+    readonly target?: CommentTarget;
     readonly notificationRecipientProfileId?: string;
   }): Promise<ViewerComment | null> {
     await this.prisma.$transaction(async (transaction) => {
@@ -297,7 +330,7 @@ export class PrismaCommentRepository implements CommentRepository {
           update: {},
         });
         if (
-          input.titleId &&
+          input.target &&
           input.notificationRecipientProfileId &&
           input.notificationRecipientProfileId !== input.viewerProfileId
         ) {
@@ -311,7 +344,9 @@ export class PrismaCommentRepository implements CommentRepository {
               type: "COMMENT_LIKE",
               title: "Comment liked",
               body: "liked your comment.",
-              titleId: input.titleId,
+              ...(input.target.kind === "MOVIE"
+                ? { titleId: input.target.titleId }
+                : { episodeId: input.target.episodeId }),
               commentId: input.commentId,
               deduplicationKey: `comment-like:${input.viewerProfileId}:${input.commentId}`,
             },
@@ -382,6 +417,7 @@ function mapComment(row: CommentRow, viewerProfileId: string): ViewerComment {
   return {
     id: row.id,
     titleId: row.titleId,
+    episodeId: row.episodeId,
     parentCommentId: row.parentCommentId,
     body: deleted
       ? row.moderationState === "DELETED"
@@ -421,5 +457,30 @@ function mapComment(row: CommentRow, viewerProfileId: string): ViewerComment {
     replyCount: row._count.replies,
     likedByViewer: row.likes.length > 0,
     ownedByViewer: row.profileId === viewerProfileId,
+  };
+}
+
+function episodeVisibility(now: Date): Prisma.CatalogueEpisodeWhereInput {
+  const available = {
+    AND: [
+      { OR: [{ availableFrom: null }, { availableFrom: { lte: now } }] },
+      { OR: [{ availableUntil: null }, { availableUntil: { gt: now } }] },
+    ],
+  };
+  return {
+    publicationState: "PUBLISHED",
+    ...available,
+    season: {
+      is: {
+        publicationState: "PUBLISHED",
+        ...available,
+        series: {
+          is: {
+            kind: "SERIES",
+            AND: [viewerTitleVisibility(now)],
+          },
+        },
+      },
+    },
   };
 }

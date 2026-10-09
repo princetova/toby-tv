@@ -38,6 +38,7 @@ class FakeCommentRepository implements CommentRepository {
   Future<void> Function(String commentId, CommentReportReason reason)? onReport;
 
   final List<(CommentSort, String?)> commentCalls = [];
+  final List<(String, CommentSort, String?)> episodeCommentCalls = [];
   final List<(String, String?)> replyCalls = [];
   final List<(String, String)> createCalls = [];
   final List<SocialMediaAsset?> createMediaCalls = [];
@@ -56,6 +57,17 @@ class FakeCommentRepository implements CommentRepository {
     int limit = 20,
   }) {
     commentCalls.add((sort, cursor));
+    return onComments(sort, cursor);
+  }
+
+  @override
+  Future<CommentPage> episodeComments(
+    String episodeId, {
+    required CommentSort sort,
+    String? cursor,
+    int limit = 20,
+  }) {
+    episodeCommentCalls.add((episodeId, sort, cursor));
     return onComments(sort, cursor);
   }
 
@@ -83,6 +95,13 @@ class FakeCommentRepository implements CommentRepository {
     if (handler == null) throw StateError('create not configured');
     return handler(titleId, body);
   }
+
+  @override
+  Future<MovieComment> createEpisode(
+    String episodeId,
+    String body, {
+    SocialMediaAsset? media,
+  }) => create(episodeId, body, media: media);
 
   @override
   Future<MovieComment> reply(

@@ -23,6 +23,11 @@ export class MovieCommentParamsDto {
   titleId!: string;
 }
 
+export class EpisodeCommentParamsDto {
+  @IsUUID()
+  episodeId!: string;
+}
+
 export class CommentParamsDto {
   @IsUUID()
   commentId!: string;

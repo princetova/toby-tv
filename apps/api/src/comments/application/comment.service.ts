@@ -9,6 +9,7 @@ import type {
   CommentReportReason,
   CommentSort,
   CommentTarget,
+  CommentRecordTarget,
   ViewerProfileContext,
 } from "../domain/comment.models.js";
 import {
@@ -45,9 +46,10 @@ export class CommentService {
     input: CommentPageRequest & { readonly sort: CommentSort },
   ) {
     const viewer = await this.viewer(identity);
-    await this.assertVisibleMovie(titleId);
+    const target: CommentTarget = { kind: 'MOVIE', titleId };
+    await this.assertVisibleTarget(target);
     const page = await this.repository.listTopLevel({
-      titleId,
+      target,
       viewerProfileId: viewer.profileId,
       sort: input.sort,
       limit: input.limit,
@@ -64,6 +66,30 @@ export class CommentService {
     return {
       items: page.items,
       nextCursor: this.nextCursor(page, input.sort, `title:${titleId}`),
+      totalCount: page.totalCount ?? 0,
+    };
+  }
+
+  async listEpisode(
+    identity: FirebaseIdentity,
+    episodeId: string,
+    input: CommentPageRequest & { readonly sort: CommentSort },
+  ) {
+    const viewer = await this.viewer(identity);
+    const target: CommentTarget = { kind: 'EPISODE', episodeId };
+    await this.assertVisibleTarget(target);
+    const page = await this.repository.listTopLevel({
+      target,
+      viewerProfileId: viewer.profileId,
+      sort: input.sort,
+      limit: input.limit,
+      ...(input.cursor
+        ? { afterId: this.decodeCursor(input.cursor, input.sort, `episode:${episodeId}`) }
+        : {}),
+    });
+    return {
+      items: page.items,
+      nextCursor: this.nextCursor(page, input.sort, `episode:${episodeId}`),
       totalCount: page.totalCount ?? 0,
     };
   }
@@ -103,10 +129,29 @@ export class CommentService {
     input: CommentContentInput,
   ) {
     const viewer = await this.viewer(identity);
-    await this.assertVisibleMovie(titleId);
+    const target: CommentTarget = { kind: 'MOVIE', titleId };
+    await this.assertVisibleTarget(target);
     const content = await this.content(input);
     return this.repository.create({
-      titleId,
+      target,
+      profileId: viewer.profileId,
+      parentCommentId: null,
+      body: content.body,
+      media: content.media,
+    });
+  }
+
+  async createEpisode(
+    identity: FirebaseIdentity,
+    episodeId: string,
+    input: CommentContentInput,
+  ) {
+    const viewer = await this.viewer(identity);
+    const target: CommentTarget = { kind: 'EPISODE', episodeId };
+    await this.assertVisibleTarget(target);
+    const content = await this.content(input);
+    return this.repository.create({
+      target,
       profileId: viewer.profileId,
       parentCommentId: null,
       body: content.body,
@@ -124,7 +169,7 @@ export class CommentService {
     if (target.moderationState !== "VISIBLE") this.commentUnavailable();
     const content = await this.content(input);
     return this.repository.create({
-      titleId: target.titleId,
+      target: target.target,
       profileId: viewer.profileId,
       parentCommentId: target.parentCommentId ?? target.id,
       body: content.body,
@@ -178,7 +223,7 @@ export class CommentService {
       commentId,
       viewerProfileId: viewer.profileId,
       liked,
-      titleId: target.titleId,
+      target: target.target,
       notificationRecipientProfileId: target.profileId,
     });
     if (!updated) this.commentUnavailable();
@@ -223,7 +268,7 @@ export class CommentService {
     return viewer;
   }
 
-  private async target(commentId: string): Promise<CommentTarget> {
+  private async target(commentId: string): Promise<CommentRecordTarget> {
     const target = await this.repository.findVisibleTarget(
       commentId,
       new Date(),
@@ -232,11 +277,14 @@ export class CommentService {
     return target;
   }
 
-  private async assertVisibleMovie(titleId: string): Promise<void> {
-    if (!(await this.repository.isVisibleMovie(titleId, new Date()))) {
+  private async assertVisibleTarget(target: CommentTarget): Promise<void> {
+    const visible = target.kind === 'MOVIE'
+      ? await this.repository.isVisibleMovie(target.titleId, new Date())
+      : await this.repository.isVisibleEpisode(target.episodeId, new Date());
+    if (!visible) {
       throw new ApiHttpException(
         "CONTENT_NOT_AVAILABLE",
-        "This title is not available.",
+        "This content is not available.",
         404,
       );
     }
