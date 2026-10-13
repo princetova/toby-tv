@@ -301,7 +301,7 @@ describe('Admin comment reports', () => {
         typeof op === 'function' ? op(tx) : Promise.all(op),
     } as unknown as PrismaService);
     await repository.listTopLevel({
-      titleId: other,
+      target: { kind: 'MOVIE', titleId: other },
       viewerProfileId: 'fixture',
       sort: 'NEWEST',
       limit: 20,

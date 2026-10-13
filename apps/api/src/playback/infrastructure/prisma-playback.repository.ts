@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { viewerTitleVisibility } from '../../catalogue/infrastructure/catalogue-visibility.js';
+import {
+  viewerEpisodeVisibility,
+  viewerTitleVisibility,
+} from '../../catalogue/infrastructure/catalogue-visibility.js';
 import type {
   FindPlayableContentInput,
   PlayableContent,
@@ -105,15 +108,7 @@ export class PrismaPlaybackRepository implements PlaybackRepository {
         id: input.episodeId!,
         playbackProvider: 'MUX',
         protectedPlaybackRef: { not: null },
-        AND: [publicationWindow(input.now)],
-        season: {
-          AND: [publicationWindow(input.now)],
-          seriesId: input.titleId,
-          series: {
-            kind: 'SERIES',
-            AND: [viewerTitleVisibility(input.now)],
-          },
-        },
+        AND: [viewerEpisodeVisibility(input.now, input.titleId)],
       },
       select: {
         id: true,

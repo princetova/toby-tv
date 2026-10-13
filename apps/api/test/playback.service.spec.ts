@@ -504,12 +504,12 @@ function finalEpisodeQueryChecks(
   expect(options.where).toMatchObject({
     playbackProvider: 'MUX',
     protectedPlaybackRef: { not: null },
-    season: { seriesId: expectedTitleId },
   });
   expect(options.where.AND[0]).toMatchObject({
     publicationState: 'PUBLISHED',
+    season: { seriesId: expectedTitleId },
   });
-  expect(options.where.season.AND[0]).toMatchObject({
+  expect(options.where.AND[0].season).toMatchObject({
     publicationState: 'PUBLISHED',
   });
   expect(options.select.mediaIngestionJobs.where).toEqual({

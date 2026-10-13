@@ -1,6 +1,9 @@
 import { Injectable } from "@nestjs/common";
 
-import { viewerTitleVisibility } from "../../catalogue/infrastructure/catalogue-visibility.js";
+import {
+  viewerEpisodeVisibility,
+  viewerTitleVisibility,
+} from "../../catalogue/infrastructure/catalogue-visibility.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
 import type {
@@ -398,7 +401,6 @@ export class PrismaCommentRepository implements CommentRepository {
     return row ? mapComment(row, viewerProfileId) : null;
   }
 }
-
 function page(
   rows: readonly CommentRow[],
   limit: number,
@@ -411,7 +413,6 @@ function page(
     ...(totalCount === undefined ? {} : { totalCount }),
   };
 }
-
 function mapComment(row: CommentRow, viewerProfileId: string): ViewerComment {
   const deleted = row.moderationState !== "VISIBLE";
   return {
@@ -461,26 +462,5 @@ function mapComment(row: CommentRow, viewerProfileId: string): ViewerComment {
 }
 
 function episodeVisibility(now: Date): Prisma.CatalogueEpisodeWhereInput {
-  const available = {
-    AND: [
-      { OR: [{ availableFrom: null }, { availableFrom: { lte: now } }] },
-      { OR: [{ availableUntil: null }, { availableUntil: { gt: now } }] },
-    ],
-  };
-  return {
-    publicationState: "PUBLISHED",
-    ...available,
-    season: {
-      is: {
-        publicationState: "PUBLISHED",
-        ...available,
-        series: {
-          is: {
-            kind: "SERIES",
-            AND: [viewerTitleVisibility(now)],
-          },
-        },
-      },
-    },
-  };
+  return viewerEpisodeVisibility(now);
 }
