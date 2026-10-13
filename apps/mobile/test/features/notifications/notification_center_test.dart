@@ -9,6 +9,8 @@ import 'package:toby_tv/features/notifications/data/notification_repository.dart
 import 'package:toby_tv/features/notifications/domain/notification_models.dart';
 import 'package:toby_tv/features/notifications/presentation/notification_bell.dart';
 import 'package:toby_tv/features/notifications/presentation/notifications_screen.dart';
+import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dart';
+import 'package:toby_tv/features/catalogue/presentation/series_details_screen.dart';
 import 'package:toby_tv/features/messaging/application/message_controller.dart';
 import 'package:toby_tv/features/profile/presentation/widgets/profile_avatar.dart';
 
@@ -219,6 +221,93 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'release notifications use TOBY TV branding and count as unread',
+    (tester) async {
+      final repository = FakeNotificationRepository()
+        ..count = 1
+        ..pages = {
+          null: NotificationPage(
+            items: [
+              notice(
+                'release',
+                type: TobyNotificationType.titleReleased,
+                title: 'The Crown is now available',
+                body: 'You asked us to remind you. The Crown is now available.',
+                action: const NotificationAction(
+                  kind: NotificationActionKind.seriesDetails,
+                  titleSlug: 'the-crown',
+                ),
+              ),
+            ],
+          ),
+        };
+      await tester.pumpWidget(
+        _app(repository, const NotificationsScreen(profileId: _ownerA)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('The Crown is now available'), findsOneWidget);
+      expect(find.textContaining('You asked us to remind you'), findsOneWidget);
+      expect(
+        find.image(const AssetImage('assets/branding/toby_tv_monogram.png')),
+        findsOneWidget,
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(NotificationsScreen)),
+      );
+      expect(
+        container.read(notificationCenterProvider(_ownerA)).unreadCount,
+        1,
+      );
+    },
+  );
+
+  testWidgets(
+    'release notifications open the matching movie or series details',
+    (tester) async {
+      for (final (type, action, expected) in [
+        (
+          TobyNotificationType.titleReleased,
+          const NotificationAction(
+            kind: NotificationActionKind.movieDetails,
+            titleSlug: 'the-movie',
+          ),
+          MovieDetailsScreen,
+        ),
+        (
+          TobyNotificationType.titleReleased,
+          const NotificationAction(
+            kind: NotificationActionKind.seriesDetails,
+            titleSlug: 'the-series',
+          ),
+          SeriesDetailsScreen,
+        ),
+      ]) {
+        final repository = FakeNotificationRepository()
+          ..pages = {
+            null: NotificationPage(
+              items: [
+                notice(
+                  'release-${action.titleSlug}',
+                  type: type,
+                  title: 'Released',
+                  action: action,
+                ),
+              ],
+            ),
+          };
+        await tester.pumpWidget(
+          _app(repository, const NotificationsScreen(profileId: _ownerA)),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Released'));
+        await tester.pump();
+        expect(find.byType(expected), findsOneWidget);
+      }
+    },
+  );
 
   testWidgets('member notifications use unboxed rows and borderless avatars', (
     tester,

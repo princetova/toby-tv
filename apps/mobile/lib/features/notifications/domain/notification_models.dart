@@ -5,6 +5,7 @@ enum TobyNotificationType {
   commentLike,
   systemAnnouncement,
   messageReceived,
+  titleReleased,
 }
 
 enum NotificationActionKind {
@@ -13,6 +14,8 @@ enum NotificationActionKind {
   movieComments,
   episodeComments,
   privateConversation,
+  movieDetails,
+  seriesDetails,
 }
 
 class NotificationActor {
@@ -75,6 +78,7 @@ class TobyNotification {
         'COMMENT_LIKE' => TobyNotificationType.commentLike,
         'SYSTEM_ANNOUNCEMENT' => TobyNotificationType.systemAnnouncement,
         'MESSAGE_RECEIVED' => TobyNotificationType.messageReceived,
+        'TITLE_RELEASED' => TobyNotificationType.titleReleased,
         _ => throw const FormatException('Unknown notification type.'),
       },
       title: json['title'] as String,
@@ -98,6 +102,8 @@ class TobyNotification {
                 'EPISODE_COMMENTS' => NotificationActionKind.episodeComments,
                 'PRIVATE_CONVERSATION' =>
                   NotificationActionKind.privateConversation,
+                'MOVIE_DETAILS' => NotificationActionKind.movieDetails,
+                'SERIES_DETAILS' => NotificationActionKind.seriesDetails,
                 _ => throw const FormatException(
                   'Unknown notification action.',
                 ),

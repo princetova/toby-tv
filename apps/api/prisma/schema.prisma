@@ -111,6 +111,7 @@ enum NotificationType {
   COMMENT_LIKE
   SYSTEM_ANNOUNCEMENT
   MESSAGE_RECEIVED
+  TITLE_RELEASED
 }
 
 enum PrivateMessageType {

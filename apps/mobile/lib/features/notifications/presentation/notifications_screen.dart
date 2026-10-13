@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../catalogue/presentation/movie_details_screen.dart';
+import '../../catalogue/presentation/series_details_screen.dart';
 import '../../catalogue/presentation/episode_information_screen.dart';
 import '../../chat_requests/presentation/chat_requests_screen.dart';
 import '../../profile/presentation/public_profile_screen.dart';
@@ -148,6 +149,14 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         MaterialPageRoute<void>(
           builder: (_) => MovieDetailsScreen(slug: action.titleSlug!),
         ),
+      NotificationActionKind.movieDetails when action.titleSlug != null =>
+        MaterialPageRoute<void>(
+          builder: (_) => MovieDetailsScreen(slug: action.titleSlug!),
+        ),
+      NotificationActionKind.seriesDetails when action.titleSlug != null =>
+        MaterialPageRoute<void>(
+          builder: (_) => SeriesDetailsScreen(slug: action.titleSlug!),
+        ),
       NotificationActionKind.episodeComments
           when action.seriesId != null &&
               action.seriesSlug != null &&
@@ -182,7 +191,9 @@ class _NotificationTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final actor = item.actor;
-    final system = item.type == TobyNotificationType.systemAnnouncement;
+    final system =
+        item.type == TobyNotificationType.systemAnnouncement ||
+        item.type == TobyNotificationType.titleReleased;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: item.read

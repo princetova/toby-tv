@@ -72,6 +72,13 @@ export class NotificationService {
             publicationState: true,
             availableFrom: true,
             availableUntil: true,
+            rightsEvidence: {
+              select: {
+                reviewStatus: true,
+                validFrom: true,
+                validUntil: true,
+              },
+            },
           },
         },
         episode: {
@@ -235,6 +242,11 @@ export class NotificationService {
       publicationState: string;
       availableFrom: Date | null;
       availableUntil: Date | null;
+      rightsEvidence: readonly {
+        reviewStatus: string;
+        validFrom: Date;
+        validUntil: Date | null;
+      }[];
     } | null;
     episode: {
       id: string;
@@ -273,6 +285,9 @@ export class NotificationService {
         row.catalogueTitle.availableFrom <= now) &&
       (!row.catalogueTitle.availableUntil ||
         row.catalogueTitle.availableUntil > now);
+    const releasedTitleVisible =
+      row.type === "TITLE_RELEASED" &&
+      isVisibleReleasedTitle(row.catalogueTitle, now);
     const episodeVisible = isVisibleEpisode(row.episode, now);
     const actionable =
       row.type === "CHAT_REQUEST_RECEIVED"
@@ -282,6 +297,8 @@ export class NotificationService {
           : row.type === "COMMENT_REPLY" || row.type === "COMMENT_LIKE"
             ? row.comment?.moderationState === "VISIBLE" &&
               (titleVisible || episodeVisible)
+            : row.type === "TITLE_RELEASED"
+              ? releasedTitleVisible
             : row.type === "MESSAGE_RECEIVED"
               ? actor !== null
             : false;
@@ -302,7 +319,11 @@ export class NotificationService {
       action: actionable
         ? {
             kind:
-              row.type === "CHAT_REQUEST_RECEIVED"
+              row.type === "TITLE_RELEASED"
+                ? row.catalogueTitle?.kind === "SERIES"
+                  ? "SERIES_DETAILS"
+                  : "MOVIE_DETAILS"
+                : row.type === "CHAT_REQUEST_RECEIVED"
                 ? "CHAT_REQUESTS"
                 : row.type === "CHAT_REQUEST_ACCEPTED"
                   ? "PUBLIC_PROFILE"
@@ -357,6 +378,32 @@ export class NotificationService {
       404,
     );
   }
+}
+
+function isVisibleReleasedTitle(
+  title: {
+    publicationState: string;
+    availableFrom: Date | null;
+    availableUntil: Date | null;
+    rightsEvidence: readonly {
+      reviewStatus: string;
+      validFrom: Date;
+      validUntil: Date | null;
+    }[];
+  } | null,
+  now: Date,
+): boolean {
+  return Boolean(
+    title &&
+      title.publicationState === "PUBLISHED" &&
+      available(title.availableFrom, title.availableUntil, now) &&
+      title.rightsEvidence.some(
+        (rights) =>
+          rights.reviewStatus === "APPROVED" &&
+          rights.validFrom <= now &&
+          (!rights.validUntil || rights.validUntil > now),
+      ),
+  );
 }
 
 function isVisibleEpisode(

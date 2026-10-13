@@ -454,6 +454,7 @@ export class AdminService {
             maturityRating: true,
             runtimeMinutes: true,
             publicationState: true,
+            comingSoonEnabled: true,
             availableFrom: true,
             availableUntil: true,
             playbackProvider: true,
@@ -516,11 +517,19 @@ export class AdminService {
             );
           }
         }
-        return tx.catalogueTitle.update({
+        const published = await tx.catalogueTitle.update({
           where: { id: titleId },
           data: { publicationState: "PUBLISHED", publishedAt: now },
           select: { id: true, publicationState: true, publishedAt: true },
         });
+        if (title.comingSoonEnabled) {
+          await this.createComingSoonReleaseNotifications(
+            tx,
+            titleId,
+            title.title,
+          );
+        }
+        return published;
       },
     );
   }
@@ -871,6 +880,55 @@ export class AdminService {
       default:
         return "Approve the title before publishing.";
     }
+  }
+
+  /**
+   * Publish and consume each active reminder in the existing transaction. A
+   * failed publication cannot leak a notification, while the unique key keeps
+   * a retry from creating a duplicate row.
+   */
+  private async createComingSoonReleaseNotifications(
+    tx: Prisma.TransactionClient,
+    titleId: string,
+    title: string,
+  ): Promise<void> {
+    const reminders = await tx.comingSoonReminder.findMany({
+      where: {
+        titleId,
+        profile: {
+          user: {
+            status: "ACTIVE",
+            emailVerifiedAt: { not: null },
+          },
+        },
+      },
+      select: { profileId: true },
+    });
+    const heading = this.notificationText(`${title} is now available`, 120);
+    const body = this.notificationText(
+      `You asked us to remind you. ${title} is now available on TOBY TV.`,
+      300,
+    );
+    if (reminders.length > 0) {
+      await tx.notification.createMany({
+        data: reminders.map((reminder) => ({
+          recipientProfileId: reminder.profileId,
+          type: "TITLE_RELEASED" as const,
+          title: heading,
+          body,
+          titleId,
+          deduplicationKey: `title-released:${titleId}:${reminder.profileId}`,
+        })),
+        skipDuplicates: true,
+      });
+    }
+    await tx.comingSoonReminder.deleteMany({ where: { titleId } });
+  }
+
+  private notificationText(value: string, maximumLength: number): string {
+    return value.length <= maximumLength
+      ? value
+      : `${value.slice(0, maximumLength - 1).trimEnd()}…`;
   }
 
   private async mutateWithAudit<T>(

@@ -60,6 +60,7 @@ function row(overrides: Record<string, unknown> = {}) {
       publicationState: "PUBLISHED",
       availableFrom: null,
       availableUntil: null,
+      rightsEvidence: [],
     },
     episode: null,
     ...overrides,
@@ -232,6 +233,48 @@ describe("Notification Center V1", () => {
       }),
     );
   });
+
+  it.each([
+    ["MOVIE", "MOVIE_DETAILS"],
+    ["SERIES", "SERIES_DETAILS"],
+  ] as const)(
+    "presents an actionable released %s notification without an actor",
+    async (kind, actionKind) => {
+      const { service } = setup([
+        row({
+          type: "TITLE_RELEASED",
+          title: "The Crown is now available",
+          body: "You asked us to remind you.",
+          actor: null,
+          comment: null,
+          catalogueTitle: {
+            slug: "the-crown",
+            kind,
+            publicationState: "PUBLISHED",
+            availableFrom: null,
+            availableUntil: null,
+            rightsEvidence: [
+              {
+                reviewStatus: "APPROVED",
+                validFrom: new Date("2026-01-01T00:00:00Z"),
+                validUntil: null,
+              },
+            ],
+          },
+        }),
+      ]);
+
+      expect((await service.list(identity, { limit: 20 })).items[0]).toEqual(
+        expect.objectContaining({
+          actor: null,
+          action: expect.objectContaining({
+            kind: actionKind,
+            titleSlug: "the-crown",
+          }),
+        }),
+      );
+    },
+  );
 
   it("uses a separate recipient-scoped unread count without loading the feed", async () => {
     const { service, tx } = setup();
