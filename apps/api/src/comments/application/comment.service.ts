@@ -301,7 +301,7 @@ export class CommentService {
   }
 
   private assertOwner(
-    target: CommentTarget,
+    target: CommentRecordTarget,
     viewer: ViewerProfileContext,
   ): void {
     if (target.profileId !== viewer.profileId) {
