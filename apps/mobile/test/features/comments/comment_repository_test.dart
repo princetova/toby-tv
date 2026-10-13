@@ -6,9 +6,43 @@ import 'package:http/testing.dart';
 import 'package:toby_tv/features/auth/data/auth_api_client.dart';
 import 'package:toby_tv/features/auth/data/firebase_auth_gateway.dart';
 import 'package:toby_tv/features/comments/data/comment_repository.dart';
+import 'package:toby_tv/features/comments/domain/comment_models.dart';
 import 'package:toby_tv/features/social_media/domain/social_media_asset.dart';
 
 void main() {
+  test('episode comments request the episode endpoint', () async {
+    final client = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(
+        request.url.path,
+        '/api/v1/catalogue/episodes/episode-1/comments',
+      );
+      expect(request.url.queryParameters, {
+        'sort': 'NEWEST',
+        'limit': '20',
+      });
+      return http.Response(
+        jsonEncode({'items': [], 'totalCount': 0}),
+        200,
+      );
+    });
+    final repository = HttpCommentRepository(
+      AuthApiClient(
+        client: client,
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      _FirebaseFixture(),
+    );
+
+    final page = await repository.episodeComments(
+      'episode-1',
+      sort: CommentSort.newest,
+    );
+
+    expect(page.items, isEmpty);
+    expect(page.totalCount, 0);
+  });
+
   test(
     'media comment sends identity only and parses canonical server media',
     () async {

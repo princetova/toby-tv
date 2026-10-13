@@ -8,7 +8,6 @@ import '../../profile/presentation/public_profile_screen.dart';
 import '../../social_media/domain/social_media_asset.dart';
 import '../../social_media/presentation/social_media_picker.dart';
 import '../application/comment_controller.dart';
-import '../data/comment_repository.dart';
 import '../domain/comment_models.dart';
 
 class MovieCommentsSection extends ConsumerStatefulWidget {
@@ -162,20 +161,17 @@ class EpisodeCommentsSection extends ConsumerWidget {
   final String episodeId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final repository = ref.watch(commentRepositoryProvider);
-    return ProviderScope(
-      overrides: [
-        commentRepositoryProvider.overrideWithValue(
-          EpisodeCommentRepository(repository),
-        ),
-      ],
-      child: MovieCommentsSection(
-        titleId: episodeId,
-        semanticLabel: 'Episode comments',
-      ),
-    );
-  }
+  Widget build(BuildContext context, WidgetRef ref) => ProviderScope(
+    overrides: [
+      movieCommentsProvider(
+        episodeId,
+      ).overrideWith(() => EpisodeCommentsController(episodeId)),
+    ],
+    child: MovieCommentsSection(
+      titleId: episodeId,
+      semanticLabel: 'Episode comments',
+    ),
+  );
 }
 
 enum _CommentsPhase { loading, error, loaded }

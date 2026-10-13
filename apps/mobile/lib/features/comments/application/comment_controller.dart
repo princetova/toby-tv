@@ -119,6 +119,9 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
   MovieCommentsController(this.titleId);
 
   final String titleId;
+  /// Episode threads share all comment mutations after creation, but their
+  /// initial list and create calls must use the episode-specific endpoints.
+  bool get isEpisodeThread => false;
   late CommentRepository _repository;
   final Map<String, Future<CommentPage>> _activePages = {};
   final Map<String, Future<void>> _activeMutations = {};
@@ -228,7 +231,9 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
   }
 
   Future<void> _post(String body, SocialMediaAsset? media) async {
-    final confirmed = await _repository.create(titleId, body, media: media);
+    final confirmed = isEpisodeThread
+        ? await _repository.createEpisode(titleId, body, media: media)
+        : await _repository.create(titleId, body, media: media);
     final current = state.value;
     if (current == null) return;
     state = AsyncData(
@@ -503,14 +508,25 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
     final active = _activePages[key];
     if (active != null) return active;
     late final Future<CommentPage> request;
-    request = _repository
-        .comments(titleId, sort: sort, cursor: cursor)
+    request = (isEpisodeThread
+            ? _repository.episodeComments(titleId, sort: sort, cursor: cursor)
+            : _repository.comments(titleId, sort: sort, cursor: cursor))
         .whenComplete(() {
           if (identical(_activePages[key], request)) _activePages.remove(key);
         });
     _activePages[key] = request;
     return request;
   }
+}
+
+/// Uses the same comment state and global comment mutations as movies, while
+/// routing only the episode-scoped list/create operations to their dedicated
+/// API endpoints.
+class EpisodeCommentsController extends MovieCommentsController {
+  EpisodeCommentsController(super.episodeId);
+
+  @override
+  bool get isEpisodeThread => true;
 }
 
 MovieComment? _find(MovieCommentsState state, String commentId) {
