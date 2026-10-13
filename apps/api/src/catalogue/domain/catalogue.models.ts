@@ -79,6 +79,19 @@ export interface CatalogueBrowseResult {
   readonly hasMore: boolean;
 }
 
+export interface ComingSoonTitle {
+  readonly id: string;
+  readonly kind: CatalogueKind;
+  readonly title: string;
+  readonly slug: string;
+  readonly synopsis: string;
+  readonly releaseAt: Date | null;
+  readonly releaseMessage: string | null;
+  readonly artworkRef: string | null;
+  readonly artworkExpiresAt: Date | null;
+  readonly reminded: boolean;
+}
+
 export interface PublicationWindow {
   readonly publicationState: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
   readonly availableFrom: Date | null;

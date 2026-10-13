@@ -220,6 +220,16 @@ class _AdminTitleEditorScreenState
                       },
                     ),
                     const SizedBox(height: AppSpacing.extraLarge),
+                    _ComingSoonPanel(
+                      title: title,
+                      editable: widget.role != AdminRole.rightsReviewer,
+                      onSave: (input) => _run(
+                        () => ref
+                            .read(adminRepositoryProvider)
+                            .updateComingSoon(title.id, input),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.extraLarge),
                     if (title.kind == 'SERIES') ...[
                       AdminSeriesPanel(
                         title: title,
@@ -599,6 +609,125 @@ class _MetadataPanelState extends State<_MetadataPanel> {
     ),
   );
 }
+
+class _ComingSoonPanel extends StatefulWidget {
+  const _ComingSoonPanel({
+    required this.title,
+    required this.editable,
+    required this.onSave,
+  });
+
+  final AdminTitleDetail title;
+  final bool editable;
+  final Future<void> Function(Map<String, dynamic>) onSave;
+
+  @override
+  State<_ComingSoonPanel> createState() => _ComingSoonPanelState();
+}
+
+class _ComingSoonPanelState extends State<_ComingSoonPanel> {
+  late bool _enabled;
+  late final TextEditingController _releaseAt;
+  late final TextEditingController _message;
+
+  @override
+  void initState() {
+    super.initState();
+    _enabled = widget.title.comingSoonEnabled;
+    _releaseAt = TextEditingController(
+      text: widget.title.comingSoonReleaseAt?.toUtc().toIso8601String() ?? '',
+    );
+    _message = TextEditingController(
+      text: widget.title.comingSoonMessage ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _releaseAt.dispose();
+    _message.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canConfigure =
+        widget.editable &&
+        widget.title.state != 'PUBLISHED' &&
+        widget.title.state != 'ARCHIVED';
+    return _Panel(
+      title: 'Coming Soon',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            widget.title.state == 'PUBLISHED'
+                ? 'This title is already published and will not appear in Coming Soon.'
+                : _enabled
+                ? 'This title is scheduled for the viewer Coming Soon feed.'
+                : 'This title is not listed in the viewer Coming Soon feed.',
+            style: TextStyle(color: context.tobyColors.secondaryText),
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('List as Coming Soon'),
+            subtitle: const Text('Shown to viewers before normal publication.'),
+            value: _enabled,
+            onChanged: !canConfigure
+                ? null
+                : (value) => setState(() => _enabled = value),
+          ),
+          if (_enabled) ...[
+            _Field(
+              controller: _releaseAt,
+              label: 'Expected release (optional ISO 8601)',
+              enabled: widget.editable,
+              required: false,
+            ),
+            _Field(
+              controller: _message,
+              label: 'Display message (optional)',
+              enabled: widget.editable,
+              required: false,
+              maxLines: 2,
+            ),
+          ],
+          if (canConfigure)
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                onPressed: () {
+                  final releaseText = _releaseAt.text.trim();
+                  if (releaseText.isNotEmpty &&
+                      DateTime.tryParse(releaseText) == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Enter a valid ISO 8601 release date.'),
+                      ),
+                    );
+                    return;
+                  }
+                  widget.onSave({
+                    'enabled': _enabled,
+                    'expectedReleaseAt': _enabled && releaseText.isNotEmpty
+                        ? DateTime.parse(releaseText).toUtc().toIso8601String()
+                        : null,
+                    'message': _enabled && _message.text.trim().isNotEmpty
+                        ? _message.text.trim()
+                        : null,
+                  });
+                },
+                icon: const Icon(Icons.save_outlined),
+                label: const Text('Save Coming Soon'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _RightsPanel extends StatelessWidget {
   const _RightsPanel({
     required this.title,

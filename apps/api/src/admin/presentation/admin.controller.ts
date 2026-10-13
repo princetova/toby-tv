@@ -27,6 +27,7 @@ import {
   AdminTitleIdDto,
   ReviewDecisionDto,
   UpdateCatalogueMetadataDto,
+  UpdateComingSoonDto,
   UpsertRightsEvidenceDto,
 } from "./admin.dto.js";
 import { AdminGuard } from "./admin.guard.js";
@@ -78,6 +79,15 @@ export class AdminController {
     @Body() input: UpdateCatalogueMetadataDto,
   ) {
     return this.adminService.updateMetadata(actor, params.titleId, input);
+  }
+
+  @Patch("catalogue/:titleId/coming-soon")
+  updateComingSoon(
+    @CurrentAdmin() actor: AdminIdentity,
+    @Param() params: AdminTitleIdDto,
+    @Body() input: UpdateComingSoonDto,
+  ) {
+    return this.adminService.updateComingSoon(actor, params.titleId, input);
   }
 
   @Post("catalogue/:titleId/rights-evidence")

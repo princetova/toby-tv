@@ -406,6 +406,12 @@ class _FakeAdminRepository implements AdminRepository {
   ) async {}
 
   @override
+  Future<void> updateComingSoon(
+    String titleId,
+    Map<String, dynamic> input,
+  ) async {}
+
+  @override
   Future<AdminMediaUploadSession> createMediaIngestion(String titleId) =>
       throw UnimplementedError();
 

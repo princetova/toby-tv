@@ -21,6 +21,7 @@ import type {
   CreateCatalogueTitleDto,
   ReviewDecisionDto,
   UpdateCatalogueMetadataDto,
+  UpdateComingSoonDto,
   UpsertRightsEvidenceDto,
 } from "../presentation/admin.dto.js";
 
@@ -259,6 +260,55 @@ export class AdminService {
         return updated;
       },
       { fields: Object.keys(input) },
+    );
+  }
+
+  async updateComingSoon(
+    actor: AdminIdentity,
+    titleId: string,
+    input: UpdateComingSoonDto,
+  ) {
+    this.require(actor, "EDIT_CATALOGUE");
+    const releaseAt = input.expectedReleaseAt
+      ? new Date(input.expectedReleaseAt)
+      : null;
+    if (releaseAt && !Number.isFinite(releaseAt.getTime())) {
+      throw new ApiHttpException(
+        "INVALID_RELEASE_DATE",
+        "Enter a valid expected release date.",
+        400,
+      );
+    }
+    const message = input.message?.trim() || null;
+    return this.mutateWithAudit(
+      actor,
+      titleId,
+      input.enabled ? "COMING_SOON_ENABLED" : "COMING_SOON_DISABLED",
+      async (tx) => {
+        const title = await tx.catalogueTitle.findUnique({
+          where: { id: titleId },
+          select: { publicationState: true },
+        });
+        if (!title) this.notFound();
+        if (title.publicationState === "ARCHIVED") {
+          this.conflict("Archived titles cannot be listed as coming soon.");
+        }
+        return tx.catalogueTitle.update({
+          where: { id: titleId },
+          data: {
+            comingSoonEnabled: input.enabled,
+            comingSoonReleaseAt: input.enabled ? releaseAt : null,
+            comingSoonMessage: input.enabled ? message : null,
+          },
+          select: {
+            id: true,
+            comingSoonEnabled: true,
+            comingSoonReleaseAt: true,
+            comingSoonMessage: true,
+          },
+        });
+      },
+      { enabled: input.enabled, hasReleaseDate: releaseAt !== null },
     );
   }
 

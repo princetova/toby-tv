@@ -20,6 +20,7 @@ import type {
   CatalogueGenre,
   CatalogueSeasonSummary,
   CatalogueSummary,
+  ComingSoonTitle,
 } from '../domain/catalogue.models.js';
 import type { CatalogueRepository } from '../domain/catalogue.ports.js';
 
@@ -49,6 +50,8 @@ const titleSelect = {
   rightsSourceUrl: true,
   availableFrom: true,
   availableUntil: true,
+  comingSoonReleaseAt: true,
+  comingSoonMessage: true,
   customArtwork: {
     select: { type: true, publicRef: true },
   },
@@ -259,6 +262,99 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
     return row
       ? mapEpisode(row, seasonNumber, this.muxSigner, this.config, now)
       : null;
+  }
+
+  async comingSoon(
+    firebaseUid: string,
+    now: Date,
+  ): Promise<readonly ComingSoonTitle[]> {
+    const profile = await this.prisma.viewingProfile.findFirst({
+      where: {
+        user: {
+          firebaseUid,
+          status: 'ACTIVE',
+          emailVerifiedAt: { not: null },
+        },
+      },
+      select: { id: true },
+    });
+    if (!profile) return [];
+    const rows = await this.prisma.catalogueTitle.findMany({
+      where: {
+        comingSoonEnabled: true,
+        publicationState: { notIn: ['PUBLISHED', 'ARCHIVED'] },
+      },
+      orderBy: [
+        { comingSoonReleaseAt: { sort: 'asc', nulls: 'last' } },
+        { title: 'asc' },
+        { id: 'asc' },
+      ],
+      take: 50,
+      select: {
+        ...titleSelect,
+        comingSoonReminders: {
+          where: { profileId: profile.id },
+          select: { profileId: true },
+        },
+      },
+    });
+    return rows.map((row) => {
+      const mapped = mapTitle(row, this.muxSigner, this.config, now);
+      return {
+        id: mapped.id,
+        kind: mapped.kind,
+        title: mapped.title,
+        slug: mapped.slug,
+        synopsis: mapped.synopsis,
+        releaseAt: row.comingSoonReleaseAt,
+        releaseMessage: row.comingSoonMessage,
+        artworkRef: mapped.backdropRef ?? mapped.posterRef,
+        artworkExpiresAt:
+          mapped.backdropRef != null
+            ? mapped.backdropArtworkExpiresAt
+            : mapped.posterArtworkExpiresAt,
+        reminded: row.comingSoonReminders.length > 0,
+      };
+    });
+  }
+
+  async setComingSoonReminder(
+    firebaseUid: string,
+    titleId: string,
+    enabled: boolean,
+  ): Promise<boolean> {
+    const profile = await this.prisma.viewingProfile.findFirst({
+      where: {
+        user: {
+          firebaseUid,
+          status: 'ACTIVE',
+          emailVerifiedAt: { not: null },
+        },
+      },
+      select: { id: true },
+    });
+    if (!profile) return false;
+    const title = await this.prisma.catalogueTitle.findFirst({
+      where: {
+        id: titleId,
+        comingSoonEnabled: true,
+        publicationState: { notIn: ['PUBLISHED', 'ARCHIVED'] },
+      },
+      select: { id: true },
+    });
+    if (!title) return false;
+    if (enabled) {
+      await this.prisma.comingSoonReminder.upsert({
+        where: { profileId_titleId: { profileId: profile.id, titleId } },
+        create: { profileId: profile.id, titleId },
+        update: {},
+      });
+    } else {
+      await this.prisma.comingSoonReminder.deleteMany({
+        where: { profileId: profile.id, titleId },
+      });
+    }
+    return true;
   }
 
   private async findTitle(

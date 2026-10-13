@@ -6,6 +6,7 @@ import '../../../design_system/components/surfaces/toby_presentation.dart';
 import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../product/application/coming_soon_controller.dart';
+import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
 
 class ComingSoonScreen extends ConsumerWidget {
   const ComingSoonScreen({super.key});
@@ -48,7 +49,7 @@ class ComingSoonScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: AppSpacing.small),
                           Text(
-                            'Dates and availability remain subject to rights and publication approval.',
+                            'Stay up to date with the next releases announced by TOBY TV.',
                             style: TextStyle(
                               color: context.tobyColors.subduedText,
                             ),
@@ -94,10 +95,20 @@ class _UpcomingCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        AspectRatio(
+          aspectRatio: CatalogueArtworkVariant.backdrop.aspectRatio,
+          child: CatalogueArtwork(
+            reference: title.artworkRef,
+            expiresAt: title.artworkExpiresAt,
+            variant: CatalogueArtworkVariant.backdrop,
+            borderRadius: AppRadius.medium,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.medium),
         Text(title.title, style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: AppSpacing.small),
         Text(
-          '${title.status} • ${title.releaseLabel}',
+          '${title.kind == 'SERIES' ? 'Series' : 'Movie'} • ${title.releaseLabel}',
           style: TextStyle(color: Theme.of(context).colorScheme.secondary),
         ),
         const SizedBox(height: AppSpacing.small),
@@ -115,7 +126,7 @@ class _UpcomingCard extends StatelessWidget {
             contentPadding: EdgeInsets.zero,
             title: const Text('Remind me'),
             subtitle: Text(
-              'Saved on this device',
+              'Saved to your TOBY TV account',
               style: TextStyle(color: context.tobyColors.subduedText),
             ),
             value: reminded,

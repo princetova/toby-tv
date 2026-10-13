@@ -5,6 +5,7 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsBoolean,
   IsISO8601,
   IsOptional,
   IsString,
@@ -178,6 +179,21 @@ export class UpdateCatalogueMetadataDto {
   @IsString({ each: true }) @MaxLength(80, { each: true }) genres?: string[];
   @IsOptional() @IsISO8601({ strict: true }) availableFrom?: string;
   @IsOptional() @IsISO8601({ strict: true }) availableUntil?: string;
+}
+
+export class UpdateComingSoonDto {
+  @IsBoolean()
+  enabled!: boolean;
+
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  expectedReleaseAt?: string | null;
+
+  @IsOptional()
+  @Transform(trimmed)
+  @IsString()
+  @MaxLength(200)
+  message?: string | null;
 }
 
 export class UpsertRightsEvidenceDto {

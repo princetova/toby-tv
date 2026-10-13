@@ -128,6 +128,9 @@ class AdminTitleDetail {
     required this.state,
     required this.evidence,
     required this.artwork,
+    this.comingSoonEnabled = false,
+    this.comingSoonReleaseAt,
+    this.comingSoonMessage,
     this.publicationRequirements = const AdminPublicationRequirements(),
   });
 
@@ -154,6 +157,11 @@ class AdminTitleDetail {
                   AdminCatalogueArtwork.fromJson(item as Map<String, dynamic>),
             )
             .toList(growable: false),
+        comingSoonEnabled: json['comingSoonEnabled'] as bool? ?? false,
+        comingSoonReleaseAt: json['comingSoonReleaseAt'] == null
+            ? null
+            : DateTime.parse(json['comingSoonReleaseAt'] as String),
+        comingSoonMessage: json['comingSoonMessage'] as String?,
         publicationRequirements: AdminPublicationRequirements.fromJson(
           json['publicationRequirements'] as Map<String, dynamic>?,
         ),
@@ -170,6 +178,9 @@ class AdminTitleDetail {
   final String state;
   final List<AdminRightsEvidence> evidence;
   final List<AdminCatalogueArtwork> artwork;
+  final bool comingSoonEnabled;
+  final DateTime? comingSoonReleaseAt;
+  final String? comingSoonMessage;
   final AdminPublicationRequirements publicationRequirements;
 
   AdminCatalogueArtwork? artworkFor(AdminArtworkType type) {

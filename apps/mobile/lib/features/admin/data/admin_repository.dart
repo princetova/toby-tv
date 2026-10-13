@@ -8,6 +8,7 @@ abstract interface class AdminRepository {
   Future<AdminTitleDetail> detail(String titleId);
   Future<List<AdminAuditEvent>> audit(String titleId);
   Future<void> updateMetadata(String titleId, Map<String, dynamic> input);
+  Future<void> updateComingSoon(String titleId, Map<String, dynamic> input);
   Future<void> createEvidence(String titleId, Map<String, dynamic> input);
   Future<void> updateEvidence(String evidenceId, Map<String, dynamic> input);
   Future<void> action(
@@ -154,6 +155,18 @@ class HttpAdminRepository implements AdminRepository, AdminSeriesRepository {
       input,
       bearerToken: await _token(),
       acceptedStatuses: const {200, 201, 204},
+    );
+  }
+
+  @override
+  Future<void> updateComingSoon(
+    String titleId,
+    Map<String, dynamic> input,
+  ) async {
+    await _client.patch(
+      'admin/catalogue/$titleId/coming-soon',
+      input,
+      bearerToken: await _token(),
     );
   }
 

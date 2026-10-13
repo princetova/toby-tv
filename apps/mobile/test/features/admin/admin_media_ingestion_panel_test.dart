@@ -323,6 +323,11 @@ class _IngestionRepository implements AdminRepository {
     Map<String, dynamic> input,
   ) async {}
   @override
+  Future<void> updateComingSoon(
+    String titleId,
+    Map<String, dynamic> input,
+  ) async {}
+  @override
   Future<void> createEvidence(
     String titleId,
     Map<String, dynamic> input,

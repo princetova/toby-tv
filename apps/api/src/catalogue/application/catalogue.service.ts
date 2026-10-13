@@ -47,6 +47,34 @@ export class CatalogueService {
     };
   }
 
+  async comingSoon(identity: FirebaseIdentity) {
+    this.assertVerified(identity);
+    return {
+      items: await this.repository.comingSoon(identity.uid, new Date()),
+    };
+  }
+
+  async setComingSoonReminder(
+    identity: FirebaseIdentity,
+    titleId: string,
+    enabled: boolean,
+  ) {
+    this.assertVerified(identity);
+    const saved = await this.repository.setComingSoonReminder(
+      identity.uid,
+      titleId,
+      enabled,
+    );
+    if (!saved) {
+      throw new ApiHttpException(
+        'COMING_SOON_NOT_AVAILABLE',
+        'This upcoming title is not available.',
+        404,
+      );
+    }
+    return { reminded: enabled };
+  }
+
   async movie(identity: FirebaseIdentity, slug: string) {
     this.assertVerified(identity);
     const movie = await this.repository.findMovie(slug, new Date());

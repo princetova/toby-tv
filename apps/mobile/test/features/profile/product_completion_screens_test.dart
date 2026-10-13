@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/product/application/coming_soon_controller.dart';
+import 'package:toby_tv/features/product/data/coming_soon_repository.dart';
 import 'package:toby_tv/features/product/application/local_preferences.dart';
 import 'package:toby_tv/features/downloads/application/local_download_manager.dart';
 import 'package:toby_tv/features/downloads/data/local_download_store.dart';
@@ -11,6 +12,7 @@ import 'package:toby_tv/features/profile/presentation/app_settings_screen.dart';
 import 'package:toby_tv/features/profile/presentation/coming_soon_screen.dart';
 import 'package:toby_tv/features/profile/presentation/downloads_screen.dart';
 import 'package:toby_tv/features/profile/presentation/help_support_screen.dart';
+import 'package:toby_tv/features/catalogue/presentation/widgets/catalogue_artwork.dart';
 import '../../support/ui_capture.dart';
 
 class _MemoryPreferences implements LocalPreferenceStore {
@@ -34,30 +36,48 @@ class _MemoryPreferences implements LocalPreferenceStore {
       values[key] = {...value};
 }
 
-class _UpcomingSource implements UpcomingTitleSource {
-  @override
-  Future<List<UpcomingTitle>> load() async => const [
+class _ComingSoonRepository implements ComingSoonRepository {
+  _ComingSoonRepository({this.titles = _defaultTitles});
+
+  static const _defaultTitles = [
     UpcomingTitle(
       id: 'demo',
+      kind: 'SERIES',
       title: 'Demo Premiere',
-      status: 'Planned',
-      releaseLabel: 'Coming later',
+      slug: 'demo-premiere',
+      releaseAt: null,
+      releaseMessage: 'Coming later',
       summary: 'Fictional development content.',
+      artworkRef: null,
+      artworkExpiresAt: null,
+      reminded: false,
     ),
   ];
+
+  final List<UpcomingTitle> titles;
+  var reminderCalls = <(String titleId, bool enabled)>[];
+
+  @override
+  Future<List<UpcomingTitle>> load() async => titles;
+
+  @override
+  Future<bool> setReminder(String titleId, bool enabled) async {
+    reminderCalls.add((titleId, enabled));
+    return enabled;
+  }
 }
 
 Widget _app(
   Widget child, {
   LocalPreferenceStore? preferences,
-  UpcomingTitleSource? upcoming,
+  ComingSoonRepository? upcoming,
   LocalDownloadStore? downloadStore,
 }) => ProviderScope(
   overrides: [
     if (preferences != null)
       localPreferenceStoreProvider.overrideWithValue(preferences),
     if (upcoming != null)
-      upcomingTitleSourceProvider.overrideWithValue(upcoming),
+      comingSoonRepositoryProvider.overrideWithValue(upcoming),
     if (downloadStore != null)
       localDownloadStoreProvider.overrideWithValue(downloadStore),
   ],
@@ -69,22 +89,66 @@ Widget _app(
 );
 
 void main() {
-  testWidgets('Coming Soon saves reminder preference locally', (tester) async {
-    final preferences = _MemoryPreferences();
-    await tester.pumpWidget(
-      _app(
-        const ComingSoonScreen(),
-        preferences: preferences,
-        upcoming: _UpcomingSource(),
-      ),
-    );
+  testWidgets('Coming Soon saves a reminder to the viewer account', (
+    tester,
+  ) async {
+    final upcoming = _ComingSoonRepository();
+    await tester.pumpWidget(_app(const ComingSoonScreen(), upcoming: upcoming));
     await tester.pumpAndSettle();
 
     expect(find.text('Demo Premiere'), findsOneWidget);
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
-    expect(preferences.values['comingSoon.reminders'], {'demo'});
+    expect(upcoming.reminderCalls, [('demo', true)]);
   });
+
+  testWidgets(
+    'Coming Soon renders real movie and series records with artwork fallback',
+    (tester) async {
+      final upcoming = _ComingSoonRepository(
+        titles: [
+          const UpcomingTitle(
+            id: 'movie',
+            kind: 'MOVIE',
+            title: 'Real Movie',
+            slug: 'real-movie',
+            releaseAt: null,
+            releaseMessage: null,
+            summary: 'A real catalogue movie.',
+            artworkRef: null,
+            artworkExpiresAt: null,
+            reminded: false,
+          ),
+          UpcomingTitle(
+            id: 'series',
+            kind: 'SERIES',
+            title: 'Real Series',
+            slug: 'real-series',
+            releaseAt: DateTime.utc(2026, 10, 28),
+            releaseMessage: null,
+            summary: 'A real catalogue series.',
+            artworkRef: 'https://artwork.example/series.jpg',
+            artworkExpiresAt: null,
+            reminded: true,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _app(const ComingSoonScreen(), upcoming: upcoming),
+      );
+      await tester.pump();
+
+      expect(find.text('Real Movie'), findsOneWidget);
+      expect(find.text('Movie • Date to be announced'), findsOneWidget);
+      expect(find.text('Series • Coming October 28, 2026'), findsOneWidget);
+      expect(find.byType(CatalogueArtwork), findsNWidgets(2));
+      expect(
+        find.byKey(const ValueKey('catalogue-artwork-fallback')),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets(
     'App Settings persists preferences and keeps sign out functional',

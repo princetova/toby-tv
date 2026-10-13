@@ -175,6 +175,7 @@ model ViewingProfile {
   conversationState         PrivateConversationParticipant[]
   microReviewSelections     MovieMicroReviewSelection[]
   blindBoxPicks             BlindBoxPick[]
+  comingSoonReminders       ComingSoonReminder[]
 
   @@map("viewing_profiles")
 }
@@ -388,6 +389,9 @@ model CatalogueTitle {
   attributionText       String?                     @map("attribution_text") @db.Text
   rightsSourceUrl       String?                     @map("rights_source_url") @db.VarChar(500)
   publicationState      PublicationState            @default(DRAFT) @map("publication_state")
+  comingSoonEnabled     Boolean                     @default(false) @map("coming_soon_enabled")
+  comingSoonReleaseAt   DateTime?                   @map("coming_soon_release_at") @db.Timestamptz(3)
+  comingSoonMessage     String?                     @map("coming_soon_message") @db.VarChar(200)
   availableFrom         DateTime?                   @map("available_from") @db.Timestamptz(3)
   availableUntil        DateTime?                   @map("available_until") @db.Timestamptz(3)
   publishedAt           DateTime?                   @map("published_at") @db.Timestamptz(3)
@@ -405,9 +409,11 @@ model CatalogueTitle {
   microReviewSelections MovieMicroReviewSelection[]
   blindBoxPicks         BlindBoxPick[]
   moodVibes             TitleMoodVibe[]
+  comingSoonReminders   ComingSoonReminder[]
 
   @@index([kind, publicationState, releaseYear(sort: Desc), id])
   @@index([publicationState, availableFrom, availableUntil])
+  @@index([comingSoonEnabled, comingSoonReleaseAt, id])
   @@map("catalogue_titles")
 }
 
@@ -717,6 +723,18 @@ model MyListEntry {
   @@unique([profileId, titleId])
   @@index([profileId, createdAt(sort: Desc), id])
   @@map("my_list_entries")
+}
+
+model ComingSoonReminder {
+  profileId String         @map("profile_id") @db.Uuid
+  titleId   String         @map("title_id") @db.Uuid
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  profile   ViewingProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  title     CatalogueTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  @@id([profileId, titleId])
+  @@index([titleId, profileId])
+  @@map("coming_soon_reminders")
 }
 
 model WatchProgress {

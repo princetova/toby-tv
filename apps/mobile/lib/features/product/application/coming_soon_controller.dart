@@ -1,58 +1,21 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'local_preferences.dart';
+import '../../auth/application/auth_controller.dart';
+import '../data/coming_soon_repository.dart';
+import '../domain/coming_soon_models.dart';
 
-class UpcomingTitle {
-  const UpcomingTitle({
-    required this.id,
-    required this.title,
-    required this.status,
-    required this.releaseLabel,
-    required this.summary,
-  });
+export '../domain/coming_soon_models.dart';
 
-  final String id;
-  final String title;
-  final String status;
-  final String releaseLabel;
-  final String summary;
-}
-
-abstract interface class UpcomingTitleSource {
-  Future<List<UpcomingTitle>> load();
-}
-
-class DevelopmentUpcomingTitleSource implements UpcomingTitleSource {
-  @override
-  Future<List<UpcomingTitle>> load() async {
-    await Future<void>.delayed(const Duration(milliseconds: 180));
-    return const [
-      UpcomingTitle(
-        id: 'signal-at-dawn',
-        title: 'Signal at Dawn',
-        status: 'In review',
-        releaseLabel: 'Date to be confirmed',
-        summary:
-            'A fictional TOBY TV development title awaiting publication approval.',
-      ),
-      UpcomingTitle(
-        id: 'north-of-silence',
-        title: 'North of Silence',
-        status: 'Planned',
-        releaseLabel: 'Coming later',
-        summary:
-            'A neutral catalogue preview with no commercial artwork attached.',
-      ),
-    ];
-  }
-}
-
-final upcomingTitleSourceProvider = Provider<UpcomingTitleSource>(
-  (_) => DevelopmentUpcomingTitleSource(),
+final comingSoonRepositoryProvider = Provider<ComingSoonRepository>(
+  (ref) => HttpComingSoonRepository(
+    ref.watch(authApiClientProvider),
+    ref.watch(firebaseAuthGatewayProvider),
+  ),
 );
 
 class ComingSoonState {
   const ComingSoonState({required this.titles, required this.reminders});
+
   final List<UpcomingTitle> titles;
   final Set<String> reminders;
 }
@@ -63,32 +26,71 @@ final comingSoonProvider =
     );
 
 class ComingSoonController extends AsyncNotifier<ComingSoonState> {
-  static const _reminderKey = 'comingSoon.reminders';
+  late ComingSoonRepository _repository;
+  final Map<String, Future<void>> _activeMutations = {};
 
   @override
   Future<ComingSoonState> build() async {
-    final results = await Future.wait([
-      ref.read(upcomingTitleSourceProvider).load(),
-      ref.read(localPreferenceStoreProvider).getStringSet(_reminderKey),
-    ]);
+    _repository = ref.read(comingSoonRepositoryProvider);
+    final titles = await _repository.load();
     return ComingSoonState(
-      titles: results[0] as List<UpcomingTitle>,
-      reminders: results[1] as Set<String>,
+      titles: titles,
+      reminders: {
+        for (final title in titles)
+          if (title.reminded) title.id,
+      },
     );
   }
 
-  Future<void> retry() async => ref.invalidateSelf();
+  Future<void> retry() async {
+    ref.invalidateSelf();
+  }
 
-  Future<void> setReminder(String id, bool enabled) async {
+  Future<void> setReminder(String id, bool enabled) {
+    final active = _activeMutations[id];
+    if (active != null) return active;
     final current = state.value;
-    if (current == null) return;
-    final reminders = {...current.reminders};
-    enabled ? reminders.add(id) : reminders.remove(id);
+    if (current == null || !current.titles.any((title) => title.id == id)) {
+      return Future.value();
+    }
+    final previous = current.reminders;
+    final optimistic = {...previous};
+    enabled ? optimistic.add(id) : optimistic.remove(id);
     state = AsyncData(
-      ComingSoonState(titles: current.titles, reminders: reminders),
+      ComingSoonState(titles: current.titles, reminders: optimistic),
     );
-    await ref
-        .read(localPreferenceStoreProvider)
-        .setStringSet(_reminderKey, reminders);
+    late final Future<void> operation;
+    operation = _saveReminder(id, enabled, previous).whenComplete(() {
+      if (identical(_activeMutations[id], operation)) {
+        _activeMutations.remove(id);
+      }
+    });
+    _activeMutations[id] = operation;
+    return operation;
+  }
+
+  Future<void> _saveReminder(
+    String id,
+    bool enabled,
+    Set<String> previous,
+  ) async {
+    try {
+      final saved = await _repository.setReminder(id, enabled);
+      final latest = state.value;
+      if (latest == null) return;
+      final reminders = {...latest.reminders};
+      saved ? reminders.add(id) : reminders.remove(id);
+      state = AsyncData(
+        ComingSoonState(titles: latest.titles, reminders: reminders),
+      );
+    } catch (error, stackTrace) {
+      final latest = state.value;
+      if (latest != null) {
+        state = AsyncData(
+          ComingSoonState(titles: latest.titles, reminders: previous),
+        );
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
   }
 }
