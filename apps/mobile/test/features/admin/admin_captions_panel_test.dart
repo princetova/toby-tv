@@ -29,7 +29,6 @@ void main() {
               child: AdminCaptionsPanel(
                 titleId: 'title-a',
                 editable: true,
-                mediaReady: true,
               ),
             ),
           ),
@@ -51,7 +50,9 @@ void main() {
     expect(find.textContaining('English · preparing'), findsOneWidget);
   });
 
-  testWidgets('caption list exposes a truthful retry state', (tester) async {
+  testWidgets('caption status failure stays distinct from missing READY media', (
+    tester,
+  ) async {
     final repository = _Repository()..failList = true;
     await tester.pumpWidget(
       ProviderScope(
@@ -62,30 +63,32 @@ void main() {
             body: AdminCaptionsPanel(
               titleId: 'title-a',
               editable: false,
-              mediaReady: false,
             ),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Subtitle status is unavailable.'), findsOneWidget);
-    expect(find.text('Retry'), findsOneWidget);
+    expect(
+      find.text('Movie media is ready, but subtitle status is unavailable.'),
+      findsOneWidget,
+    );
+    expect(find.text('Refresh status'), findsOneWidget);
   });
 
-  testWidgets('explains that subtitles stay disabled until movie media is ready', (
+  testWidgets('keeps subtitle controls disabled until movie media is ready', (
     tester,
   ) async {
+    final repository = _Repository()..media = null;
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [adminRepositoryProvider.overrideWithValue(_Repository())],
+        overrides: [adminRepositoryProvider.overrideWithValue(repository)],
         child: MaterialApp(
           theme: AppTheme.dark,
           home: const Scaffold(
             body: AdminCaptionsPanel(
               titleId: 'title-a',
               editable: true,
-              mediaReady: false,
             ),
           ),
         ),
@@ -129,9 +132,23 @@ class _Uploader implements AdminCaptionUploadClient {
 
 class _Repository extends Fake implements AdminRepository {
   bool failList = false;
+  AdminMediaIngestionJob? media = AdminMediaIngestionJob(
+    id: 'media-a',
+    titleId: 'title-a',
+    state: AdminMediaIngestionState.ready,
+    uploadExpiresAt: null,
+    lastErrorCode: null,
+    lastErrorMessage: null,
+    createdAt: DateTime(2026),
+    updatedAt: DateTime(2026),
+  );
   int createCalls = 0;
   int completeCalls = 0;
   final tracks = <AdminCaptionTrack>[];
+
+  @override
+  Future<AdminMediaIngestionJob?> currentMediaIngestion(String titleId) async =>
+      media;
 
   @override
   Future<List<AdminCaptionTrack>> captions(String titleId) async {

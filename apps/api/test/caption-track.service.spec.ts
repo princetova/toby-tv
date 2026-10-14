@@ -30,8 +30,9 @@ function safe(status = 'UPLOADING') {
   };
 }
 
-function fixture(options: { ready?: boolean } = {}) {
+function fixture(options: { ready?: boolean; kind?: 'MOVIE' | 'SERIES' } = {}) {
   const ready = options.ready ?? true;
+  const kind = options.kind ?? 'MOVIE';
   const captionTrack = {
     findUnique: vi.fn().mockResolvedValue(null),
     findFirst: vi.fn().mockResolvedValue({
@@ -58,7 +59,7 @@ function fixture(options: { ready?: boolean } = {}) {
     catalogueTitle: {
       findUnique: vi.fn().mockResolvedValue({
         id: titleId,
-        kind: 'MOVIE',
+        kind,
         protectedPlaybackRef: 'playback-safe',
       }),
     },
@@ -171,6 +172,14 @@ describe('CaptionTrackService', () => {
     ).rejects.toMatchObject({ code: 'CAPTION_MEDIA_NOT_READY', status: 409 });
   });
 
+  it('keeps parent series unsupported for title-level subtitles', async () => {
+    const f = fixture({ kind: 'SERIES' });
+    await expect(f.service.list(actor, titleId)).rejects.toMatchObject({
+      code: 'CAPTION_MEDIA_UNSUPPORTED',
+      status: 409,
+    });
+  });
+
   it('creates an opaque direct-upload session bound to the exact ready asset', async () => {
     const f = fixture();
     const result = await f.service.createUploadSession(actor, titleId, {
@@ -251,5 +260,15 @@ describe('CaptionTrackService', () => {
     ]);
     expect(JSON.stringify(result)).not.toContain('mux-track-safe');
     expect(JSON.stringify(result)).not.toContain('signed-read');
+    expect(f.prisma.mediaIngestionJob.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          titleId,
+          episodeId: null,
+          state: 'READY',
+          protectedPlaybackRef: 'playback-safe',
+        }),
+      }),
+    );
   });
 });

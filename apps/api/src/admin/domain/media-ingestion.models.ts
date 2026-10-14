@@ -1,3 +1,4 @@
+import type { Prisma } from '../../generated/prisma/client.js';
 import type { MediaIngestionState } from '../../generated/prisma/enums.js';
 
 export interface SafeMediaIngestionJob {
@@ -32,3 +33,24 @@ export const activeMediaIngestionStates = [
   'UPLOADING',
   'PROCESSING',
 ] as const satisfies readonly MediaIngestionState[];
+
+/**
+ * The one READY movie asset that is currently attached to viewer playback.
+ *
+ * A title-level ingestion job is not sufficient by itself: a newer/retried
+ * job can be READY while the title still points at a different protected
+ * playback reference. Captions must only ever target the asset viewers play.
+ */
+export function currentReadyMovieMediaWhere(
+  titleId: string,
+  protectedPlaybackRef: string | null,
+): Prisma.MediaIngestionJobWhereInput | null {
+  if (!protectedPlaybackRef) return null;
+  return {
+    titleId,
+    episodeId: null,
+    state: 'READY',
+    muxAssetId: { not: null },
+    protectedPlaybackRef,
+  };
+}

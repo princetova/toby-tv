@@ -16,6 +16,7 @@ import {
   maySubmitForReview,
   mayUnpublish,
 } from "../domain/admin.models.js";
+import { currentReadyMovieMediaWhere } from "../domain/media-ingestion.models.js";
 import type {
   AdminCatalogueQueryDto,
   CreateCatalogueTitleDto,
@@ -188,7 +189,11 @@ export class AdminService {
     });
     if (!title) this.notFound();
 
-    const [validRights, playableEpisode] = await Promise.all([
+    const readyMovieMediaWhere =
+      title.kind === "MOVIE"
+        ? currentReadyMovieMediaWhere(title.id, title.protectedPlaybackRef)
+        : null;
+    const [validRights, playableEpisode, readyMovieMedia] = await Promise.all([
       this.prisma.rightsEvidence.count({
         where: {
           titleId,
@@ -203,6 +208,12 @@ export class AdminService {
             select: { id: true },
           })
         : Promise.resolve(null),
+      readyMovieMediaWhere
+        ? this.prisma.mediaIngestionJob.findFirst({
+            where: readyMovieMediaWhere,
+            select: { id: true },
+          })
+        : Promise.resolve(null),
     ]);
 
     return {
@@ -212,6 +223,7 @@ export class AdminService {
         title,
         validRights > 0,
         playableEpisode !== null,
+        readyMovieMedia !== null,
         now,
       ),
     };
@@ -814,6 +826,7 @@ export class AdminService {
     },
     approvedRights: boolean,
     hasPlayablePublishedEpisode: boolean,
+    hasCurrentReadyMovieMedia: boolean,
     now: Date,
   ) {
     const metadataComplete = Boolean(
@@ -832,7 +845,7 @@ export class AdminService {
     );
     const mediaReady =
       title.kind === "MOVIE"
-        ? title.playbackProvider === "MUX" && Boolean(title.protectedPlaybackRef)
+        ? hasCurrentReadyMovieMedia
         : hasPlayablePublishedEpisode;
     // A published title already passed the approval gate. Keep this display
     // requirement aligned with the lifecycle while leaving publish transitions

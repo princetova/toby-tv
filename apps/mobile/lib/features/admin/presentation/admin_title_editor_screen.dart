@@ -270,7 +270,6 @@ class _AdminTitleEditorScreenState
                       AdminCaptionsPanel(
                         titleId: title.id,
                         editable: widget.role != AdminRole.rightsReviewer,
-                        mediaReady: title.publicationRequirements.mediaReady,
                       ),
                       const SizedBox(height: AppSpacing.extraLarge),
                     ],

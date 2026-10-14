@@ -30,6 +30,7 @@ void main() {
       420,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.pumpAndSettle();
     expect(find.text('Subtitles'), findsOneWidget);
     expect(
       find.textContaining('Subtitles require READY movie media'),

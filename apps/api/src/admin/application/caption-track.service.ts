@@ -17,6 +17,7 @@ import {
   type CaptionMimeType,
   type CaptionStorage,
 } from '../domain/caption-storage.port.js';
+import { currentReadyMovieMediaWhere } from '../domain/media-ingestion.models.js';
 import {
   MUX_INGESTION_GATEWAY,
   type MuxIngestionGateway,
@@ -289,14 +290,13 @@ export class CaptionTrackService {
         409,
       );
     }
-    const job = title.protectedPlaybackRef
+    const where = currentReadyMovieMediaWhere(
+      title.id,
+      title.protectedPlaybackRef,
+    );
+    const job = where
       ? await this.prisma.mediaIngestionJob.findFirst({
-          where: {
-            titleId: title.id,
-            state: 'READY',
-            muxAssetId: { not: null },
-            protectedPlaybackRef: title.protectedPlaybackRef,
-          },
+          where,
           orderBy: [{ readyAt: 'desc' }, { id: 'desc' }],
           select: { id: true, muxAssetId: true },
         })
