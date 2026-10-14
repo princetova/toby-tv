@@ -26,7 +26,11 @@ void main() {
           theme: AppTheme.dark,
           home: const Scaffold(
             body: SingleChildScrollView(
-              child: AdminCaptionsPanel(titleId: 'title-a', editable: true),
+              child: AdminCaptionsPanel(
+                titleId: 'title-a',
+                editable: true,
+                mediaReady: true,
+              ),
             ),
           ),
         ),
@@ -55,7 +59,11 @@ void main() {
         child: MaterialApp(
           theme: AppTheme.dark,
           home: const Scaffold(
-            body: AdminCaptionsPanel(titleId: 'title-a', editable: false),
+            body: AdminCaptionsPanel(
+              titleId: 'title-a',
+              editable: false,
+              mediaReady: false,
+            ),
           ),
         ),
       ),
@@ -63,6 +71,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Subtitle status is unavailable.'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('explains that subtitles stay disabled until movie media is ready', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [adminRepositoryProvider.overrideWithValue(_Repository())],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const Scaffold(
+            body: AdminCaptionsPanel(
+              titleId: 'title-a',
+              editable: true,
+              mediaReady: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Subtitles require READY movie media'),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<FilledButton>(
+        find.byKey(const ValueKey('admin-caption-upload')),
+      ).onPressed,
+      isNull,
+    );
   });
 }
 

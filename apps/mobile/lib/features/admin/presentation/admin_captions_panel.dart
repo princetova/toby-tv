@@ -10,11 +10,13 @@ class AdminCaptionsPanel extends ConsumerStatefulWidget {
   const AdminCaptionsPanel({
     required this.titleId,
     required this.editable,
+    required this.mediaReady,
     super.key,
   });
 
   final String titleId;
   final bool editable;
+  final bool mediaReady;
 
   @override
   ConsumerState<AdminCaptionsPanel> createState() => _AdminCaptionsPanelState();
@@ -139,7 +141,9 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
           ],
         ),
         Text(
-          'Attach a real SRT or WebVTT track to this title’s current ready Mux asset.',
+          widget.mediaReady
+              ? 'Attach a real SRT or WebVTT track to this title’s current ready Mux asset.'
+              : 'Subtitles require READY movie media. Upload and wait for movie processing before attaching a track.',
           style: TextStyle(color: context.tobyColors.secondaryText),
         ),
         const SizedBox(height: 14),
@@ -200,7 +204,7 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
                   key: const ValueKey('admin-caption-language'),
                   isExpanded: true,
                   initialValue: _language,
-                  onChanged: _busy
+                  onChanged: _busy || !widget.mediaReady
                       ? null
                       : (value) {
                           if (value != null) setState(() => _language = value);
@@ -217,13 +221,15 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
               ),
               OutlinedButton.icon(
                 key: const ValueKey('admin-caption-choose'),
-                onPressed: _busy ? null : _choose,
+                onPressed: _busy || !widget.mediaReady ? null : _choose,
                 icon: const Icon(Icons.subtitles_outlined),
                 label: Text(_selected?.name ?? 'Choose SRT/VTT'),
               ),
               FilledButton.icon(
                 key: const ValueKey('admin-caption-upload'),
-                onPressed: _busy || _selected == null ? null : _upload,
+                onPressed: _busy || !widget.mediaReady || _selected == null
+                    ? null
+                    : _upload,
                 icon: const Icon(Icons.cloud_upload_outlined),
                 label: const Text('Attach subtitle'),
               ),

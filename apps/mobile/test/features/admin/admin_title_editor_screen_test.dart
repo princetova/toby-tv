@@ -8,6 +8,51 @@ import 'package:toby_tv/features/admin/domain/admin_models.dart';
 import 'package:toby_tv/features/admin/presentation/admin_title_editor_screen.dart';
 
 void main() {
+  testWidgets('keeps movie media visible when Coming Soon is enabled', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_movieApp(_MovieTitleRepository()));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Movie media'),
+      420,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Movie media'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('movie-media-empty-state')),
+      findsOneWidget,
+    );
+    expect(find.text('Upload movie'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Subtitles'),
+      420,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Subtitles'), findsOneWidget);
+    expect(
+      find.textContaining('Subtitles require READY movie media'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('does not render title-level movie media for a series parent', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(_RefreshFailingAdminRepository()));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Seasons & episodes'),
+      420,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Seasons & episodes'), findsOneWidget);
+    expect(find.text('Movie media'), findsNothing);
+    expect(find.text('Upload movie'), findsNothing);
+  });
+
   testWidgets(
     'keeps successful evidence creation successful when the follow-up refresh fails',
     (tester) async {
@@ -47,7 +92,9 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('The action could not be completed. Check your connection and try again.'),
+        find.text(
+          'The action could not be completed. Check your connection and try again.',
+        ),
         findsNothing,
       );
     },
@@ -63,6 +110,17 @@ Widget _app(_RefreshFailingAdminRepository repository) => ProviderScope(
     theme: AppTheme.dark,
     home: const AdminTitleEditorScreen(
       titleId: 'title-1',
+      role: AdminRole.contentAdmin,
+    ),
+  ),
+);
+
+Widget _movieApp(_MovieTitleRepository repository) => ProviderScope(
+  overrides: [adminRepositoryProvider.overrideWithValue(repository)],
+  child: MaterialApp(
+    theme: AppTheme.dark,
+    home: const AdminTitleEditorScreen(
+      titleId: 'movie-1',
       role: AdminRole.contentAdmin,
     ),
   ),
@@ -106,4 +164,33 @@ class _RefreshFailingAdminRepository extends Fake implements AdminRepository {
 class _SeriesRepository extends Fake implements AdminSeriesRepository {
   @override
   Future<List<AdminSeason>> seasons(String titleId) async => const [];
+}
+
+class _MovieTitleRepository extends Fake implements AdminRepository {
+  @override
+  Future<AdminTitleDetail> detail(String titleId) async =>
+      const AdminTitleDetail(
+        id: 'movie-1',
+        kind: 'MOVIE',
+        title: 'War Machine',
+        synopsis: 'A movie.',
+        releaseYear: 2026,
+        maturityRating: '18+',
+        runtimeMinutes: 90,
+        genres: ['Action'],
+        state: 'APPROVED',
+        evidence: [],
+        artwork: [],
+        comingSoonEnabled: true,
+      );
+
+  @override
+  Future<List<AdminAuditEvent>> audit(String titleId) async => const [];
+
+  @override
+  Future<AdminMediaIngestionJob?> currentMediaIngestion(String titleId) async =>
+      null;
+
+  @override
+  Future<List<AdminCaptionTrack>> captions(String titleId) async => const [];
 }

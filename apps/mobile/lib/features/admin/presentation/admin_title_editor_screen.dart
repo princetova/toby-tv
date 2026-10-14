@@ -9,6 +9,7 @@ import '../application/admin_controller.dart';
 import '../domain/admin_models.dart';
 import 'admin_artwork_panel.dart';
 import 'admin_captions_panel.dart';
+import 'admin_media_ingestion_panel.dart';
 import 'admin_series_panel.dart';
 import '../../mood_vibes/presentation/admin_title_mood_vibes_panel.dart';
 
@@ -252,9 +253,24 @@ class _AdminTitleEditorScreenState
                     ),
                     const SizedBox(height: AppSpacing.extraLarge),
                     if (title.kind == 'MOVIE') ...[
+                      AdminMediaIngestionPanel(
+                        titleTarget: AdminCatalogueItem(
+                          id: title.id,
+                          title: title.title,
+                          kind: title.kind,
+                          releaseYear: title.releaseYear,
+                          state: title.state,
+                          rightsStatus: title.evidence.isEmpty
+                              ? 'MISSING'
+                              : title.evidence.first.status,
+                        ),
+                        editable: widget.role != AdminRole.rightsReviewer,
+                      ),
+                      const SizedBox(height: AppSpacing.extraLarge),
                       AdminCaptionsPanel(
                         titleId: title.id,
                         editable: widget.role != AdminRole.rightsReviewer,
+                        mediaReady: title.publicationRequirements.mediaReady,
                       ),
                       const SizedBox(height: AppSpacing.extraLarge),
                     ],
@@ -317,41 +333,41 @@ class _AdminTitleEditorScreenState
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                  _Field(
-                    controller: licensor,
-                    label: 'Licensor or rightsholder',
-                  ),
-                  _Field(controller: licence, label: 'Licence type'),
-                  _Field(
-                    controller: territories,
-                    label: 'Territories (comma separated)',
-                  ),
+                    _Field(
+                      controller: licensor,
+                      label: 'Licensor or rightsholder',
+                    ),
+                    _Field(controller: licence, label: 'Licence type'),
+                    _Field(
+                      controller: territories,
+                      label: 'Territories (comma separated)',
+                    ),
                   _Field(controller: validFrom, label: 'Valid from (ISO 8601)'),
-                  _Field(
-                    controller: validUntil,
-                    label: 'Valid until (optional ISO 8601)',
-                    required: false,
-                  ),
-                  _Field(
-                    controller: evidenceRef,
-                    label: 'Private evidence reference',
-                  ),
-                  _Field(
-                    controller: notes,
-                    label: 'Review notes',
-                    required: false,
-                    maxLines: 3,
-                  ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Store only a reference here—never upload a rights document or media binary to PostgreSQL.',
-                      style: TextStyle(
-                        color: dialogContext.tobyColors.secondaryText,
-                        fontSize: 12,
+                    _Field(
+                      controller: validUntil,
+                      label: 'Valid until (optional ISO 8601)',
+                      required: false,
+                    ),
+                    _Field(
+                      controller: evidenceRef,
+                      label: 'Private evidence reference',
+                    ),
+                    _Field(
+                      controller: notes,
+                      label: 'Review notes',
+                      required: false,
+                      maxLines: 3,
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Store only a reference here—never upload a rights document or media binary to PostgreSQL.',
+                        style: TextStyle(
+                          color: dialogContext.tobyColors.secondaryText,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
-                  ),
                   ],
                 ),
               ),
@@ -669,14 +685,17 @@ class _ComingSoonPanelState extends State<_ComingSoonPanel> {
             style: TextStyle(color: context.tobyColors.secondaryText),
           ),
           const SizedBox(height: 8),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('List as Coming Soon'),
-            subtitle: const Text('Shown to viewers before normal publication.'),
-            value: _enabled,
-            onChanged: !canConfigure
-                ? null
-                : (value) => setState(() => _enabled = value),
+          Material(
+            color: Colors.transparent,
+            child: SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('List as Coming Soon'),
+              subtitle: const Text('Shown to viewers before normal publication.'),
+              value: _enabled,
+              onChanged: !canConfigure
+                  ? null
+                  : (value) => setState(() => _enabled = value),
+            ),
           ),
           if (_enabled) ...[
             _Field(

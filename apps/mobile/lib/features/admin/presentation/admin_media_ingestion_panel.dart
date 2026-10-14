@@ -24,9 +24,18 @@ class AdminEpisodeIngestionTarget {
 }
 
 class AdminMediaIngestionPanel extends ConsumerStatefulWidget {
-  const AdminMediaIngestionPanel({this.episodeTarget, super.key});
+  const AdminMediaIngestionPanel({
+    this.titleTarget,
+    this.episodeTarget,
+    this.editable = true,
+    super.key,
+  }) : assert(titleTarget == null || episodeTarget == null);
 
+  /// A fixed movie target used from Title Operations.  The dashboard keeps
+  /// using the unbound picker mode, while series episodes use [episodeTarget].
+  final AdminCatalogueItem? titleTarget;
   final AdminEpisodeIngestionTarget? episodeTarget;
+  final bool editable;
 
   @override
   ConsumerState<AdminMediaIngestionPanel> createState() =>
@@ -49,10 +58,10 @@ class _AdminMediaIngestionPanelState
   @override
   void initState() {
     super.initState();
-    final target = widget.episodeTarget;
-    _drafts = target == null ? _loadDrafts() : Future.value([target.title]);
+    final target = widget.episodeTarget?.title ?? widget.titleTarget;
+    _drafts = target == null ? _loadDrafts() : Future.value([target]);
     if (target != null) {
-      _selectedTitle = target.title;
+      _selectedTitle = target;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_loadCurrentTarget());
       });
@@ -81,7 +90,7 @@ class _AdminMediaIngestionPanelState
   }
 
   Future<void> _reloadDrafts() async {
-    if (widget.episodeTarget != null) {
+    if (_isFixedTarget) {
       await _loadCurrentTarget();
       return;
     }
@@ -92,17 +101,20 @@ class _AdminMediaIngestionPanelState
   }
 
   Future<void> _loadCurrentTarget() async {
-    final target = widget.episodeTarget;
-    if (target == null) return;
+    final episodeTarget = widget.episodeTarget;
+    final title = episodeTarget?.title ?? widget.titleTarget;
+    if (title == null) return;
     try {
-      final job = await ref
-          .read(adminSeriesRepositoryProvider)
-          .currentEpisodeMediaIngestion(
-            target.title.id,
-            target.seasonId,
-            target.episodeId,
-          );
-      if (!mounted || widget.episodeTarget?.episodeId != target.episodeId) {
+      final job = episodeTarget == null
+          ? await ref.read(adminRepositoryProvider).currentMediaIngestion(title.id)
+          : await ref
+                .read(adminSeriesRepositoryProvider)
+                .currentEpisodeMediaIngestion(
+                  title.id,
+                  episodeTarget.seasonId,
+                  episodeTarget.episodeId,
+                );
+      if (!mounted || _selectedTitle?.id != title.id) {
         return;
       }
       setState(() {
@@ -354,8 +366,9 @@ class _AdminMediaIngestionPanelState
       case AdminMediaIngestionState.processing:
         _message = 'Upload accepted. Mux is processing the video.';
       case AdminMediaIngestionState.ready:
-        _message =
-            'Media ready. Secure signed playback is attached to the draft.';
+        _message = _isTitleTarget
+            ? 'Movie media ready. Secure signed playback is attached.'
+            : 'Media ready. Secure signed playback is attached to the draft.';
       case AdminMediaIngestionState.failed:
         _video = null;
         _progress = 0;
@@ -391,9 +404,7 @@ class _AdminMediaIngestionPanelState
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  widget.episodeTarget == null
-                      ? 'Secure media ingestion'
-                      : 'Episode media',
+                  _panelTitle,
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     color: context.tobyColors.primaryText,
                     fontWeight: FontWeight.w800,
@@ -401,9 +412,9 @@ class _AdminMediaIngestionPanelState
                 ),
               ),
               IconButton(
-                tooltip: widget.episodeTarget == null
+                tooltip: _isDashboardPicker
                     ? 'Reload eligible titles'
-                    : 'Refresh episode media',
+                    : 'Refresh media status',
                 onPressed: _busy ? null : _reloadDrafts,
                 icon: const Icon(Icons.refresh_rounded),
               ),
@@ -411,9 +422,7 @@ class _AdminMediaIngestionPanelState
           ),
           const SizedBox(height: 6),
           Text(
-            widget.episodeTarget == null
-                ? 'Choose a draft, upload directly to Mux, then wait for verified processing. Viewer publication stays locked until rights and availability gates pass.'
-                : 'Upload this episode directly to Mux, then wait for verified protected playback before publishing it.',
+            _panelDescription,
             style: TextStyle(
               color: context.tobyColors.secondaryText,
               height: 1.4,
@@ -421,9 +430,11 @@ class _AdminMediaIngestionPanelState
           ),
           const SizedBox(height: AppSpacing.large),
           Text(
-            widget.episodeTarget == null
+            _isDashboardPicker
                 ? '01  TITLE  /  02  SOURCE VIDEO  /  03  PROCESSING'
-                : '01  EPISODE  /  02  SOURCE VIDEO  /  03  PROCESSING',
+                : widget.episodeTarget != null
+                ? '01  EPISODE  /  02  SOURCE VIDEO  /  03  PROCESSING'
+                : '01  MOVIE  /  02  SOURCE VIDEO  /  03  PROCESSING',
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: context.tobyColors.secondaryText,
               letterSpacing: 1.1,
@@ -456,31 +467,36 @@ class _AdminMediaIngestionPanelState
               return LayoutBuilder(
                 builder: (context, constraints) {
                   final controls = [
-                    DropdownButtonFormField<AdminCatalogueItem>(
-                      key: const ValueKey('media-ingestion-title'),
-                      initialValue:
-                          drafts.any((item) => item.id == _selectedTitle?.id)
-                          ? _selectedTitle
-                          : null,
-                      isExpanded: true,
-                      dropdownColor: context.tobyColors.layeredSurface,
-                      decoration: const InputDecoration(
-                        labelText: 'Draft title',
-                      ),
-                      items: drafts
-                          .map(
-                            (title) => DropdownMenuItem(
-                              value: title,
-                              child: Text(
-                                '${title.title} • ${title.releaseYear}',
-                              ),
+                    _isDashboardPicker
+                        ? DropdownButtonFormField<AdminCatalogueItem>(
+                            key: const ValueKey('media-ingestion-title'),
+                            initialValue:
+                                drafts.any(
+                                      (item) => item.id == _selectedTitle?.id,
+                                    )
+                                    ? _selectedTitle
+                                    : null,
+                            isExpanded: true,
+                            dropdownColor: context.tobyColors.layeredSurface,
+                            decoration: const InputDecoration(
+                              labelText: 'Draft title',
                             ),
+                            items: drafts
+                                .map(
+                                  (title) => DropdownMenuItem(
+                                    value: title,
+                                    child: Text(
+                                      '${title.title} • ${title.releaseYear}',
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: _busy ? null : _selectTitle,
                           )
-                          .toList(),
-                      onChanged: _busy || widget.episodeTarget != null
-                          ? null
-                          : _selectTitle,
-                    ),
+                        : _FixedTargetCard(
+                            title: _selectedTitle!,
+                            state: _fixedTargetStateMessage,
+                          ),
                     Container(
                       padding: const EdgeInsets.all(24),
                       decoration: BoxDecoration(
@@ -510,7 +526,7 @@ class _AdminMediaIngestionPanelState
                           const SizedBox(height: 16),
                           OutlinedButton.icon(
                             key: const ValueKey('media-ingestion-pick-video'),
-                            onPressed: _busy ? null : _pickVideo,
+                            onPressed: _canChooseVideo ? _pickVideo : null,
                             icon: const Icon(Icons.video_file_outlined),
                             label: Text(
                               _video == null
@@ -559,6 +575,10 @@ class _AdminMediaIngestionPanelState
               uploadingLocally: _busy,
             ),
           ],
+          if (_job == null && _isTitleTarget) ...[
+            const SizedBox(height: AppSpacing.medium),
+            const _NoMovieMediaState(),
+          ],
           if (_message != null) ...[
             const SizedBox(height: 12),
             Row(
@@ -597,7 +617,7 @@ class _AdminMediaIngestionPanelState
                 onPressed: _canUpload ? _beginUpload : null,
                 icon: const Icon(Icons.upload_rounded),
                 label: Text(
-                  _retryable ? 'Retry secure upload' : 'Start secure upload',
+                  _uploadLabel,
                 ),
               ),
               if (_job != null &&
@@ -627,10 +647,66 @@ class _AdminMediaIngestionPanelState
       (_job!.state == AdminMediaIngestionState.failed ||
           _job!.state == AdminMediaIngestionState.cancelled);
 
+  bool get _isDashboardPicker =>
+      widget.titleTarget == null && widget.episodeTarget == null;
+
+  bool get _isTitleTarget => widget.titleTarget != null;
+
+  bool get _isFixedTarget => !_isDashboardPicker;
+
+  String get _panelTitle => _isDashboardPicker
+      ? 'Secure media ingestion'
+      : widget.episodeTarget != null
+      ? 'Episode media'
+      : 'Movie media';
+
+  String get _panelDescription => _isDashboardPicker
+      ? 'Choose a draft, upload directly to Mux, then wait for verified processing. Viewer publication stays locked until rights and availability gates pass.'
+      : widget.episodeTarget != null
+      ? 'Upload this episode directly to Mux, then wait for verified protected playback before publishing it.'
+      : 'Review this movie’s secure Mux media status. Upload, processing, ready, and failed states stay visible here.';
+
+  String? get _fixedTargetStateMessage {
+    if (!_isTitleTarget) return null;
+    final state = widget.titleTarget!.state;
+    if (!widget.editable) {
+      return 'You can view movie media status, but your role cannot upload media.';
+    }
+    if (state == 'PUBLISHED') {
+      return 'Movie media cannot currently be replaced while this title is published.';
+    }
+    if (state != 'DRAFT' && state != 'APPROVED') {
+      return 'Movie media cannot currently be uploaded while this title is ${state.toLowerCase()}.';
+    }
+    return null;
+  }
+
+  bool get _canChooseVideo =>
+      !_busy && _selectedTitle != null && _fixedTargetStateMessage == null;
+
+  String get _uploadLabel {
+    if (_retryable) {
+      return _isTitleTarget ? 'Retry movie upload' : 'Retry secure upload';
+    }
+    if (_isTitleTarget) {
+      return _job?.state == AdminMediaIngestionState.ready
+          ? 'Replace movie'
+          : 'Upload movie';
+    }
+    return 'Start secure upload';
+  }
+
   bool get _canUpload {
-    if (_busy || _selectedTitle == null || _video == null) return false;
+    if (_busy ||
+        _selectedTitle == null ||
+        _video == null ||
+        _fixedTargetStateMessage != null) {
+      return false;
+    }
     final job = _job;
-    return job == null || _retryable;
+    return job == null ||
+        _retryable ||
+        (_isTitleTarget && job.state == AdminMediaIngestionState.ready);
   }
 
   String _formatBytes(int bytes) {
@@ -643,6 +719,64 @@ class _AdminMediaIngestionPanelState
     if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
     return '$bytes B';
   }
+}
+
+class _FixedTargetCard extends StatelessWidget {
+  const _FixedTargetCard({required this.title, required this.state});
+
+  final AdminCatalogueItem title;
+  final String? state;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('media-ingestion-fixed-target'),
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: context.tobyColors.elevatedSurface,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: context.tobyColors.outline),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title.title,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '${title.releaseYear} • ${title.state}',
+          style: TextStyle(color: context.tobyColors.secondaryText),
+        ),
+        if (state != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            state!,
+            style: TextStyle(color: context.tobyColors.secondaryText),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
+class _NoMovieMediaState extends StatelessWidget {
+  const _NoMovieMediaState();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('movie-media-empty-state'),
+    width: double.infinity,
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: context.tobyColors.elevatedSurface,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: context.tobyColors.outline),
+    ),
+    child: const Text('No movie media has been uploaded yet.'),
+  );
 }
 
 class _StatusCard extends StatelessWidget {
