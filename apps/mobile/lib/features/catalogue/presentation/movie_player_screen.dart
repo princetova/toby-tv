@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:video_player/video_player.dart';
 
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
@@ -9,6 +8,8 @@ import '../../discovery/application/playback_progress_coordinator.dart';
 import '../../discovery/domain/discovery_models.dart';
 import '../../playback/domain/playback_diagnostics.dart';
 import '../../playback/domain/playback_session.dart';
+import '../../playback/presentation/movie_playback_driver.dart';
+import '../../playback/presentation/movie_playback_driver_factory.dart';
 import '../../playback/presentation/streaming_player_chrome.dart';
 import '../../product/application/local_preferences.dart';
 import '../../share_cards/application/movie_share_service.dart';
@@ -17,6 +18,9 @@ import '../../share_cards/presentation/movie_share_button.dart';
 import '../application/movie_ambient_resolver.dart';
 import '../domain/catalogue_models.dart';
 import 'widgets/movie_ambient_surface.dart';
+
+export '../../playback/presentation/movie_playback_driver.dart'
+    show MoviePlaybackDriver, MoviePlaybackDriverFactory, MoviePlaybackSnapshot;
 
 typedef PlaybackProgressLoader = Future<ContinueWatchingItem?> Function();
 typedef PlaybackSessionLoader = Future<PlaybackSession> Function();
@@ -30,51 +34,8 @@ typedef PlaybackConfigurationSessionLoader =
       String? subtitleTrackId,
     );
 
-@immutable
-class MoviePlaybackSnapshot {
-  const MoviePlaybackSnapshot({
-    this.initialized = false,
-    this.playing = false,
-    this.buffering = false,
-    this.position = Duration.zero,
-    this.duration = Duration.zero,
-    this.aspectRatio = 16 / 9,
-    this.captionText = '',
-    this.error,
-  });
-
-  final bool initialized;
-  final bool playing;
-  final bool buffering;
-  final Duration position;
-  final Duration duration;
-  final double aspectRatio;
-  final String captionText;
-  final String? error;
-}
-
-abstract class MoviePlaybackDriver extends ChangeNotifier {
-  MoviePlaybackSnapshot get snapshot;
-
-  Widget buildVideo();
-
-  Future<void> initialize();
-
-  Future<void> play();
-
-  Future<void> pause();
-
-  Future<void> seekTo(Duration position);
-
-  Future<void> setPlaybackSpeed(double speed);
-
-  Future<void> close();
-}
-
-typedef MoviePlaybackDriverFactory = MoviePlaybackDriver Function(Uri uri);
-
 MoviePlaybackDriver createMoviePlaybackDriver(Uri uri) =>
-    _VideoPlayerPlaybackDriver(uri);
+    createPlatformMoviePlaybackDriver(uri);
 
 class MoviePlayerScreen extends StatefulWidget {
   const MoviePlayerScreen({
@@ -496,16 +457,30 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
         ? null
         : _subtitleTracks.where((item) => item.id == id).firstOrNull;
     if (id != null && track == null) return;
+    final driver = _driver;
+    final selectsTrackInPlace =
+        driver?.supportsInPlaceSubtitleSelection ?? false;
     final callback = widget.onSubtitleTrackChanged;
     if (track != null &&
         callback == null &&
-        widget.loadPlaybackSessionForConfiguration == null) {
+        widget.loadPlaybackSessionForConfiguration == null &&
+        !selectsTrackInPlace) {
       return;
     }
-    await callback?.call(track);
-    if (!mounted) return;
     final changed = _selectedSubtitleId != id;
     setState(() => _selectedSubtitleId = id);
+
+    await callback?.call(track);
+    if (!mounted) return;
+
+    if (selectsTrackInPlace) {
+      // The browser receives the actual HLS text tracks. Selecting one in
+      // place avoids restarting protected playback and makes the choice take
+      // effect as soon as hls.js exposes the track.
+      await driver?.setSubtitleTrack(track);
+      return;
+    }
+
     if (changed && widget.loadPlaybackSessionForConfiguration != null) {
       final snapshot = _snapshot;
       _automaticSessionRefreshUsed = false;
@@ -763,72 +738,4 @@ _PlaybackFailure _classifyFailure(Object error) {
   }
 
   return const _PlaybackFailure.generic();
-}
-
-class _VideoPlayerPlaybackDriver extends MoviePlaybackDriver {
-  _VideoPlayerPlaybackDriver(Uri uri)
-    : _controller = VideoPlayerController.networkUrl(
-        uri,
-        formatHint: VideoFormat.hls,
-      ) {
-    _controller.addListener(_relayChange);
-  }
-
-  final VideoPlayerController _controller;
-
-  var _closed = false;
-
-  @override
-  MoviePlaybackSnapshot get snapshot {
-    final value = _controller.value;
-
-    return MoviePlaybackSnapshot(
-      initialized: value.isInitialized,
-      playing: value.isPlaying,
-      buffering: value.isBuffering,
-      position: value.position,
-      duration: value.duration,
-      aspectRatio: value.aspectRatio,
-      captionText: value.caption.text,
-      error: value.hasError ? value.errorDescription : null,
-    );
-  }
-
-  @override
-  Widget buildVideo() => VideoPlayer(_controller);
-
-  @override
-  Future<void> initialize() => _controller.initialize();
-
-  @override
-  Future<void> play() => _controller.play();
-
-  @override
-  Future<void> pause() => _controller.pause();
-
-  @override
-  Future<void> seekTo(Duration position) => _controller.seekTo(position);
-
-  @override
-  Future<void> setPlaybackSpeed(double speed) =>
-      _controller.setPlaybackSpeed(speed);
-
-  void _relayChange() {
-    if (!_closed) {
-      notifyListeners();
-    }
-  }
-
-  @override
-  Future<void> close() async {
-    if (_closed) return;
-
-    _closed = true;
-
-    _controller.removeListener(_relayChange);
-
-    await _controller.dispose();
-
-    super.dispose();
-  }
 }

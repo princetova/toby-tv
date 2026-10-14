@@ -587,6 +587,82 @@ void main() {
   );
 
   testWidgets(
+    'web-capable playback selects English in place and Off disables it again',
+    (tester) async {
+      final driver = FakeMoviePlaybackDriver(selectsSubtitleInPlace: true);
+      final sessionRequests = <String?>[];
+      const english = PlayerSubtitleTrack(
+        id: 'caption-en',
+        mediaAssetId: 'asset-a',
+        language: SubtitleLanguage.english,
+        label: 'English',
+      );
+      PlaybackSession session() => PlaybackSession(
+        playbackUri: Uri.parse(
+          'https://stream.mux.com/signed-id.m3u8?token=temporary',
+        ),
+        expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+        mediaAssetId: 'asset-a',
+        subtitleTracks: const [english],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: MoviePlayerScreen(
+            title: 'Big Buck Bunny',
+            titleId: bigBuckBunny.id,
+            loadPlaybackSession: () async => session(),
+            loadPlaybackSessionForConfiguration: (quality, trackId) async {
+              sessionRequests.add(trackId);
+              return session();
+            },
+            driverFactory: (_) => driver,
+            systemUiController: _FakeSystemUi(),
+            controlsHideDelay: const Duration(minutes: 1),
+          ),
+        ),
+      );
+      await _pumpUi(tester);
+
+      await tester.tap(find.byKey(const ValueKey('movie-player-captions')));
+      await _pumpUi(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('movie-player-captions-caption-en')),
+      );
+      await _pumpUi(tester);
+
+      expect(driver.subtitleSelections, ['caption-en']);
+      expect(driver.initializeCalls, 1);
+      expect(sessionRequests, [null]);
+
+      await tester.tap(find.byKey(const ValueKey('movie-player-captions')));
+      await _pumpUi(tester);
+      final englishTile = tester.widget<ListTile>(
+        find.byKey(const ValueKey('movie-player-captions-caption-en')),
+      );
+      expect(
+        (englishTile.leading! as Icon).icon,
+        Icons.radio_button_checked_rounded,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('movie-player-captions-off')));
+      await _pumpUi(tester);
+      expect(driver.subtitleSelections, ['caption-en', null]);
+
+      await tester.tap(find.byKey(const ValueKey('movie-player-captions')));
+      await _pumpUi(tester);
+      final offTile = tester.widget<ListTile>(
+        find.byKey(const ValueKey('movie-player-captions-off')),
+      );
+      expect(
+        (offTile.leading! as Icon).icon,
+        Icons.radio_button_checked_rounded,
+      );
+    },
+  );
+
+  testWidgets(
     'toolbar Back pops once without waiting for progress save and restores UI after dismissal',
     (tester) async {
       final events = <String>[];
@@ -722,11 +798,13 @@ class FakeMoviePlaybackDriver extends MoviePlaybackDriver {
     this.failInitialization = false,
     this.failPlay = false,
     this.initialPosition = const Duration(seconds: 5),
+    this.selectsSubtitleInPlace = false,
   });
 
   final bool failInitialization;
   final bool failPlay;
   final Duration initialPosition;
+  final bool selectsSubtitleInPlace;
   List<String>? events;
   var initializeCalls = 0;
   var playCalls = 0;
@@ -734,7 +812,11 @@ class FakeMoviePlaybackDriver extends MoviePlaybackDriver {
   var closed = false;
   Duration? lastSeek;
   final speedValues = <double>[];
+  final subtitleSelections = <String?>[];
   var _snapshot = const MoviePlaybackSnapshot();
+
+  @override
+  bool get supportsInPlaceSubtitleSelection => selectsSubtitleInPlace;
 
   @override
   MoviePlaybackSnapshot get snapshot => _snapshot;
@@ -795,6 +877,11 @@ class FakeMoviePlaybackDriver extends MoviePlaybackDriver {
   @override
   Future<void> setPlaybackSpeed(double speed) async {
     speedValues.add(speed);
+  }
+
+  @override
+  Future<void> setSubtitleTrack(PlayerSubtitleTrack? track) async {
+    subtitleSelections.add(track?.id);
   }
 
   @override
