@@ -120,6 +120,13 @@ function fixture(options: { ready?: boolean; kind?: 'MOVIE' | 'SERIES' } = {}) {
       passthrough: captionId,
     }),
     deleteTextTrack: vi.fn().mockResolvedValue(undefined),
+    updateTextTrack: vi.fn().mockResolvedValue({
+      id: 'mux-track-safe',
+      state: 'ready',
+      languageCode: 'en',
+      name: 'English',
+      passthrough: captionId,
+    }),
     getTextTracks: vi.fn().mockResolvedValue([]),
     createStaticRendition: vi.fn(),
     getStaticRenditions: vi.fn(),
@@ -313,7 +320,7 @@ describe('CaptionTrackService', () => {
     );
   });
 
-  it('creates a replacement track without deleting the ready English track while Mux prepares it', async () => {
+  it('creates a replacement through the same signed read source as attachment, with a temporary unique Mux name', async () => {
     const f = fixture();
     f.captionTrack.findFirst.mockResolvedValue({
       id: captionId,
@@ -340,19 +347,39 @@ describe('CaptionTrackService', () => {
     expect(result.replacementStatus).toBe('PREPARING');
     expect(f.mux.createTextTrack).toHaveBeenCalledWith(
       'mux-asset-safe',
-      expect.objectContaining({ languageCode: 'en', name: 'English' }),
+      expect.objectContaining({
+        sourceUrl: 'https://storage.example.test/signed-read',
+        languageCode: 'en',
+        name: expect.stringMatching(/^English \(updating [a-z0-9]{8}\)$/),
+      }),
+    );
+    expect(f.mux.createTextTrack).not.toHaveBeenCalledWith(
+      'mux-asset-safe',
+      expect.objectContaining({ sourceUrl: 'https://storage.example.test/signed-put' }),
+    );
+    expect(f.storage.createReadAuthorization).toHaveBeenCalledWith(
+      'subtitles/pending/replacement.srt',
+      expect.any(Date),
     );
     expect(f.mux.deleteTextTrack).not.toHaveBeenCalled();
   });
 
   it('switches to exactly one ready replacement only after Mux reports it ready', async () => {
     const f = fixture();
+    f.mux.updateTextTrack.mockResolvedValue({
+      id: 'mux-track-new',
+      state: 'ready',
+      languageCode: 'en',
+      name: 'English',
+      passthrough: 'replacement-safe',
+    });
     f.captionTrack.findMany
       .mockResolvedValueOnce([
         {
           id: captionId,
           muxAssetId: 'mux-asset-safe',
           muxTrackId: 'mux-track-old',
+          displayLabel: 'English',
           pendingStorageKey: 'subtitles/pending/old.srt',
           mimeType: 'application/x-subrip',
           fileSizeBytes: srt.length,
@@ -378,6 +405,11 @@ describe('CaptionTrackService', () => {
     expect(f.mux.deleteTextTrack).toHaveBeenCalledWith(
       'mux-asset-safe',
       'mux-track-old',
+    );
+    expect(f.mux.updateTextTrack).toHaveBeenCalledWith(
+      'mux-asset-safe',
+      'mux-track-new',
+      { name: 'English' },
     );
     expect(f.captionTrack.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -416,6 +448,36 @@ describe('CaptionTrackService', () => {
       data: { replacementStatus: 'ERRORED' },
     });
     expect(f.mux.deleteTextTrack).not.toHaveBeenCalled();
+  });
+
+  it('keeps the active English Mux track when Mux rejects replacement creation', async () => {
+    const f = fixture();
+    f.captionTrack.findFirst.mockResolvedValue({
+      id: captionId,
+      createdById: actor.id,
+      muxAssetId: 'mux-asset-safe',
+      muxTrackId: 'mux-track-old',
+      languageCode: 'en',
+      displayLabel: 'English',
+      replacementMuxTrackId: null,
+      replacementPassthrough: 'replacement-safe',
+      replacementStatus: 'UPLOADING',
+      replacementStorageKey: 'subtitles/pending/replacement.srt',
+      replacementMimeType: 'application/x-subrip',
+      replacementFileSizeBytes: srt.length,
+    });
+    f.mux.createTextTrack.mockRejectedValueOnce(new Error('MUX_TEXT_TRACK_CREATE_FAILED'));
+
+    await expect(f.service.completeReplacement(actor, titleId, captionId)).rejects.toMatchObject({
+      code: 'CAPTION_REPLACEMENT_FAILED',
+      status: 503,
+    });
+
+    expect(f.mux.deleteTextTrack).not.toHaveBeenCalled();
+    expect(f.captionTrack.update).toHaveBeenCalledWith({
+      where: { id: captionId },
+      data: { replacementStatus: 'ERRORED' },
+    });
   });
 
   it('removes only the subtitle tracks and leaves the ready movie media untouched', async () => {

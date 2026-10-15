@@ -58,6 +58,10 @@ export interface CreateMuxTextTrackInput {
   readonly passthrough: string;
 }
 
+export interface UpdateMuxTextTrackInput {
+  readonly name: string;
+}
+
 export interface MuxIngestionGateway {
   createDirectUpload(
     input: CreateMuxDirectUploadInput,
@@ -75,6 +79,12 @@ export interface MuxIngestionGateway {
   ): Promise<MuxTextTrack>;
 
   deleteTextTrack?(assetId: string, trackId: string): Promise<void>;
+
+  updateTextTrack?(
+    assetId: string,
+    trackId: string,
+    input: UpdateMuxTextTrackInput,
+  ): Promise<MuxTextTrack>;
 
   getTextTracks(assetId: string): Promise<readonly MuxTextTrack[]>;
 

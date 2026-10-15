@@ -11,6 +11,7 @@ import type {
   MuxStaticRenditionResolution,
   MuxTextTrack,
   CreateMuxTextTrackInput,
+  UpdateMuxTextTrackInput,
 } from "../domain/media-ingestion.ports.js";
 
 type MuxUploadResponse = {
@@ -253,15 +254,45 @@ export class HttpMuxIngestionGateway implements MuxIngestionGateway {
       },
     );
     if (!response.ok) {
-      this.logger.warn(
-        `Mux text-track creation failed with status ${response.status}.`,
-      );
+      await this.logTextTrackCreationFailure(response);
       throw new Error('MUX_TEXT_TRACK_CREATE_FAILED');
     }
     const body = (await response.json()) as MuxTextTrackResponse;
     const track = this.parseTextTrack(body.data);
     if (!track) {
       this.logger.warn('Mux text-track creation returned an invalid response.');
+      throw new Error('MUX_TEXT_TRACK_INVALID_RESPONSE');
+    }
+    return track;
+  }
+
+  async updateTextTrack(
+    assetId: string,
+    trackId: string,
+    input: UpdateMuxTextTrackInput,
+  ): Promise<MuxTextTrack> {
+    const response = await fetch(
+      `https://api.mux.com/video/v1/assets/${encodeURIComponent(assetId)}/tracks/${encodeURIComponent(trackId)}`,
+      {
+        method: 'PATCH',
+        headers: {
+          authorization: this.basicAuthorization(),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ name: input.name }),
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (!response.ok) {
+      this.logger.warn(
+        `Mux text-track update failed with status ${response.status}.`,
+      );
+      throw new Error('MUX_TEXT_TRACK_UPDATE_FAILED');
+    }
+    const body = (await response.json()) as MuxTextTrackResponse;
+    const track = this.parseTextTrack(body.data);
+    if (!track) {
+      this.logger.warn('Mux text-track update returned an invalid response.');
       throw new Error('MUX_TEXT_TRACK_INVALID_RESPONSE');
     }
     return track;
@@ -466,6 +497,62 @@ export class HttpMuxIngestionGateway implements MuxIngestionGateway {
     }
 
     return response;
+  }
+
+  private async logTextTrackCreationFailure(response: Response): Promise<void> {
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
+    const record = this.muxErrorRecord(body);
+    const type = this.safeMuxLogValue(record?.type);
+    const code = this.safeMuxLogValue(record?.code);
+    const message = this.safeMuxLogValue(record?.message);
+    const requestId = this.safeMuxLogValue(
+      response.headers.get('mux-request-id') ?? response.headers.get('x-request-id'),
+    );
+    const details = [
+      `status=${response.status}`,
+      type && `type=${type}`,
+      code && `code=${code}`,
+      message && `message=${message}`,
+      requestId && `requestId=${requestId}`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    this.logger.warn(`Mux text-track creation failed ${details}.`);
+  }
+
+  private muxErrorRecord(body: unknown): Record<string, unknown> | null {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+    const root = body as Record<string, unknown>;
+    if (root.error && typeof root.error === 'object' && !Array.isArray(root.error)) {
+      return root.error as Record<string, unknown>;
+    }
+    if (Array.isArray(root.errors)) {
+      const first = root.errors[0];
+      if (first && typeof first === 'object' && !Array.isArray(first)) {
+        return first as Record<string, unknown>;
+      }
+    }
+    return root;
+  }
+
+  private safeMuxLogValue(value: unknown): string | null {
+    if (typeof value !== 'string' || !value) return null;
+    return value
+      .replace(/https?:\/\/[^\s"'<>]+/gi, (url) => {
+        try {
+          const parsed = new URL(url);
+          return `${parsed.origin}${parsed.pathname}${parsed.search ? '?[redacted]' : ''}`;
+        } catch {
+          return '[redacted-url]';
+        }
+      })
+      .replace(/[\r\n\t]+/g, ' ')
+      .slice(0, 500);
   }
 
   private basicAuthorization(): string {

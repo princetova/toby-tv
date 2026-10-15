@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HttpMuxIngestionGateway } from '../src/admin/infrastructure/mux-ingestion.gateway.js';
@@ -12,7 +13,10 @@ const config = {
   },
 } as unknown as AppConfig;
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('HttpMuxIngestionGateway', () => {
   it('creates a signed-policy Direct Upload and returns only upload coordinates', async () => {
@@ -153,6 +157,73 @@ describe('HttpMuxIngestionGateway', () => {
       passthrough: '50000000-0000-4000-8000-000000000001',
     });
     expect(String(request.body)).not.toContain('test-token-secret');
+  });
+
+  it('logs safe Mux creation diagnostics without signed URL query values', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 400,
+        headers: new Headers({ 'mux-request-id': 'mux-request-safe' }),
+        json: async () => ({
+          error: {
+            type: 'invalid_parameters',
+            code: 'track_name_not_unique',
+            message:
+              'A text track named English already exists. https://storage.example.test/subtitles/new.srt?X-Amz-Signature=secret-value',
+          },
+        }),
+      }),
+    );
+    const gateway = new HttpMuxIngestionGateway(config);
+
+    await expect(
+      gateway.createTextTrack('asset-safe-id', {
+        sourceUrl: 'https://storage.example.test/signed-read?X-Amz-Signature=secret-value',
+        languageCode: 'en',
+        name: 'English',
+        passthrough: 'caption-safe',
+      }),
+    ).rejects.toThrow('MUX_TEXT_TRACK_CREATE_FAILED');
+
+    const message = String(warn.mock.calls[0]?.[0]);
+    expect(message).toContain('status=400');
+    expect(message).toContain('type=invalid_parameters');
+    expect(message).toContain('code=track_name_not_unique');
+    expect(message).toContain('requestId=mux-request-safe');
+    expect(message).toContain('https://storage.example.test/subtitles/new.srt?[redacted]');
+    expect(message).not.toContain('secret-value');
+  });
+
+  it('renames a ready replacement track to the canonical display name', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: {
+          id: 'mux-track-safe',
+          type: 'text',
+          text_type: 'subtitles',
+          status: 'ready',
+          language_code: 'en',
+          name: 'English',
+          passthrough: 'caption-safe',
+        },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const gateway = new HttpMuxIngestionGateway(config);
+
+    await expect(
+      gateway.updateTextTrack('asset-safe-id', 'mux-track-safe', { name: 'English' }),
+    ).resolves.toMatchObject({ id: 'mux-track-safe', name: 'English' });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/assets/asset-safe-id/tracks/mux-track-safe'),
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ name: 'English' }) }),
+    );
   });
 
   it('lists only valid subtitle text tracks from an asset response', async () => {

@@ -400,7 +400,7 @@ export class CaptionTrackService {
           new Date(Date.now() + muxReadTtl),
         ),
         languageCode: row.languageCode,
-        name: row.displayLabel,
+        name: this.replacementMuxTrackName(row.displayLabel, row.replacementPassthrough),
         passthrough: row.replacementPassthrough,
       }));
       await this.prisma.$transaction(async (tx) => {
@@ -515,6 +515,7 @@ export class CaptionTrackService {
         id: true,
         muxAssetId: true,
         muxTrackId: true,
+        displayLabel: true,
         pendingStorageKey: true,
         mimeType: true,
         fileSizeBytes: true,
@@ -536,13 +537,22 @@ export class CaptionTrackService {
         continue;
       }
       try {
+        if (!this.mux.updateTextTrack) {
+          this.logger.warn(`Caption replacement finalization is unavailable for track ${row.id}.`);
+          continue;
+        }
         if (row.muxTrackId && row.muxTrackId !== replacement.id) {
           await this.deleteMuxTextTrack(row.muxAssetId, row.muxTrackId);
         }
+        const canonicalReplacement = await this.mux.updateTextTrack(
+          row.muxAssetId,
+          replacement.id,
+          { name: row.displayLabel },
+        );
         await this.prisma.captionTrack.update({
           where: { id: row.id },
           data: {
-            muxTrackId: replacement.id,
+            muxTrackId: canonicalReplacement.id,
             status: 'READY',
             pendingStorageKey: row.replacementStorageKey ?? row.pendingStorageKey,
             mimeType: row.replacementMimeType ?? row.mimeType,
@@ -723,6 +733,11 @@ export class CaptionTrackService {
     const remove = this.mux.deleteTextTrack;
     if (!remove) throw new Error('MUX_TEXT_TRACK_DELETE_UNAVAILABLE');
     await remove.call(this.mux, assetId, trackId);
+  }
+
+  private replacementMuxTrackName(displayLabel: string, passthrough: string): string {
+    const suffix = passthrough.replace(/[^a-z0-9]/gi, '').slice(-8);
+    return `${displayLabel.slice(0, 220)} (updating ${suffix})`;
   }
 
   private async currentSafe(id: string): Promise<SafeCaptionTrack> {
