@@ -494,6 +494,9 @@ export class CaptionTrackService {
     try {
       tracks = await this.mux.getTextTracks(muxAssetId);
     } catch {
+      this.logger.warn(
+        `Caption reconciliation could not fetch Mux tracks for asset ${this.idSuffix(muxAssetId)}.`,
+      );
       return;
     }
     for (const track of tracks) {
@@ -503,7 +506,9 @@ export class CaptionTrackService {
           muxAssetId,
           OR: [
             { muxTrackId: track.id },
-            ...(track.passthrough ? [{ id: track.passthrough }] : []),
+            ...(track.passthrough
+              ? [{ id: track.passthrough, replacementMuxTrackId: null }]
+              : []),
           ],
         },
         data: { muxTrackId: track.id, status },
@@ -515,6 +520,7 @@ export class CaptionTrackService {
         id: true,
         muxAssetId: true,
         muxTrackId: true,
+        languageCode: true,
         displayLabel: true,
         pendingStorageKey: true,
         mimeType: true,
@@ -527,44 +533,89 @@ export class CaptionTrackService {
     });
     for (const row of replacements) {
       const replacement = tracks.find((track) => track.id === row.replacementMuxTrackId);
-      if (!replacement) continue;
+      if (!replacement) {
+        this.logger.warn(
+          `Caption replacement track ${row.id} is absent from the Mux asset response.`,
+        );
+        continue;
+      }
       const replacementStatus = this.status(replacement.state);
+      this.logger.log(
+        `Caption replacement reconcile track=${row.id} staged=${this.idSuffix(replacement.id)} muxState=${replacementStatus}.`,
+      );
       if (replacementStatus !== 'READY') {
         await this.prisma.captionTrack.update({
           where: { id: row.id },
           data: { replacementStatus },
         });
+        if (replacementStatus === 'ERRORED') {
+          this.logger.warn(`Caption replacement failed in Mux for track ${row.id}.`);
+        }
         continue;
       }
+
+      const activeTrack = await this.resolveActiveTrackForReplacement(row, replacement, tracks);
+      if (!activeTrack) continue;
       try {
         if (!this.mux.updateTextTrack) {
           this.logger.warn(`Caption replacement finalization is unavailable for track ${row.id}.`);
           continue;
         }
-        if (row.muxTrackId && row.muxTrackId !== replacement.id) {
-          await this.deleteMuxTextTrack(row.muxAssetId, row.muxTrackId);
-        }
-        const canonicalReplacement = await this.mux.updateTextTrack(
-          row.muxAssetId,
-          replacement.id,
-          { name: row.displayLabel },
-        );
-        await this.prisma.captionTrack.update({
-          where: { id: row.id },
-          data: {
-            muxTrackId: canonicalReplacement.id,
-            status: 'READY',
-            pendingStorageKey: row.replacementStorageKey ?? row.pendingStorageKey,
-            mimeType: row.replacementMimeType ?? row.mimeType,
-            fileSizeBytes: row.replacementFileSizeBytes ?? row.fileSizeBytes,
-            replacementMuxTrackId: null,
-            replacementPassthrough: null,
-            replacementStatus: null,
-            replacementStorageKey: null,
-            replacementMimeType: null,
-            replacementFileSizeBytes: null,
-          },
+        const retiringName = this.retiringMuxTrackName(row.displayLabel, activeTrack.id);
+        this.logger.log(`Caption replacement finalization started for track ${row.id}.`);
+        await this.mux.updateTextTrack(row.muxAssetId, activeTrack.id, {
+          name: retiringName,
         });
+        let replacementRenamed = false;
+        try {
+          const canonicalReplacement = await this.mux.updateTextTrack(
+            row.muxAssetId,
+            replacement.id,
+            { name: row.displayLabel },
+          );
+          replacementRenamed = true;
+          await this.deleteMuxTextTrack(row.muxAssetId, activeTrack.id);
+          this.logger.log(`Caption replacement removed old Mux track for ${row.id}.`);
+          await this.prisma.captionTrack.update({
+            where: { id: row.id },
+            data: {
+              muxTrackId: canonicalReplacement.id,
+              status: 'READY',
+              pendingStorageKey: row.replacementStorageKey ?? row.pendingStorageKey,
+              mimeType: row.replacementMimeType ?? row.mimeType,
+              fileSizeBytes: row.replacementFileSizeBytes ?? row.fileSizeBytes,
+              replacementMuxTrackId: null,
+              replacementPassthrough: null,
+              replacementStatus: null,
+              replacementStorageKey: null,
+              replacementMimeType: null,
+              replacementFileSizeBytes: null,
+            },
+          });
+          this.logger.log(`Caption replacement finalization completed for track ${row.id}.`);
+        } catch (error) {
+          if (replacementRenamed) {
+            try {
+              await this.mux.updateTextTrack(row.muxAssetId, replacement.id, {
+                name: replacement.name,
+              });
+            } catch {
+              this.logger.warn(
+                `Caption replacement rollback could not restore staged name for track ${row.id}.`,
+              );
+            }
+          }
+          try {
+            await this.mux.updateTextTrack(row.muxAssetId, activeTrack.id, {
+              name: activeTrack.name,
+            });
+          } catch {
+            this.logger.warn(
+              `Caption replacement rollback could not restore active name for track ${row.id}.`,
+            );
+          }
+          throw error;
+        }
       } catch {
         this.logger.warn(`Caption replacement finalization failed for track ${row.id}.`);
       }
@@ -738,6 +789,52 @@ export class CaptionTrackService {
   private replacementMuxTrackName(displayLabel: string, passthrough: string): string {
     const suffix = passthrough.replace(/[^a-z0-9]/gi, '').slice(-8);
     return `${displayLabel.slice(0, 220)} (updating ${suffix})`;
+  }
+
+  private retiringMuxTrackName(displayLabel: string, muxTrackId: string): string {
+    return `${displayLabel.slice(0, 220)} (retiring ${this.idSuffix(muxTrackId)})`;
+  }
+
+  private async resolveActiveTrackForReplacement(
+    row: {
+      id: string;
+      muxAssetId: string;
+      muxTrackId: string | null;
+      languageCode: string;
+      displayLabel: string;
+    },
+    replacement: MuxTextTrack,
+    tracks: readonly MuxTextTrack[],
+  ): Promise<MuxTextTrack | null> {
+    const persisted = row.muxTrackId
+      ? tracks.find((track) => track.id === row.muxTrackId)
+      : null;
+    if (persisted && persisted.id !== replacement.id) return persisted;
+
+    const candidates = tracks.filter(
+      (track) =>
+        track.id !== replacement.id &&
+        track.state === 'ready' &&
+        track.languageCode === row.languageCode &&
+        track.name === row.displayLabel,
+    );
+    if (candidates.length !== 1) {
+      this.logger.warn(
+        `Caption replacement cannot resolve one active Mux track for ${row.id}.`,
+      );
+      return null;
+    }
+    const active = candidates[0]!;
+    await this.prisma.captionTrack.update({
+      where: { id: row.id },
+      data: { muxTrackId: active.id, status: 'READY' },
+    });
+    this.logger.log(`Caption replacement restored active Mux mapping for ${row.id}.`);
+    return active;
+  }
+
+  private idSuffix(value: string): string {
+    return value.slice(-8);
   }
 
   private async currentSafe(id: string): Promise<SafeCaptionTrack> {

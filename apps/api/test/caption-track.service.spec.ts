@@ -379,6 +379,7 @@ describe('CaptionTrackService', () => {
           id: captionId,
           muxAssetId: 'mux-asset-safe',
           muxTrackId: 'mux-track-old',
+          languageCode: 'en',
           displayLabel: 'English',
           pendingStorageKey: 'subtitles/pending/old.srt',
           mimeType: 'application/x-subrip',
@@ -392,10 +393,17 @@ describe('CaptionTrackService', () => {
       .mockResolvedValueOnce([]);
     f.mux.getTextTracks.mockResolvedValue([
       {
-        id: 'mux-track-new',
+        id: 'mux-track-old',
         state: 'ready',
         languageCode: 'en',
         name: 'English',
+        passthrough: 'legacy-caption-safe',
+      },
+      {
+        id: 'mux-track-new',
+        state: 'ready',
+        languageCode: 'en',
+        name: 'English (updating safe)',
         passthrough: 'replacement-safe',
       },
     ]);
@@ -420,6 +428,213 @@ describe('CaptionTrackService', () => {
         }),
       }),
     );
+  });
+
+  it('keeps the active track ready while the staged replacement is still preparing', async () => {
+    const f = fixture();
+    f.captionTrack.findMany.mockResolvedValueOnce([
+      {
+        id: captionId,
+        muxAssetId: 'mux-asset-safe',
+        muxTrackId: 'mux-track-old',
+        languageCode: 'en',
+        displayLabel: 'English',
+        pendingStorageKey: 'subtitles/pending/old.srt',
+        mimeType: 'application/x-subrip',
+        fileSizeBytes: srt.length,
+        replacementMuxTrackId: 'mux-track-new',
+        replacementStorageKey: 'subtitles/pending/new.srt',
+        replacementMimeType: 'application/x-subrip',
+        replacementFileSizeBytes: srt.length,
+      },
+    ]);
+    f.mux.getTextTracks.mockResolvedValue([
+      {
+        id: 'mux-track-old',
+        state: 'ready',
+        languageCode: 'en',
+        name: 'English',
+        passthrough: 'legacy-caption-safe',
+      },
+      {
+        id: 'mux-track-new',
+        state: 'preparing',
+        languageCode: 'en',
+        name: 'English (updating safe)',
+        passthrough: 'replacement-safe',
+      },
+    ]);
+
+    await f.service.reconcileAsset('mux-asset-safe');
+
+    expect(f.captionTrack.update).toHaveBeenCalledWith({
+      where: { id: captionId },
+      data: { replacementStatus: 'PREPARING' },
+    });
+    expect(f.captionTrack.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'PREPARING' }) }),
+    );
+    expect(f.mux.deleteTextTrack).not.toHaveBeenCalled();
+  });
+
+  it('repairs a legacy active-track mapping before finalizing a ready replacement', async () => {
+    const f = fixture();
+    f.captionTrack.findMany.mockResolvedValueOnce([
+      {
+        id: captionId,
+        muxAssetId: 'mux-asset-safe',
+        muxTrackId: null,
+        languageCode: 'en',
+        displayLabel: 'English',
+        pendingStorageKey: 'subtitles/pending/old.srt',
+        mimeType: 'application/x-subrip',
+        fileSizeBytes: srt.length,
+        replacementMuxTrackId: 'mux-track-new',
+        replacementStorageKey: 'subtitles/pending/new.srt',
+        replacementMimeType: 'application/x-subrip',
+        replacementFileSizeBytes: srt.length,
+      },
+    ]);
+    f.mux.getTextTracks.mockResolvedValue([
+      {
+        id: 'mux-track-old',
+        state: 'ready',
+        languageCode: 'en',
+        name: 'English',
+        passthrough: 'legacy-caption-safe',
+      },
+      {
+        id: 'mux-track-new',
+        state: 'ready',
+        languageCode: 'en',
+        name: 'English (updating safe)',
+        passthrough: 'replacement-safe',
+      },
+    ]);
+    f.mux.updateTextTrack
+      .mockResolvedValueOnce({
+        id: 'mux-track-old',
+        state: 'ready',
+        languageCode: 'en',
+        name: 'English (retiring old)',
+        passthrough: null,
+      })
+      .mockResolvedValueOnce({
+        id: 'mux-track-new',
+        state: 'ready',
+        languageCode: 'en',
+        name: 'English',
+        passthrough: 'replacement-safe',
+      });
+
+    await f.service.reconcileAsset('mux-asset-safe');
+
+    expect(f.captionTrack.update).toHaveBeenCalledWith({
+      where: { id: captionId },
+      data: { muxTrackId: 'mux-track-old', status: 'READY' },
+    });
+    expect(f.mux.deleteTextTrack).toHaveBeenCalledWith('mux-asset-safe', 'mux-track-old');
+  });
+
+  it('preserves the old active subtitle when replacement finalization cannot rename the new track', async () => {
+    const f = fixture();
+    f.captionTrack.findMany.mockResolvedValueOnce([
+      {
+        id: captionId,
+        muxAssetId: 'mux-asset-safe',
+        muxTrackId: 'mux-track-old',
+        languageCode: 'en',
+        displayLabel: 'English',
+        pendingStorageKey: 'subtitles/pending/old.srt',
+        mimeType: 'application/x-subrip',
+        fileSizeBytes: srt.length,
+        replacementMuxTrackId: 'mux-track-new',
+        replacementStorageKey: 'subtitles/pending/new.srt',
+        replacementMimeType: 'application/x-subrip',
+        replacementFileSizeBytes: srt.length,
+      },
+    ]);
+    f.mux.getTextTracks.mockResolvedValue([
+      { id: 'mux-track-old', state: 'ready', languageCode: 'en', name: 'English', passthrough: null },
+      { id: 'mux-track-new', state: 'ready', languageCode: 'en', name: 'English (updating safe)', passthrough: null },
+    ]);
+    f.mux.updateTextTrack
+      .mockResolvedValueOnce({ id: 'mux-track-old', state: 'ready', languageCode: 'en', name: 'English (retiring old)', passthrough: null })
+      .mockRejectedValueOnce(new Error('rename failed'))
+      .mockResolvedValueOnce({ id: 'mux-track-old', state: 'ready', languageCode: 'en', name: 'English', passthrough: null });
+
+    await f.service.reconcileAsset('mux-asset-safe');
+
+    expect(f.mux.deleteTextTrack).not.toHaveBeenCalled();
+    expect(f.mux.updateTextTrack).toHaveBeenLastCalledWith(
+      'mux-asset-safe',
+      'mux-track-old',
+      { name: 'English' },
+    );
+  });
+
+  it('marks an errored replacement without demoting the active ready subtitle', async () => {
+    const f = fixture();
+    f.captionTrack.findMany.mockResolvedValueOnce([
+      {
+        id: captionId,
+        muxAssetId: 'mux-asset-safe',
+        muxTrackId: 'mux-track-old',
+        languageCode: 'en',
+        displayLabel: 'English',
+        pendingStorageKey: 'subtitles/pending/old.srt',
+        mimeType: 'application/x-subrip',
+        fileSizeBytes: srt.length,
+        replacementMuxTrackId: 'mux-track-new',
+        replacementStorageKey: 'subtitles/pending/new.srt',
+        replacementMimeType: 'application/x-subrip',
+        replacementFileSizeBytes: srt.length,
+      },
+    ]);
+    f.mux.getTextTracks.mockResolvedValue([
+      { id: 'mux-track-old', state: 'ready', languageCode: 'en', name: 'English', passthrough: null },
+      { id: 'mux-track-new', state: 'errored', languageCode: 'en', name: 'English (updating safe)', passthrough: null },
+    ]);
+
+    await f.service.reconcileAsset('mux-asset-safe');
+
+    expect(f.captionTrack.update).toHaveBeenCalledWith({
+      where: { id: captionId },
+      data: { replacementStatus: 'ERRORED' },
+    });
+    expect(f.mux.deleteTextTrack).not.toHaveBeenCalled();
+  });
+
+  it('does not finalize the same replacement twice across repeated refreshes', async () => {
+    const f = fixture();
+    const row = {
+      id: captionId,
+      muxAssetId: 'mux-asset-safe',
+      muxTrackId: 'mux-track-old',
+      languageCode: 'en',
+      displayLabel: 'English',
+      pendingStorageKey: 'subtitles/pending/old.srt',
+      mimeType: 'application/x-subrip',
+      fileSizeBytes: srt.length,
+      replacementMuxTrackId: 'mux-track-new',
+      replacementStorageKey: 'subtitles/pending/new.srt',
+      replacementMimeType: 'application/x-subrip',
+      replacementFileSizeBytes: srt.length,
+    };
+    f.captionTrack.findMany.mockResolvedValueOnce([row]).mockResolvedValueOnce([]);
+    f.mux.getTextTracks.mockResolvedValue([
+      { id: 'mux-track-old', state: 'ready', languageCode: 'en', name: 'English', passthrough: null },
+      { id: 'mux-track-new', state: 'ready', languageCode: 'en', name: 'English (updating safe)', passthrough: null },
+    ]);
+    f.mux.updateTextTrack
+      .mockResolvedValueOnce({ id: 'mux-track-old', state: 'ready', languageCode: 'en', name: 'English (retiring old)', passthrough: null })
+      .mockResolvedValueOnce({ id: 'mux-track-new', state: 'ready', languageCode: 'en', name: 'English', passthrough: null });
+
+    await f.service.reconcileAsset('mux-asset-safe');
+    await f.service.reconcileAsset('mux-asset-safe');
+
+    expect(f.mux.deleteTextTrack).toHaveBeenCalledTimes(1);
+    expect(f.mux.updateTextTrack).toHaveBeenCalledTimes(2);
   });
 
   it('marks a failed replacement without changing the ready subtitle track', async () => {
