@@ -267,6 +267,23 @@ export class HttpMuxIngestionGateway implements MuxIngestionGateway {
     return track;
   }
 
+  async deleteTextTrack(assetId: string, trackId: string): Promise<void> {
+    const response = await fetch(
+      `https://api.mux.com/video/v1/assets/${encodeURIComponent(assetId)}/tracks/${encodeURIComponent(trackId)}`,
+      {
+        method: 'DELETE',
+        headers: { authorization: this.basicAuthorization() },
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (!response.ok) {
+      this.logger.warn(
+        `Mux text-track deletion failed with status ${response.status}.`,
+      );
+      throw new Error('MUX_TEXT_TRACK_DELETE_FAILED');
+    }
+  }
+
   async getTextTracks(assetId: string): Promise<readonly MuxTextTrack[]> {
     const response = await this.muxGet(
       `https://api.mux.com/video/v1/assets/${encodeURIComponent(assetId)}`,

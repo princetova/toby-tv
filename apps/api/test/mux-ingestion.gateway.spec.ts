@@ -192,6 +192,19 @@ describe('HttpMuxIngestionGateway', () => {
     ]);
   });
 
+  it('deletes only the requested Mux subtitle track', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 204 });
+    vi.stubGlobal('fetch', fetchMock);
+    const gateway = new HttpMuxIngestionGateway(config);
+
+    await gateway.deleteTextTrack('asset-safe-id', 'caption-track-safe');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/assets/asset-safe-id/tracks/caption-track-safe'),
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+  });
+
   it.each(['480p', '720p'] as const)(
     'creates the exact %s static rendition',
     async (resolution) => {

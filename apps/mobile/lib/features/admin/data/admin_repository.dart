@@ -47,6 +47,19 @@ abstract interface class AdminRepository {
     String titleId,
     String captionTrackId,
   );
+  Future<AdminCaptionUploadSession> createCaptionReplacementUploadSession(
+    String titleId,
+    String captionTrackId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  );
+  Future<AdminCaptionTrack> completeCaptionReplacement(
+    String titleId,
+    String captionTrackId,
+  );
+  Future<void> removeCaption(String titleId, String captionTrackId);
 }
 
 abstract interface class AdminSeriesRepository {
@@ -463,4 +476,48 @@ class HttpAdminRepository implements AdminRepository, AdminSeriesRepository {
       acceptedStatuses: const {200, 201},
     ),
   );
+
+  @override
+  Future<AdminCaptionUploadSession> createCaptionReplacementUploadSession(
+    String titleId,
+    String captionTrackId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  ) async => AdminCaptionUploadSession.fromJson(
+    await _client.post(
+      'admin/catalogue/$titleId/captions/$captionTrackId/replacement-upload-session',
+      {
+        'languageCode': language.code,
+        'fileName': fileName,
+        'mimeType': mimeType,
+        'fileSizeBytes': fileSizeBytes,
+      },
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
+
+  @override
+  Future<AdminCaptionTrack> completeCaptionReplacement(
+    String titleId,
+    String captionTrackId,
+  ) async => AdminCaptionTrack.fromJson(
+    await _client.post(
+      'admin/catalogue/$titleId/captions/$captionTrackId/replacement-complete',
+      const {},
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
+
+  @override
+  Future<void> removeCaption(String titleId, String captionTrackId) async {
+    await _client.delete(
+      'admin/catalogue/$titleId/captions/$captionTrackId',
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 204},
+    );
+  }
 }

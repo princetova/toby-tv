@@ -614,6 +614,12 @@ model CaptionTrack {
   pendingStorageKey   String?            @unique @map("pending_storage_key") @db.VarChar(200)
   mimeType            String             @map("mime_type") @db.VarChar(40)
   fileSizeBytes       Int                @map("file_size_bytes")
+  replacementMuxTrackId String?          @unique @map("replacement_mux_track_id") @db.VarChar(255)
+  replacementPassthrough String?         @unique @map("replacement_passthrough") @db.VarChar(80)
+  replacementStatus   CaptionTrackStatus? @map("replacement_status")
+  replacementStorageKey String?          @unique @map("replacement_storage_key") @db.VarChar(200)
+  replacementMimeType String?            @map("replacement_mime_type") @db.VarChar(40)
+  replacementFileSizeBytes Int?          @map("replacement_file_size_bytes")
   createdById         String             @map("created_by_id") @db.Uuid
   createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)

@@ -34,6 +34,7 @@ const safeSelect = {
   languageCode: true,
   displayLabel: true,
   status: true,
+  replacementStatus: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.CaptionTrackSelect;
@@ -218,6 +219,264 @@ export class CaptionTrackService {
     }
   }
 
+  async createReplacementUploadSession(
+    actor: AdminIdentity,
+    titleId: string,
+    captionTrackId: string,
+    input: {
+      languageCode: string;
+      fileName: string;
+      mimeType: CaptionMimeType;
+      fileSizeBytes: number;
+    },
+  ): Promise<CaptionUploadSession> {
+    this.requireIngestion(actor);
+    const languageCode = this.language(input.languageCode);
+    this.validateFile(input.fileName, input.mimeType, input.fileSizeBytes);
+    const asset = await this.readyAsset(titleId);
+    const previous = await this.prisma.captionTrack.findFirst({
+      where: { id: captionTrackId, mediaIngestionJobId: asset.id },
+      select: {
+        id: true,
+        languageCode: true,
+        createdById: true,
+        muxAssetId: true,
+        replacementStatus: true,
+        replacementMuxTrackId: true,
+      },
+    });
+    if (!previous) this.notFound();
+    if (actor.role !== 'SUPER_ADMIN' && previous.createdById !== actor.id) this.forbidden();
+    if (previous.languageCode !== languageCode) {
+      throw new ApiHttpException(
+        'CAPTION_LANGUAGE_MISMATCH',
+        'A replacement must keep the existing subtitle language.',
+        422,
+      );
+    }
+    if (previous.replacementStatus && previous.replacementStatus !== 'ERRORED') {
+      throw new ApiHttpException(
+        'CAPTION_REPLACEMENT_IN_PROGRESS',
+        'A replacement for this subtitle is already in progress.',
+        409,
+      );
+    }
+    if (previous.replacementMuxTrackId) {
+      try {
+        await this.deleteMuxTextTrack(previous.muxAssetId, previous.replacementMuxTrackId);
+      } catch {
+        throw new ApiHttpException(
+          'CAPTION_REPLACEMENT_CLEANUP_FAILED',
+          'The earlier replacement could not be cleaned up. Try again later.',
+          503,
+        );
+      }
+    }
+    const extension = input.fileName.toLowerCase().endsWith('.vtt') ? 'vtt' : 'srt';
+    const storageKey = `subtitles/pending/${randomUUID()}.${extension}`;
+    const expiresAt = new Date(
+      Date.now() + this.config.artworkStorage.uploadTokenTtlSeconds * 1000,
+    );
+    const authorization = await this.storage.createUploadAuthorization({
+      enforceContentLength: true,
+      storageKey,
+      mimeType: input.mimeType,
+      fileSizeBytes: input.fileSizeBytes,
+      expiresAt,
+    });
+    const replacementPassthrough = randomUUID();
+    const record = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.captionTrack.findFirst({
+        where: { id: captionTrackId, mediaIngestionJobId: asset.id },
+        select: {
+          id: true,
+          languageCode: true,
+          createdById: true,
+          replacementStatus: true,
+        },
+      });
+      if (!existing) this.notFound();
+      if (actor.role !== 'SUPER_ADMIN' && existing.createdById !== actor.id) this.forbidden();
+      if (existing.languageCode !== languageCode) {
+        throw new ApiHttpException(
+          'CAPTION_LANGUAGE_MISMATCH',
+          'A replacement must keep the existing subtitle language.',
+          422,
+        );
+      }
+      if (existing.replacementStatus && existing.replacementStatus !== 'ERRORED') {
+        throw new ApiHttpException(
+          'CAPTION_REPLACEMENT_IN_PROGRESS',
+          'A replacement for this subtitle is already in progress.',
+          409,
+        );
+      }
+      const saved = await tx.captionTrack.update({
+        where: { id: existing.id },
+        data: {
+          replacementMuxTrackId: null,
+          replacementPassthrough,
+          replacementStatus: 'UPLOADING',
+          replacementStorageKey: storageKey,
+          replacementMimeType: input.mimeType,
+          replacementFileSizeBytes: input.fileSizeBytes,
+        },
+        select: safeSelect,
+      });
+      await this.audit(tx, actor.id, titleId, 'CAPTION_REPLACEMENT_SESSION_CREATED', {
+        captionTrackId: saved.id,
+        languageCode,
+        mediaIngestionJobId: asset.id,
+      });
+      return saved;
+    });
+    return {
+      captionTrack: this.safe(record),
+      uploadUrl: authorization.uploadUrl,
+      expiresAt,
+      requiredHeaders: authorization.requiredHeaders,
+    };
+  }
+
+  async completeReplacement(
+    actor: AdminIdentity,
+    titleId: string,
+    captionTrackId: string,
+  ): Promise<SafeCaptionTrack> {
+    this.requireIngestion(actor);
+    const row = await this.prisma.captionTrack.findFirst({
+      where: { id: captionTrackId, mediaIngestionJob: { titleId } },
+      select: {
+        id: true,
+        createdById: true,
+        muxAssetId: true,
+        languageCode: true,
+        displayLabel: true,
+        replacementMuxTrackId: true,
+        replacementPassthrough: true,
+        replacementStatus: true,
+        replacementStorageKey: true,
+        replacementMimeType: true,
+        replacementFileSizeBytes: true,
+      },
+    });
+    if (!row) this.notFound();
+    if (actor.role !== 'SUPER_ADMIN' && row.createdById !== actor.id) this.forbidden();
+    if (
+      !row.replacementStatus ||
+      !row.replacementStorageKey ||
+      !row.replacementPassthrough ||
+      !row.replacementMimeType ||
+      !row.replacementFileSizeBytes
+    ) {
+      this.invalidReplacement();
+    }
+    if (row.replacementStatus === 'PREPARING' || row.replacementStatus === 'READY') {
+      await this.reconcileAsset(row.muxAssetId);
+      return this.currentSafe(captionTrackId);
+    }
+    try {
+      const object = await this.storage.inspect(row.replacementStorageKey);
+      this.validateStoredObject(
+        { mimeType: row.replacementMimeType, fileSizeBytes: row.replacementFileSizeBytes },
+        object.contentType,
+        object.fileSizeBytes,
+        object.bytes,
+      );
+      const asset = await this.mux.getAsset(row.muxAssetId);
+      if (asset.state !== 'ready') {
+        throw new ApiHttpException(
+          'CAPTION_MEDIA_NOT_READY',
+          'Subtitles can only be attached after the media asset is ready.',
+          409,
+        );
+      }
+      const existing = (await this.mux.getTextTracks(row.muxAssetId)).find(
+        (track) => track.passthrough === row.replacementPassthrough,
+      );
+      const muxTrack = existing ?? (await this.mux.createTextTrack(row.muxAssetId, {
+        sourceUrl: await this.storage.createReadAuthorization(
+          row.replacementStorageKey,
+          new Date(Date.now() + muxReadTtl),
+        ),
+        languageCode: row.languageCode,
+        name: row.displayLabel,
+        passthrough: row.replacementPassthrough,
+      }));
+      await this.prisma.$transaction(async (tx) => {
+        await tx.captionTrack.update({
+          where: { id: row.id },
+          data: {
+            replacementMuxTrackId: muxTrack.id,
+            replacementStatus: this.status(muxTrack.state),
+          },
+        });
+        await this.audit(tx, actor.id, titleId, 'CAPTION_REPLACEMENT_ATTACHED_TO_MUX', {
+          captionTrackId: row.id,
+          languageCode: row.languageCode,
+          status: this.status(muxTrack.state),
+        });
+      });
+      await this.reconcileAsset(row.muxAssetId);
+      return this.currentSafe(captionTrackId);
+    } catch (error) {
+      if (error instanceof ApiHttpException) {
+        await this.markReplacementErrored(row.id);
+        throw error;
+      }
+      this.logger.warn(`Caption replacement failed for track ${row.id}.`);
+      await this.markReplacementErrored(row.id);
+      throw new ApiHttpException(
+        'CAPTION_REPLACEMENT_FAILED',
+        'The subtitle could not be replaced. The existing track is unchanged.',
+        503,
+      );
+    }
+  }
+
+  async remove(
+    actor: AdminIdentity,
+    titleId: string,
+    captionTrackId: string,
+  ): Promise<void> {
+    this.requireIngestion(actor);
+    const asset = await this.readyAsset(titleId);
+    const row = await this.prisma.captionTrack.findFirst({
+      where: { id: captionTrackId, mediaIngestionJobId: asset.id },
+      select: {
+        id: true,
+        createdById: true,
+        muxAssetId: true,
+        muxTrackId: true,
+        replacementMuxTrackId: true,
+      },
+    });
+    if (!row) this.notFound();
+    if (actor.role !== 'SUPER_ADMIN' && row.createdById !== actor.id) this.forbidden();
+    try {
+      if (row.replacementMuxTrackId) {
+        await this.deleteMuxTextTrack(row.muxAssetId, row.replacementMuxTrackId);
+      }
+      if (row.muxTrackId) {
+        await this.deleteMuxTextTrack(row.muxAssetId, row.muxTrackId);
+      }
+      await this.prisma.$transaction(async (tx) => {
+        await tx.captionTrack.delete({ where: { id: row.id } });
+        await this.audit(tx, actor.id, titleId, 'CAPTION_REMOVED_FROM_MUX', {
+          captionTrackId: row.id,
+          mediaIngestionJobId: asset.id,
+        });
+      });
+    } catch {
+      this.logger.warn(`Caption removal failed for track ${row.id}.`);
+      throw new ApiHttpException(
+        'CAPTION_REMOVAL_FAILED',
+        'The subtitle could not be removed. The movie media is unchanged.',
+        503,
+      );
+    }
+  }
+
   async list(actor: AdminIdentity, titleId: string): Promise<SafeCaptionTrack[]> {
     this.requireIngestion(actor);
     const asset = await this.readyAsset(titleId);
@@ -249,6 +508,56 @@ export class CaptionTrackService {
         },
         data: { muxTrackId: track.id, status },
       });
+    }
+    const replacements = await this.prisma.captionTrack.findMany({
+      where: { muxAssetId, replacementMuxTrackId: { not: null } },
+      select: {
+        id: true,
+        muxAssetId: true,
+        muxTrackId: true,
+        pendingStorageKey: true,
+        mimeType: true,
+        fileSizeBytes: true,
+        replacementMuxTrackId: true,
+        replacementStorageKey: true,
+        replacementMimeType: true,
+        replacementFileSizeBytes: true,
+      },
+    });
+    for (const row of replacements) {
+      const replacement = tracks.find((track) => track.id === row.replacementMuxTrackId);
+      if (!replacement) continue;
+      const replacementStatus = this.status(replacement.state);
+      if (replacementStatus !== 'READY') {
+        await this.prisma.captionTrack.update({
+          where: { id: row.id },
+          data: { replacementStatus },
+        });
+        continue;
+      }
+      try {
+        if (row.muxTrackId && row.muxTrackId !== replacement.id) {
+          await this.deleteMuxTextTrack(row.muxAssetId, row.muxTrackId);
+        }
+        await this.prisma.captionTrack.update({
+          where: { id: row.id },
+          data: {
+            muxTrackId: replacement.id,
+            status: 'READY',
+            pendingStorageKey: row.replacementStorageKey ?? row.pendingStorageKey,
+            mimeType: row.replacementMimeType ?? row.mimeType,
+            fileSizeBytes: row.replacementFileSizeBytes ?? row.fileSizeBytes,
+            replacementMuxTrackId: null,
+            replacementPassthrough: null,
+            replacementStatus: null,
+            replacementStorageKey: null,
+            replacementMimeType: null,
+            replacementFileSizeBytes: null,
+          },
+        });
+      } catch {
+        this.logger.warn(`Caption replacement finalization failed for track ${row.id}.`);
+      }
     }
   }
 
@@ -365,6 +674,7 @@ export class CaptionTrackService {
       languageCode: this.language(row.languageCode),
       displayLabel: row.displayLabel,
       status: row.status,
+      replacementStatus: row.replacementStatus,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };
@@ -390,8 +700,37 @@ export class CaptionTrackService {
     );
   }
 
+  private invalidReplacement(): never {
+    throw new ApiHttpException(
+      'CAPTION_REPLACEMENT_INVALID',
+      'Start a new subtitle replacement before completing it.',
+      409,
+    );
+  }
+
   private markErrored(id: string) {
     return this.prisma.captionTrack.update({ where: { id }, data: { status: 'ERRORED' } });
+  }
+
+  private markReplacementErrored(id: string) {
+    return this.prisma.captionTrack.update({
+      where: { id },
+      data: { replacementStatus: 'ERRORED' },
+    });
+  }
+
+  private async deleteMuxTextTrack(assetId: string, trackId: string): Promise<void> {
+    const remove = this.mux.deleteTextTrack;
+    if (!remove) throw new Error('MUX_TEXT_TRACK_DELETE_UNAVAILABLE');
+    await remove.call(this.mux, assetId, trackId);
+  }
+
+  private async currentSafe(id: string): Promise<SafeCaptionTrack> {
+    const current = await this.prisma.captionTrack.findUniqueOrThrow({
+      where: { id },
+      select: safeSelect,
+    });
+    return this.safe(current);
   }
 
   private uniqueViolation(error: unknown) {

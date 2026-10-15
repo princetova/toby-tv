@@ -74,6 +74,8 @@ export interface MuxIngestionGateway {
     input: CreateMuxTextTrackInput,
   ): Promise<MuxTextTrack>;
 
+  deleteTextTrack?(assetId: string, trackId: string): Promise<void>;
+
   getTextTracks(assetId: string): Promise<readonly MuxTextTrack[]>;
 
   createStaticRendition(

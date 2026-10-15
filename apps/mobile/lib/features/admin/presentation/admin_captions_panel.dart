@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -25,9 +27,11 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
   late Future<_CaptionPanelData> _data;
   AdminCaptionLanguage _language = AdminCaptionLanguage.english;
   PickedAdminCaption? _selected;
+  AdminCaptionTrack? _replacementTarget;
   bool _busy = false;
   double? _progress;
   String? _error;
+  Timer? _statusRefresh;
 
   @override
   void initState() {
@@ -39,19 +43,48 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
     final repository = ref.read(adminRepositoryProvider);
     final media = await repository.currentMediaIngestion(widget.titleId);
     if (media?.state != AdminMediaIngestionState.ready) {
+      _syncStatusRefresh(const []);
       return _CaptionPanelData(media: media, tracks: const []);
     }
     try {
-      return _CaptionPanelData(
+      final data = _CaptionPanelData(
         media: media,
         tracks: await repository.captions(widget.titleId),
       );
+      _syncStatusRefresh(data.tracks);
+      return data;
     } catch (_) {
+      _syncStatusRefresh(const []);
       throw const _CaptionStatusUnavailable(mediaReady: true);
     }
   }
 
   void _reload() => setState(() => _data = _load());
+
+  void _syncStatusRefresh(List<AdminCaptionTrack> tracks) {
+    final hasPendingTrack = tracks.any(
+      (track) =>
+          track.status == AdminCaptionStatus.uploading ||
+          track.status == AdminCaptionStatus.preparing ||
+          track.replacementStatus == AdminCaptionStatus.uploading ||
+          track.replacementStatus == AdminCaptionStatus.preparing,
+    );
+    if (!hasPendingTrack) {
+      _statusRefresh?.cancel();
+      _statusRefresh = null;
+      return;
+    }
+    _statusRefresh ??= Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || _busy) return;
+      _reload();
+    });
+  }
+
+  @override
+  void dispose() {
+    _statusRefresh?.cancel();
+    super.dispose();
+  }
 
   Future<void> _choose() async {
     try {
@@ -71,6 +104,7 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
   Future<void> _upload() async {
     final selected = _selected;
     if (_busy || selected == null) return;
+    final replacement = _replacementTarget;
     setState(() {
       _busy = true;
       _progress = 0;
@@ -78,13 +112,22 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
     });
     try {
       final repository = ref.read(adminRepositoryProvider);
-      final session = await repository.createCaptionUploadSession(
-        widget.titleId,
-        _language,
-        selected.name,
-        selected.mimeType,
-        selected.size,
-      );
+      final session = replacement == null
+          ? await repository.createCaptionUploadSession(
+              widget.titleId,
+              _language,
+              selected.name,
+              selected.mimeType,
+              selected.size,
+            )
+          : await repository.createCaptionReplacementUploadSession(
+              widget.titleId,
+              replacement.id,
+              _language,
+              selected.name,
+              selected.mimeType,
+              selected.size,
+            );
       await ref
           .read(adminCaptionUploadClientProvider)
           .upload(
@@ -95,19 +138,27 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
               if (mounted) setState(() => _progress = value);
             },
           );
-      await repository.completeCaptionUpload(
-        widget.titleId,
-        session.captionTrack.id,
-      );
+      if (replacement == null) {
+        await repository.completeCaptionUpload(
+          widget.titleId,
+          session.captionTrack.id,
+        );
+      } else {
+        await repository.completeCaptionReplacement(
+          widget.titleId,
+          replacement.id,
+        );
+      }
       if (!mounted) return;
       setState(() {
         _selected = null;
+        _replacementTarget = null;
         _progress = null;
         _data = _load();
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Subtitle attached. Mux is preparing the track.'),
+          content: Text('Subtitle submitted. Mux is preparing the track.'),
         ),
       );
     } on AuthApiException catch (error) {
@@ -115,9 +166,74 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error =
-              'The subtitle could not be attached. Check the file, media status, and language.';
+          _error = replacement == null
+              ? 'The subtitle could not be attached. Check the file, media status, and language.'
+              : 'The subtitle could not be replaced. The existing track is unchanged.';
         });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _replace(AdminCaptionTrack track) async {
+    if (_busy) return;
+    setState(() {
+      _replacementTarget = track;
+      _selected = null;
+      _language = AdminCaptionLanguage.values.firstWhere(
+        (item) => item.code == track.languageCode,
+        orElse: () => AdminCaptionLanguage.english,
+      );
+      _error = null;
+    });
+    await _choose();
+  }
+
+  Future<void> _remove(AdminCaptionTrack track) async {
+    if (_busy) return;
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Remove ${track.displayLabel} subtitles?'),
+        content: const Text(
+          'This removes only this subtitle track. The movie media will not change.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (approved != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(adminRepositoryProvider)
+          .removeCaption(widget.titleId, track.id);
+      if (!mounted) return;
+      setState(() => _data = _load());
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Subtitle removed. Movie media is unchanged.'),
+        ),
+      );
+    } on AuthApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = 'The subtitle could not be removed. Try again.',
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -166,7 +282,8 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
             }
             if (snapshot.hasError) {
               final error = snapshot.error;
-              final ready = error is _CaptionStatusUnavailable && error.mediaReady;
+              final ready =
+                  error is _CaptionStatusUnavailable && error.mediaReady;
               return _CaptionPanelContent(
                 statusMessage: ready
                     ? 'Movie media is ready, but subtitle status is unavailable.'
@@ -179,10 +296,13 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
                 selected: _selected,
                 progress: _progress,
                 error: _error,
+                replacementTarget: _replacementTarget,
                 onRetry: _reload,
                 onLanguageChanged: _changeLanguage,
                 onChoose: _choose,
                 onUpload: _upload,
+                onReplace: _replace,
+                onRemove: _remove,
               );
             }
             final data = snapshot.data!;
@@ -196,10 +316,13 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
               selected: _selected,
               progress: _progress,
               error: _error,
+              replacementTarget: _replacementTarget,
               onRetry: _reload,
               onLanguageChanged: _changeLanguage,
               onChoose: _choose,
               onUpload: _upload,
+              onReplace: _replace,
+              onRemove: _remove,
             );
           },
         ),
@@ -254,10 +377,13 @@ class _CaptionPanelContent extends StatelessWidget {
     required this.selected,
     required this.progress,
     required this.error,
+    required this.replacementTarget,
     required this.onRetry,
     required this.onLanguageChanged,
     required this.onChoose,
     required this.onUpload,
+    required this.onReplace,
+    required this.onRemove,
   });
 
   final String statusMessage;
@@ -269,43 +395,82 @@ class _CaptionPanelContent extends StatelessWidget {
   final PickedAdminCaption? selected;
   final double? progress;
   final String? error;
+  final AdminCaptionTrack? replacementTarget;
   final VoidCallback onRetry;
   final ValueChanged<AdminCaptionLanguage?> onLanguageChanged;
   final VoidCallback onChoose;
   final VoidCallback onUpload;
+  final ValueChanged<AdminCaptionTrack> onReplace;
+  final ValueChanged<AdminCaptionTrack> onRemove;
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(statusMessage, style: TextStyle(color: context.tobyColors.secondaryText)),
+      Text(
+        statusMessage,
+        style: TextStyle(color: context.tobyColors.secondaryText),
+      ),
       const SizedBox(height: 14),
       if (tracks.isEmpty)
         const Text('No subtitle tracks are attached.')
       else
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: tracks
               .map(
-                (track) => Chip(
-                  key: ValueKey('admin-caption-${track.id}'),
-                  avatar: Icon(
-                    track.status == AdminCaptionStatus.ready
-                        ? Icons.check_circle_rounded
-                        : track.status == AdminCaptionStatus.errored
-                        ? Icons.error_outline_rounded
-                        : Icons.schedule_rounded,
-                    size: 18,
+                (track) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Chip(
+                        key: ValueKey('admin-caption-${track.id}'),
+                        avatar: Icon(
+                          track.displayedStatus == AdminCaptionStatus.ready
+                              ? Icons.check_circle_rounded
+                              : track.displayedStatus ==
+                                    AdminCaptionStatus.errored
+                              ? Icons.error_outline_rounded
+                              : Icons.schedule_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          '${track.displayLabel} · ${track.displayedStatus.name}',
+                        ),
+                      ),
+                      if (editable) ...[
+                        OutlinedButton(
+                          key: ValueKey('admin-caption-replace-${track.id}'),
+                          onPressed:
+                              busy ||
+                                  (track.replacementStatus != null &&
+                                      track.replacementStatus !=
+                                          AdminCaptionStatus.errored)
+                              ? null
+                              : () => onReplace(track),
+                          child: const Text('Replace subtitle'),
+                        ),
+                        TextButton(
+                          key: ValueKey('admin-caption-remove-${track.id}'),
+                          onPressed: busy ? null : () => onRemove(track),
+                          child: const Text('Remove'),
+                        ),
+                      ],
+                    ],
                   ),
-                  label: Text('${track.displayLabel} · ${track.status.name}'),
                 ),
               )
               .toList(growable: false),
         ),
       if (!mediaReady) ...[
         const SizedBox(height: 6),
-        TextButton(onPressed: busy ? null : onRetry, child: const Text('Refresh status')),
+        TextButton(
+          onPressed: busy ? null : onRetry,
+          child: const Text('Refresh status'),
+        ),
       ],
       if (editable) ...[
         const SizedBox(height: 18),
@@ -320,7 +485,9 @@ class _CaptionPanelContent extends StatelessWidget {
                 key: const ValueKey('admin-caption-language'),
                 isExpanded: true,
                 initialValue: language,
-                onChanged: busy || !mediaReady ? null : onLanguageChanged,
+                onChanged: busy || !mediaReady || replacementTarget != null
+                    ? null
+                    : onLanguageChanged,
                 items: AdminCaptionLanguage.values
                     .map(
                       (item) => DropdownMenuItem(
@@ -343,10 +510,21 @@ class _CaptionPanelContent extends StatelessWidget {
                   ? null
                   : onUpload,
               icon: const Icon(Icons.cloud_upload_outlined),
-              label: const Text('Attach subtitle'),
+              label: Text(
+                replacementTarget == null
+                    ? 'Attach subtitle'
+                    : 'Replace subtitle',
+              ),
             ),
           ],
         ),
+        if (replacementTarget != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Replacing ${replacementTarget!.displayLabel}. The current ready track remains active until Mux prepares the replacement.',
+            style: TextStyle(color: context.tobyColors.secondaryText),
+          ),
+        ],
         if (progress != null) ...[
           const SizedBox(height: 10),
           LinearProgressIndicator(value: progress),

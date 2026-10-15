@@ -17,6 +17,7 @@ export interface SafeCaptionTrack {
   readonly languageCode: SubtitleLanguageCode;
   readonly displayLabel: string;
   readonly status: CaptionTrackStatus;
+  readonly replacementStatus: CaptionTrackStatus | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }

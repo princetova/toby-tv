@@ -409,6 +409,7 @@ class AdminCaptionTrack {
     required this.languageCode,
     required this.displayLabel,
     required this.status,
+    this.replacementStatus,
   });
 
   factory AdminCaptionTrack.fromJson(Map<String, dynamic> json) =>
@@ -423,6 +424,13 @@ class AdminCaptionTrack {
           'READY' => AdminCaptionStatus.ready,
           _ => AdminCaptionStatus.errored,
         },
+        replacementStatus: switch (json['replacementStatus']) {
+          'UPLOADING' => AdminCaptionStatus.uploading,
+          'PREPARING' => AdminCaptionStatus.preparing,
+          'READY' => AdminCaptionStatus.ready,
+          'ERRORED' => AdminCaptionStatus.errored,
+          _ => null,
+        },
       );
 
   final String id;
@@ -430,6 +438,9 @@ class AdminCaptionTrack {
   final String languageCode;
   final String displayLabel;
   final AdminCaptionStatus status;
+  final AdminCaptionStatus? replacementStatus;
+
+  AdminCaptionStatus get displayedStatus => replacementStatus ?? status;
 }
 
 class AdminCaptionUploadSession {
