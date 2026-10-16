@@ -34,6 +34,32 @@ const shareTitle = CatalogueTitle(
   genres: [CatalogueGenre(name: 'Action', slug: 'action')],
 );
 
+const episodeSeries = CatalogueTitle(
+  id: 'series-internal-id',
+  kind: CatalogueKind.series,
+  title: 'The Crown',
+  slug: 'the-crown',
+  synopsis: 'A royal drama.',
+  releaseYear: 2016,
+  maturityRating: '16+',
+  genres: [CatalogueGenre(name: 'Drama', slug: 'drama')],
+);
+
+const shareEpisodeContent = CatalogueEpisode(
+  id: 'episode-internal-id',
+  seasonNumber: 1,
+  episodeNumber: 1,
+  title: 'Wolferton Splash',
+  synopsis: 'A royal wedding changes everything.',
+  runtimeMinutes: 57,
+  isAvailable: true,
+);
+
+const episodeTarget = EpisodeShareTarget(
+  series: episodeSeries,
+  episode: shareEpisodeContent,
+);
+
 void main() {
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -76,6 +102,20 @@ void main() {
       expect(text.toLowerCase(), isNot(contains('firebase')));
       expect(text.toLowerCase(), isNot(contains('progress')));
     }
+  });
+
+  test('episode target preserves exact series, season, and episode identity', () {
+    final link = TobyEpisodeDeepLink.forEpisode(episodeTarget);
+    expect(link.toString(), 'tobytv://episode/the-crown/1/1');
+    expect(TobyEpisodeDeepLink.episodeRoute(link), (
+      seriesSlug: 'the-crown',
+      seasonNumber: 1,
+      episodeNumber: 1,
+    ));
+    expect(
+      episodeShareText(episodeTarget),
+      'Now watching The Crown — S1 E1: Wolferton Splash on TOBY TV.',
+    );
   });
 
   testWidgets('card renders title, metadata, both variants and fallback', (
@@ -129,6 +169,23 @@ void main() {
       find.byKey(const ValueKey('share-card-artwork-fallback')),
       findsNothing,
     );
+  });
+
+  testWidgets('episode card identifies the exact episode and uses the shared fallback', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MovieShareCard(
+          title: episodeSeries,
+          variant: MovieShareVariant.nowWatching,
+          metadataOverride: 'S1 E1 · Wolferton Splash',
+        ),
+      ),
+    );
+    expect(find.text('The Crown'), findsOneWidget);
+    expect(find.text('S1 E1 · Wolferton Splash'), findsOneWidget);
+    expect(find.byKey(const ValueKey('share-card-artwork-fallback')), findsOneWidget);
   });
 
   testWidgets('renderer produces a sharp 1080 by 1350 PNG', (tester) async {
@@ -221,6 +278,32 @@ void main() {
     expect(find.text('Share'), findsOneWidget);
   });
 
+  testWidgets('episode service sends exact episode text through the native gateway', (
+    tester,
+  ) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (value) {
+            context = value;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    final gateway = _FakeShareGateway();
+    final service = EpisodeShareService(
+      renderer: _FakeEpisodeRenderer(),
+      fileStore: _FakeFileStore(),
+      gateway: gateway,
+    );
+    await service.share(context, episodeTarget);
+    expect(gateway.text, 'Now watching The Crown — S1 E1: Wolferton Splash on TOBY TV.');
+    expect(gateway.text, isNot(contains(shareEpisodeContent.id)));
+    expect(gateway.text, isNot(contains(episodeSeries.id)));
+  });
+
   testWidgets('Movie Details exposes Recommend sharing without a reload', (
     tester,
   ) async {
@@ -305,6 +388,14 @@ class _FakeRenderer implements MovieShareCardRenderer {
     CatalogueTitle title,
     MovieShareVariant variant,
   ) async => Uint8List.fromList([1, 2, 3]);
+}
+
+class _FakeEpisodeRenderer implements EpisodeShareCardRenderer {
+  @override
+  Future<Uint8List> renderEpisode(
+    BuildContext context,
+    EpisodeShareTarget target,
+  ) async => Uint8List.fromList([4, 5, 6]);
 }
 
 class _FakeFileStore implements ShareCardFileStore {

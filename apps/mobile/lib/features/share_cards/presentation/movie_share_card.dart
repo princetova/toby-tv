@@ -13,12 +13,14 @@ class MovieShareCard extends StatelessWidget {
     required this.title,
     required this.variant,
     this.artwork,
+    this.metadataOverride,
     super.key,
   });
 
   final CatalogueTitle title;
   final MovieShareVariant variant;
   final ImageProvider? artwork;
+  final String? metadataOverride;
 
   @override
   Widget build(BuildContext context) => SizedBox.fromSize(
@@ -92,7 +94,7 @@ class MovieShareCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  _metadata(title),
+                  metadataOverride ?? _metadata(title),
                   key: const ValueKey('share-card-metadata'),
                   style: const TextStyle(
                     color: Color(0xFFD5E5F4),

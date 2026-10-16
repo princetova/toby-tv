@@ -78,3 +78,76 @@ class _MovieShareButtonState extends State<MovieShareButton> {
     );
   }
 }
+
+class EpisodeShareButton extends StatefulWidget {
+  const EpisodeShareButton({
+    required this.target,
+    this.shareAction = shareEpisode,
+    this.iconOnly = false,
+    super.key,
+  });
+
+  final EpisodeShareTarget target;
+  final EpisodeShareAction shareAction;
+  final bool iconOnly;
+
+  @override
+  State<EpisodeShareButton> createState() => _EpisodeShareButtonState();
+}
+
+class _EpisodeShareButtonState extends State<EpisodeShareButton> {
+  Future<void>? _activeShare;
+  bool _preparing = false;
+
+  Future<void> _share() {
+    final active = _activeShare;
+    if (active != null) return active;
+    setState(() => _preparing = true);
+    late final Future<void> operation;
+    operation = widget
+        .shareAction(context, widget.target)
+        .catchError((Object _) {
+          if (!mounted) return;
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(
+              content: Text('The share card could not be prepared. Try again.'),
+            ),
+          );
+        })
+        .whenComplete(() {
+          if (!mounted || !identical(_activeShare, operation)) return;
+          setState(() {
+            _activeShare = null;
+            _preparing = false;
+          });
+        });
+    _activeShare = operation;
+    return operation;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = SizedBox.square(
+      dimension: 18,
+      child: CircularProgressIndicator(
+        key: const ValueKey('episode-share-preparing'),
+        strokeWidth: 2,
+        color: widget.iconOnly ? Colors.white : null,
+      ),
+    );
+    if (widget.iconOnly) {
+      return IconButton(
+        key: const ValueKey('episode-share-action'),
+        tooltip: _preparing ? 'Preparing share card' : 'Share',
+        onPressed: _preparing ? null : _share,
+        icon: _preparing ? progress : const Icon(Icons.share_rounded),
+      );
+    }
+    return OutlinedButton.icon(
+      key: const ValueKey('episode-share-action'),
+      onPressed: _preparing ? null : _share,
+      icon: _preparing ? progress : const Icon(Icons.share_rounded),
+      label: Text(_preparing ? 'Preparing…' : 'Share'),
+    );
+  }
+}

@@ -7,6 +7,9 @@ import '../../../design_system/tokens/app_spacing.dart';
 import '../../playback/application/playback_session_controller.dart';
 import '../../comments/presentation/movie_comments_section.dart';
 import '../../micro_reviews/presentation/movie_micro_review_section.dart';
+import '../../share_cards/application/movie_share_service.dart';
+import '../../share_cards/domain/movie_share_card_models.dart';
+import '../../share_cards/presentation/movie_share_button.dart';
 import '../application/catalogue_controller.dart';
 import '../domain/catalogue_models.dart';
 import 'movie_player_screen.dart';
@@ -20,6 +23,7 @@ class EpisodeInformationScreen extends ConsumerWidget {
     required this.seasonNumber,
     required this.episodeNumber,
     this.driverFactory = createMoviePlaybackDriver,
+    this.shareAction = shareEpisode,
     super.key,
   });
 
@@ -28,6 +32,7 @@ class EpisodeInformationScreen extends ConsumerWidget {
   final int seasonNumber;
   final int episodeNumber;
   final MoviePlaybackDriverFactory driverFactory;
+  final EpisodeShareAction shareAction;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -61,7 +66,9 @@ class EpisodeInformationScreen extends ConsumerWidget {
                   child: _EpisodeInformationBody(
                     episode: retainedEpisode,
                     seriesId: seriesId,
+                    seriesSlug: seriesSlug,
                     driverFactory: driverFactory,
+                    shareAction: shareAction,
                     onRefreshArtwork: () =>
                         ref.invalidate(episodeDetailsProvider(request)),
                   ),
@@ -98,17 +105,23 @@ class _EpisodeInformationBody extends ConsumerWidget {
   const _EpisodeInformationBody({
     required this.episode,
     required this.seriesId,
+    required this.seriesSlug,
     required this.driverFactory,
+    required this.shareAction,
     required this.onRefreshArtwork,
   });
 
   final CatalogueEpisode episode;
   final String seriesId;
+  final String seriesSlug;
   final MoviePlaybackDriverFactory driverFactory;
+  final EpisodeShareAction shareAction;
   final VoidCallback onRefreshArtwork;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => SafeArea(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final series = ref.watch(seriesDetailsProvider(seriesSlug)).value;
+    return SafeArea(
     top: false,
     child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
@@ -193,6 +206,13 @@ class _EpisodeInformationBody extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.large),
               ],
+              if (series != null) ...[
+                EpisodeShareButton(
+                  target: EpisodeShareTarget(series: series, episode: episode),
+                  shareAction: shareAction,
+                ),
+                const SizedBox(height: AppSpacing.large),
+              ],
               Text(
                 episode.synopsis,
                 style: const TextStyle(fontSize: 16, height: 1.55),
@@ -204,7 +224,8 @@ class _EpisodeInformationBody extends ConsumerWidget {
         ),
       ),
     ),
-  );
+    );
+  }
 }
 
 class _AvailabilityCard extends StatelessWidget {

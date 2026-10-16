@@ -14,6 +14,8 @@ import 'package:toby_tv/features/playback/application/playback_session_controlle
 import 'package:toby_tv/features/playback/data/playback_session_repository.dart';
 import 'package:toby_tv/features/playback/domain/playback_diagnostics.dart';
 import 'package:toby_tv/features/playback/domain/playback_session.dart';
+import 'package:toby_tv/features/share_cards/application/movie_share_service.dart';
+import 'package:toby_tv/features/share_cards/domain/movie_share_card_models.dart';
 
 import 'catalogue_test_repository.dart';
 import '../comments/comment_test_repository.dart';
@@ -116,6 +118,27 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('shares the exact episode without changing playback state', (
+    tester,
+  ) async {
+    EpisodeShareTarget? shared;
+    await _pumpEpisode(
+      tester,
+      episode: _playableEpisode,
+      playback: _RecordingPlaybackRepository(),
+      driver: _EpisodeDriver(),
+      shareAction: (_, target) async => shared = target,
+    );
+
+    final share = find.byKey(const ValueKey('episode-share-action'));
+    await tester.ensureVisible(share);
+    await tester.tap(share);
+    await tester.pump();
+    expect(shared?.series.id, _seriesId);
+    expect(shared?.episode.id, _episodeId);
+    expect(shared?.episode.title, 'Dream');
+  });
 }
 
 Future<void> _pumpPlayer(WidgetTester tester) async {
@@ -141,6 +164,7 @@ Future<void> _pumpEpisode(
   required PlaybackSessionRepository playback,
   required _EpisodeDriver driver,
   FakeCommentRepository? comments,
+  EpisodeShareAction? shareAction,
 }) async {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -173,6 +197,7 @@ Future<void> _pumpEpisode(
           seasonNumber: 1,
           episodeNumber: 1,
           driverFactory: (_) => driver,
+          shareAction: shareAction ?? shareEpisode,
         ),
       ),
     ),
@@ -191,6 +216,18 @@ class _EpisodeRepository extends FakeCatalogueRepository {
     int seasonNumber,
     int episodeNumber,
   ) async => _episode;
+
+  @override
+  Future<CatalogueTitle> series(String slug) async => const CatalogueTitle(
+    id: _seriesId,
+    kind: CatalogueKind.series,
+    title: 'Blue Lock',
+    slug: 'blue-lock',
+    synopsis: 'A football series.',
+    releaseYear: 2026,
+    maturityRating: '16+',
+    genres: [],
+  );
 }
 
 class _RecordingPlaybackRepository implements PlaybackSessionRepository {

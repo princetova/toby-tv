@@ -21,7 +21,15 @@ abstract interface class MovieShareCardRenderer {
   );
 }
 
-class FlutterMovieShareCardRenderer implements MovieShareCardRenderer {
+abstract interface class EpisodeShareCardRenderer {
+  Future<Uint8List> renderEpisode(
+    BuildContext context,
+    EpisodeShareTarget target,
+  );
+}
+
+class FlutterMovieShareCardRenderer
+    implements MovieShareCardRenderer, EpisodeShareCardRenderer {
   const FlutterMovieShareCardRenderer();
 
   @override
@@ -30,7 +38,45 @@ class FlutterMovieShareCardRenderer implements MovieShareCardRenderer {
     CatalogueTitle title,
     MovieShareVariant variant,
   ) async {
-    final artwork = await _loadArtwork(context, title);
+    final artwork = await _loadArtwork(context, [
+      (title.posterRef, title.posterArtworkExpiresAt ?? title.artworkExpiresAt),
+      (title.backdropRef, title.backdropArtworkExpiresAt ?? title.artworkExpiresAt),
+    ]);
+    return _render(context, title, variant, artwork);
+  }
+
+  @override
+  Future<Uint8List> renderEpisode(
+    BuildContext context,
+    EpisodeShareTarget target,
+  ) async {
+    final artwork = await _loadArtwork(context, [
+      (target.episode.artworkRef, target.episode.artworkExpiresAt),
+      (
+        target.series.backdropRef,
+        target.series.backdropArtworkExpiresAt ?? target.series.artworkExpiresAt,
+      ),
+      (
+        target.series.posterRef,
+        target.series.posterArtworkExpiresAt ?? target.series.artworkExpiresAt,
+      ),
+    ]);
+    return _render(
+      context,
+      target.series,
+      MovieShareVariant.nowWatching,
+      artwork,
+      metadataOverride: target.episodeLabel,
+    );
+  }
+
+  Future<Uint8List> _render(
+    BuildContext context,
+    CatalogueTitle title,
+    MovieShareVariant variant,
+    ImageProvider? artwork, {
+    String? metadataOverride,
+  }) async {
     if (!context.mounted) throw StateError('Share action was closed.');
     final boundaryKey = GlobalKey();
     final overlay = Overlay.of(context, rootOverlay: true);
@@ -50,6 +96,7 @@ class FlutterMovieShareCardRenderer implements MovieShareCardRenderer {
                   title: title,
                   variant: variant,
                   artwork: artwork,
+                  metadataOverride: metadataOverride,
                 ),
               ),
             ),
@@ -80,16 +127,9 @@ class FlutterMovieShareCardRenderer implements MovieShareCardRenderer {
 
   Future<ImageProvider?> _loadArtwork(
     BuildContext context,
-    CatalogueTitle title,
+    List<(String?, DateTime?)> candidates,
   ) async {
     final now = DateTime.now();
-    final candidates = [
-      (title.posterRef, title.posterArtworkExpiresAt ?? title.artworkExpiresAt),
-      (
-        title.backdropRef,
-        title.backdropArtworkExpiresAt ?? title.artworkExpiresAt,
-      ),
-    ];
     for (final candidate in candidates) {
       if (candidate.$2?.isBefore(now) ?? false) continue;
       final uri = resolvedHttpsArtworkUri(candidate.$1);
@@ -108,6 +148,26 @@ class FlutterMovieShareCardRenderer implements MovieShareCardRenderer {
       if (!failed) return provider;
     }
     return null;
+  }
+}
+
+class EpisodeShareService {
+  EpisodeShareService({
+    EpisodeShareCardRenderer? renderer,
+    ShareCardFileStore? fileStore,
+    NativeShareGateway? gateway,
+  }) : _renderer = renderer ?? const FlutterMovieShareCardRenderer(),
+       _fileStore = fileStore ?? createShareCardFileStore(),
+       _gateway = gateway ?? const MethodChannelNativeShareGateway();
+
+  final EpisodeShareCardRenderer _renderer;
+  final ShareCardFileStore _fileStore;
+  final NativeShareGateway _gateway;
+
+  Future<void> share(BuildContext context, EpisodeShareTarget target) async {
+    final bytes = await _renderer.renderEpisode(context, target);
+    final path = await _fileStore.writeTemporaryPng(bytes);
+    await _gateway.shareImage(path: path, text: episodeShareText(target));
   }
 }
 
@@ -147,3 +207,11 @@ Future<void> shareMovie(
   CatalogueTitle title,
   MovieShareVariant variant,
 ) => MovieShareService().share(context, title, variant);
+
+typedef EpisodeShareAction = Future<void> Function(
+  BuildContext context,
+  EpisodeShareTarget target,
+);
+
+Future<void> shareEpisode(BuildContext context, EpisodeShareTarget target) =>
+    EpisodeShareService().share(context, target);
