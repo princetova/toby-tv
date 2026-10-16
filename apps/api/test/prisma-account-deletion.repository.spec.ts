@@ -19,6 +19,7 @@ function fixture() {
     myListEntry: model(),
     watchProgress: model(),
     movieMicroReviewSelection: model(),
+    episodeMicroReviewSelection: model(),
     blindBoxPick: model(),
     commentLike: model(),
     privateMessageReaction: model(),

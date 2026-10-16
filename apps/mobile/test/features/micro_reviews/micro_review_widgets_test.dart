@@ -60,6 +60,8 @@ class FakeMicroReviewRepository implements MicroReviewRepository {
   MovieMicroReviewSummary value;
   int summaryCalls = 0;
   int replaceCalls = 0;
+  int episodeSummaryCalls = 0;
+  int episodeReplaceCalls = 0;
   bool failReplace = false;
 
   @override
@@ -80,6 +82,25 @@ class FakeMicroReviewRepository implements MicroReviewRepository {
         message: 'Could not save your vibe.',
       );
     }
+    value = makeSummary(
+      selected: {...tagIds},
+      reviewers: tagIds.isEmpty ? 0 : 1,
+    );
+    return value;
+  }
+
+  @override
+  Future<MovieMicroReviewSummary> episodeSummary(String episodeId) async {
+    episodeSummaryCalls++;
+    return value;
+  }
+
+  @override
+  Future<MovieMicroReviewSummary> replaceEpisode(
+    String episodeId,
+    Set<String> tagIds,
+  ) async {
+    episodeReplaceCalls++;
     value = makeSummary(
       selected: {...tagIds},
       reviewers: tagIds.isEmpty ? 0 : 1,
@@ -279,6 +300,26 @@ void main() {
     await tester.pump();
     expect(find.textContaining('Watch at least 10 minutes'), findsOneWidget);
     expect(find.text('What did you think?'), findsNothing);
+  });
+
+  testWidgets('episode section uses its own summary and selection route', (
+    tester,
+  ) async {
+    final repository = FakeMicroReviewRepository(makeSummary());
+    await tester.pumpWidget(
+      app(const EpisodeMicroReviewSection(episodeId: 'episode-one'), repository),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.episodeSummaryCalls, 1);
+    expect(repository.summaryCalls, 0);
+
+    await tester.tap(find.byKey(const ValueKey('share-micro-review')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Absolute Cinema').last);
+    await tester.tap(find.byKey(const ValueKey('submit-micro-review')));
+    await tester.pumpAndSettle();
+    expect(repository.episodeReplaceCalls, 1);
+    expect(repository.replaceCalls, 0);
   });
 
   testWidgets('admin vocabulary includes disabled historical definitions', (

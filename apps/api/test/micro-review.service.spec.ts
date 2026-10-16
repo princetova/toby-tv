@@ -10,6 +10,8 @@ import type { PrismaService } from '../src/prisma/prisma.service.js';
 
 const profileId = randomUUID();
 const titleId = randomUUID();
+const episodeId = randomUUID();
+const anotherEpisodeId = randomUUID();
 const tagIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
 const identity: FirebaseIdentity = {
   uid: 'micro-review-viewer',
@@ -33,10 +35,16 @@ function tag(id = tagIds[0]!, overrides: Record<string, unknown> = {}) {
   };
 }
 
-function fixture(options: { eligible?: boolean; aggregates?: unknown[] } = {}) {
+function fixture(options: {
+  eligible?: boolean;
+  aggregates?: unknown[];
+  episodeVisible?: boolean;
+} = {}) {
   const executeRaw = vi.fn().mockResolvedValue(1);
   const deleteMany = vi.fn().mockResolvedValue({ count: 0 });
   const createMany = vi.fn().mockResolvedValue({ count: 1 });
+  const episodeDeleteMany = vi.fn().mockResolvedValue({ count: 0 });
+  const episodeCreateMany = vi.fn().mockResolvedValue({ count: 1 });
   const tx = {
     $executeRaw: executeRaw,
     microReviewTag: {
@@ -46,11 +54,18 @@ function fixture(options: { eligible?: boolean; aggregates?: unknown[] } = {}) {
       update: vi.fn().mockResolvedValue(tag()),
     },
     movieMicroReviewSelection: { deleteMany, createMany },
+    episodeMicroReviewSelection: {
+      deleteMany: episodeDeleteMany,
+      createMany: episodeCreateMany,
+    },
     adminAuditEvent: { create: vi.fn().mockResolvedValue({}) },
   };
   const prisma = {
     viewingProfile: { findFirst: vi.fn().mockResolvedValue({ id: profileId }) },
     catalogueTitle: { count: vi.fn().mockResolvedValue(1) },
+    catalogueEpisode: {
+      count: vi.fn().mockResolvedValue(options.episodeVisible === false ? 0 : 1),
+    },
     watchProgress: {
       findUnique: vi.fn().mockResolvedValue(
         options.eligible === false
@@ -64,6 +79,7 @@ function fixture(options: { eligible?: boolean; aggregates?: unknown[] } = {}) {
       findFirst: vi.fn().mockResolvedValue({ displayOrder: 10 }),
     },
     movieMicroReviewSelection: { findMany: vi.fn().mockResolvedValue([]) },
+    episodeMicroReviewSelection: { findMany: vi.fn().mockResolvedValue([]) },
     $queryRaw: vi.fn().mockResolvedValue(options.aggregates ?? []),
     $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) =>
       callback(tx),
@@ -76,6 +92,8 @@ function fixture(options: { eligible?: boolean; aggregates?: unknown[] } = {}) {
     executeRaw,
     deleteMany,
     createMany,
+    episodeDeleteMany,
+    episodeCreateMany,
   };
 }
 
@@ -211,5 +229,58 @@ describe('MicroReviewService', () => {
     await expect(service.summary(identity, titleId)).rejects.toMatchObject({
       code: 'CONTENT_NOT_AVAILABLE',
     });
+  });
+
+  it('uses the shared viewer-visible episode gate for episode summaries', async () => {
+    const { service, prisma } = fixture();
+    await expect(service.episodeSummary(identity, episodeId)).resolves.toMatchObject({
+      eligible: true,
+    });
+    expect(prisma.catalogueEpisode.count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ id: episodeId }) }),
+    );
+    expect(prisma.episodeMicroReviewSelection.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ profileId, episodeId }) }),
+    );
+  });
+
+  it('rejects a hidden episode before exposing or mutating its reactions', async () => {
+    const { service, prisma } = fixture({ episodeVisible: false });
+    await expect(service.episodeSummary(identity, episodeId)).rejects.toMatchObject({
+      code: 'CONTENT_NOT_AVAILABLE',
+    });
+    await expect(
+      service.replaceEpisodeSelections(identity, episodeId, [tagIds[0]!]),
+    ).rejects.toMatchObject({ code: 'CONTENT_NOT_AVAILABLE' });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('stores episode selections against only the reviewed episode', async () => {
+    const { service, episodeDeleteMany, episodeCreateMany } = fixture();
+    await service.replaceEpisodeSelections(identity, episodeId, tagIds.slice(0, 2));
+    expect(episodeDeleteMany).toHaveBeenCalledWith({
+      where: { profileId, episodeId },
+    });
+    expect(episodeCreateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.arrayContaining([
+          { profileId, episodeId, tagId: tagIds[0] },
+          { profileId, episodeId, tagId: tagIds[1] },
+        ]),
+      }),
+    );
+
+    await service.replaceEpisodeSelections(identity, anotherEpisodeId, [tagIds[0]!]);
+    expect(episodeDeleteMany).toHaveBeenLastCalledWith({
+      where: { profileId, episodeId: anotherEpisodeId },
+    });
+  });
+
+  it('requires episode watch progress before creating selections', async () => {
+    const { service, episodeCreateMany } = fixture({ eligible: false });
+    await expect(
+      service.replaceEpisodeSelections(identity, episodeId, [tagIds[0]!]),
+    ).rejects.toMatchObject({ code: 'MICRO_REVIEW_NOT_ELIGIBLE' });
+    expect(episodeCreateMany).not.toHaveBeenCalled();
   });
 });

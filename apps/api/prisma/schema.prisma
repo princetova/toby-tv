@@ -175,6 +175,7 @@ model ViewingProfile {
   receivedImageUploads      PrivateMessageImageUpload[]      @relation("PrivateImageUploadRecipient")
   conversationState         PrivateConversationParticipant[]
   microReviewSelections     MovieMicroReviewSelection[]
+  episodeMicroReviewSelections EpisodeMicroReviewSelection[]
   blindBoxPicks             BlindBoxPick[]
   comingSoonReminders       ComingSoonReminder[]
 
@@ -539,6 +540,7 @@ model MicroReviewTag {
   createdAt    DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
   selections   MovieMicroReviewSelection[]
+  episodeSelections EpisodeMicroReviewSelection[]
 
   @@index([enabled, displayOrder, id])
   @@map("micro_review_tags")
@@ -559,6 +561,26 @@ model MovieMicroReviewSelection {
   @@index([profileId, titleId])
   @@index([tagId, titleId])
   @@map("movie_micro_review_selections")
+}
+
+// Episode micro-reviews deliberately use a separate selection table. Existing
+// movie rows stay untouched, while the episode foreign key gives every episode
+// an isolated review scope and preserves one tag per profile per episode.
+model EpisodeMicroReviewSelection {
+  id        String           @id @default(uuid()) @db.Uuid
+  profileId String           @map("profile_id") @db.Uuid
+  episodeId String           @map("episode_id") @db.Uuid
+  tagId     String           @map("tag_id") @db.Uuid
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  profile   ViewingProfile   @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  episode   CatalogueEpisode @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  tag       MicroReviewTag   @relation(fields: [tagId], references: [id], onDelete: Restrict)
+
+  @@unique([profileId, episodeId, tagId])
+  @@index([episodeId, tagId, profileId])
+  @@index([profileId, episodeId])
+  @@index([tagId, episodeId])
+  @@map("episode_micro_review_selections")
 }
 
 model MoodVibe {
@@ -712,6 +734,7 @@ model CatalogueEpisode {
   mediaIngestionJobs   MediaIngestionJob[]
   comments             Comment[]
   notifications        Notification[]
+  microReviewSelections EpisodeMicroReviewSelection[]
 
   @@unique([seasonId, episodeNumber])
   @@index([seasonId, publicationState, episodeNumber])

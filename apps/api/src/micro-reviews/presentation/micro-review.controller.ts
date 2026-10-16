@@ -7,6 +7,7 @@ import { CurrentFirebaseUser } from '../../auth/presentation/current-firebase-us
 import { NoStoreInterceptor } from '../../common/http/no-store.interceptor.js';
 import { MicroReviewService } from '../application/micro-review.service.js';
 import {
+  EpisodeMicroReviewParamsDto,
   MovieMicroReviewParamsDto,
   ReplaceMicroReviewSelectionsDto,
 } from './micro-review.dto.js';
@@ -38,5 +39,27 @@ export class MicroReviewController {
     @Body() body: ReplaceMicroReviewSelectionsDto,
   ) {
     return this.microReviews.replaceSelections(identity, params.titleId, body.tagIds);
+  }
+
+  @Get('catalogue/episodes/:episodeId/micro-reviews')
+  episodeSummary(
+    @CurrentFirebaseUser() identity: FirebaseIdentity,
+    @Param() params: EpisodeMicroReviewParamsDto,
+  ) {
+    return this.microReviews.episodeSummary(identity, params.episodeId);
+  }
+
+  @Patch('catalogue/episodes/:episodeId/micro-reviews/me')
+  @Throttle({ default: { limit: 12, ttl: minutes(1) } })
+  replaceEpisode(
+    @CurrentFirebaseUser() identity: FirebaseIdentity,
+    @Param() params: EpisodeMicroReviewParamsDto,
+    @Body() body: ReplaceMicroReviewSelectionsDto,
+  ) {
+    return this.microReviews.replaceEpisodeSelections(
+      identity,
+      params.episodeId,
+      body.tagIds,
+    );
   }
 }

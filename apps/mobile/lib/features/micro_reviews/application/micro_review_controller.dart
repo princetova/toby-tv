@@ -93,3 +93,69 @@ class MovieMicroReviewController
     return operation;
   }
 }
+
+class EpisodeMicroReviewKey {
+  const EpisodeMicroReviewKey({required this.episodeId, required this.ownerKey});
+
+  final String episodeId;
+  final String ownerKey;
+
+  @override
+  bool operator ==(Object other) =>
+      other is EpisodeMicroReviewKey &&
+      other.episodeId == episodeId &&
+      other.ownerKey == ownerKey;
+
+  @override
+  int get hashCode => Object.hash(episodeId, ownerKey);
+}
+
+final episodeMicroReviewProvider = AsyncNotifierProvider.autoDispose
+    .family<
+      EpisodeMicroReviewController,
+      MovieMicroReviewSummary,
+      EpisodeMicroReviewKey
+    >(EpisodeMicroReviewController.new);
+
+class EpisodeMicroReviewController
+    extends AsyncNotifier<MovieMicroReviewSummary> {
+  EpisodeMicroReviewController(this.key);
+
+  final EpisodeMicroReviewKey key;
+  Future<void>? _mutation;
+  var _generation = 0;
+
+  @override
+  Future<MovieMicroReviewSummary> build() async {
+    final generation = ++_generation;
+    ref.onDispose(() => _generation++);
+    final result = await ref
+        .read(microReviewRepositoryProvider)
+        .episodeSummary(key.episodeId);
+    if (generation != _generation) return result;
+    return result;
+  }
+
+  Future<void> retry() async {
+    ref.invalidateSelf();
+    await future;
+  }
+
+  Future<void> replace(Set<String> tagIds) {
+    final active = _mutation;
+    if (active != null) return active;
+    final generation = _generation;
+    late final Future<void> operation;
+    operation = (() async {
+      final confirmed = await ref
+          .read(microReviewRepositoryProvider)
+          .replaceEpisode(key.episodeId, tagIds);
+      if (!ref.mounted || generation != _generation) return;
+      state = AsyncData(confirmed);
+    })().whenComplete(() {
+      if (identical(_mutation, operation)) _mutation = null;
+    });
+    _mutation = operation;
+    return operation;
+  }
+}

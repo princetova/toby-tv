@@ -96,6 +96,7 @@ export class PrismaAccountDeletionRepository
           tx.myListEntry.deleteMany({ where: { profileId } }),
           tx.watchProgress.deleteMany({ where: { profileId } }),
           tx.movieMicroReviewSelection.deleteMany({ where: { profileId } }),
+          tx.episodeMicroReviewSelection.deleteMany({ where: { profileId } }),
           tx.blindBoxPick.deleteMany({ where: { profileId } }),
           tx.commentLike.deleteMany({ where: { profileId } }),
           tx.privateMessageReaction.deleteMany({ where: { profileId } }),

@@ -22,6 +22,11 @@ export class MovieMicroReviewParamsDto {
   titleId!: string;
 }
 
+export class EpisodeMicroReviewParamsDto {
+  @IsUUID()
+  episodeId!: string;
+}
+
 export class MicroReviewTagParamsDto {
   @IsUUID()
   tagId!: string;

@@ -6,6 +6,11 @@ import '../domain/micro_review_models.dart';
 abstract interface class MicroReviewRepository {
   Future<MovieMicroReviewSummary> summary(String titleId);
   Future<MovieMicroReviewSummary> replace(String titleId, Set<String> tagIds);
+  Future<MovieMicroReviewSummary> episodeSummary(String episodeId);
+  Future<MovieMicroReviewSummary> replaceEpisode(
+    String episodeId,
+    Set<String> tagIds,
+  );
   Future<List<MicroReviewTag>> adminTags();
   Future<MicroReviewTag> createTag({
     required String emoji,
@@ -46,6 +51,28 @@ class HttpMicroReviewRepository implements MicroReviewRepository {
           }, bearerToken: token),
         ),
       );
+
+  @override
+  Future<MovieMicroReviewSummary> episodeSummary(String episodeId) => _authorized(
+    (token) async => MovieMicroReviewSummary.fromJson(
+      await _client.get(
+        'catalogue/episodes/$episodeId/micro-reviews',
+        bearerToken: token,
+      ),
+    ),
+  );
+
+  @override
+  Future<MovieMicroReviewSummary> replaceEpisode(
+    String episodeId,
+    Set<String> tagIds,
+  ) => _authorized(
+    (token) async => MovieMicroReviewSummary.fromJson(
+      await _client.patch('catalogue/episodes/$episodeId/micro-reviews/me', {
+        'tagIds': tagIds.toList(growable: false),
+      }, bearerToken: token),
+    ),
+  );
 
   @override
   Future<List<MicroReviewTag>> adminTags() => _authorized(

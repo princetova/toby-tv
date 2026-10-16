@@ -11,14 +11,78 @@ class MovieMicroReviewSection extends ConsumerWidget {
   final String titleId;
 
   @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      _MicroReviewSection(titleId: titleId);
+}
+
+class EpisodeMicroReviewSection extends ConsumerWidget {
+  const EpisodeMicroReviewSection({required this.episodeId, super.key});
+
+  final String episodeId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      _MicroReviewSection(episodeId: episodeId);
+}
+
+class _MicroReviewSection extends ConsumerWidget {
+  const _MicroReviewSection({this.titleId, this.episodeId});
+
+  final String? titleId;
+  final String? episodeId;
+
+  @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ownerKey = ref.watch(microReviewOwnerProvider);
     if (ownerKey == null) return const SizedBox.shrink();
-    final requestKey = MovieMicroReviewKey(
-      titleId: titleId,
-      ownerKey: ownerKey,
-    );
-    final summary = ref.watch(movieMicroReviewProvider(requestKey));
+    final isEpisode = episodeId != null;
+    final summary = isEpisode
+        ? ref.watch(
+            episodeMicroReviewProvider(
+              EpisodeMicroReviewKey(episodeId: episodeId!, ownerKey: ownerKey),
+            ),
+          )
+        : ref.watch(
+            movieMicroReviewProvider(
+              MovieMicroReviewKey(titleId: titleId!, ownerKey: ownerKey),
+            ),
+          );
+    Future<void> retry() => isEpisode
+        ? ref
+              .read(
+                episodeMicroReviewProvider(
+                  EpisodeMicroReviewKey(
+                    episodeId: episodeId!,
+                    ownerKey: ownerKey,
+                  ),
+                ).notifier,
+              )
+              .retry()
+        : ref
+              .read(
+                movieMicroReviewProvider(
+                  MovieMicroReviewKey(titleId: titleId!, ownerKey: ownerKey),
+                ).notifier,
+              )
+              .retry();
+    Future<void> replace(Set<String> tagIds) => isEpisode
+        ? ref
+              .read(
+                episodeMicroReviewProvider(
+                  EpisodeMicroReviewKey(
+                    episodeId: episodeId!,
+                    ownerKey: ownerKey,
+                  ),
+                ).notifier,
+              )
+              .replace(tagIds)
+        : ref
+              .read(
+                movieMicroReviewProvider(
+                  MovieMicroReviewKey(titleId: titleId!, ownerKey: ownerKey),
+                ).notifier,
+              )
+              .replace(tagIds);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
       child: Column(
@@ -44,16 +108,14 @@ class MovieMicroReviewSection extends ConsumerWidget {
                   child: Text('Community reactions are unavailable.'),
                 ),
                 TextButton(
-                  onPressed: () => ref
-                      .read(movieMicroReviewProvider(requestKey).notifier)
-                      .retry(),
+                  onPressed: retry,
                   child: const Text('Retry'),
                 ),
               ],
             ),
             data: (value) => _Summary(
               value: value,
-              onOpen: () => _openPicker(context, ref, value, requestKey),
+              onOpen: () => _openPicker(context, value, replace, isEpisode),
             ),
           ),
         ],
@@ -63,15 +125,17 @@ class MovieMicroReviewSection extends ConsumerWidget {
 
   Future<void> _openPicker(
     BuildContext context,
-    WidgetRef ref,
     MovieMicroReviewSummary summary,
-    MovieMicroReviewKey requestKey,
+    Future<void> Function(Set<String> tagIds) replace,
+    bool isEpisode,
   ) async {
     if (!summary.eligible && summary.selectedTagIds.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Watch at least 10 minutes or 20% of the movie before sharing your vibe.',
+            isEpisode
+                ? 'Watch at least 10 minutes or 20% of this episode before sharing your vibe.'
+                : 'Watch at least 10 minutes or 20% of the movie before sharing your vibe.',
           ),
         ),
       );
@@ -167,13 +231,7 @@ class MovieMicroReviewSection extends ConsumerWidget {
                                 selectionError = null;
                               });
                               try {
-                                await ref
-                                    .read(
-                                      movieMicroReviewProvider(
-                                        requestKey,
-                                      ).notifier,
-                                    )
-                                    .replace(selected);
+                                await replace(selected);
                                 if (sheetContext.mounted) {
                                   Navigator.of(sheetContext).pop();
                                 }

@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 
 import type { FirebaseIdentity } from '../../auth/domain/auth.models.js';
 import { hasAdminCapability, type AdminIdentity } from '../../admin/domain/admin.models.js';
-import { viewerTitleVisibility } from '../../catalogue/infrastructure/catalogue-visibility.js';
+import {
+  viewerEpisodeVisibility,
+  viewerTitleVisibility,
+} from '../../catalogue/infrastructure/catalogue-visibility.js';
 import { ApiHttpException } from '../../common/http/api-http.exception.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
@@ -102,6 +105,53 @@ export class MicroReviewService {
       }
     });
     return this.summaryFor(viewer.id, titleId);
+  }
+
+  /**
+   * Episode reactions use the same tag vocabulary and summary contract as
+   * movies, but their storage and visibility are deliberately episode-scoped.
+   */
+  async episodeSummary(
+    identity: FirebaseIdentity,
+    episodeId: string,
+  ): Promise<MovieMicroReviewSummary> {
+    const viewer = await this.viewer(identity);
+    await this.visibleEpisode(episodeId);
+    return this.episodeSummaryFor(viewer.id, episodeId);
+  }
+
+  async replaceEpisodeSelections(
+    identity: FirebaseIdentity,
+    episodeId: string,
+    tagIds: readonly string[],
+  ): Promise<MovieMicroReviewSummary> {
+    const normalized = this.normalizedSelection(tagIds);
+    const viewer = await this.viewer(identity);
+    await this.visibleEpisode(episodeId);
+    if (normalized.length > 0) {
+      await this.assertEpisodeEligible(viewer.id, episodeId);
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`episode-micro-review:${viewer.id}:${episodeId}`}, 0))`,
+      );
+      await this.assertActiveTags(tx, normalized);
+      await tx.episodeMicroReviewSelection.deleteMany({
+        where: { profileId: viewer.id, episodeId },
+      });
+      if (normalized.length > 0) {
+        await tx.episodeMicroReviewSelection.createMany({
+          data: normalized.map((tagId) => ({
+            profileId: viewer.id,
+            episodeId,
+            tagId,
+          })),
+          skipDuplicates: true,
+        });
+      }
+    });
+    return this.episodeSummaryFor(viewer.id, episodeId);
   }
 
   async adminTags(actor: AdminIdentity): Promise<MicroReviewTagPresentation[]> {
@@ -245,6 +295,42 @@ export class MicroReviewService {
     };
   }
 
+  private async episodeSummaryFor(
+    profileId: string,
+    episodeId: string,
+  ): Promise<MovieMicroReviewSummary> {
+    const [activeTags, selections, aggregates, eligible] = await Promise.all([
+      this.tags(true),
+      this.prisma.episodeMicroReviewSelection.findMany({
+        where: { profileId, episodeId, tag: { enabled: true } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: maximumSelections,
+        select: { tagId: true },
+      }),
+      this.prisma.$queryRaw<AggregateRow[]>(Prisma.sql`
+        SELECT
+          tag."id", tag."emoji", tag."label", tag."display_order" AS "displayOrder",
+          COUNT(selection."id")::int AS "voteCount",
+          reviewer_total."reviewerCount"::int AS "reviewerCount"
+        FROM "micro_review_tags" AS tag
+        LEFT JOIN "episode_micro_review_selections" AS selection
+          ON selection."tag_id" = tag."id"
+          AND selection."episode_id" = ${episodeId}::uuid
+        CROSS JOIN (
+          SELECT COUNT(DISTINCT "profile_id") AS "reviewerCount"
+          FROM "episode_micro_review_selections"
+          WHERE "episode_id" = ${episodeId}::uuid
+        ) AS reviewer_total
+        WHERE tag."enabled" = true
+        GROUP BY tag."id", reviewer_total."reviewerCount"
+        ORDER BY COUNT(selection."id") DESC, tag."display_order" ASC, tag."id" ASC
+        LIMIT 5
+      `),
+      this.isEpisodeEligible(profileId, episodeId),
+    ]);
+    return this.presentation(activeTags, selections, aggregates, eligible);
+  }
+
   private async viewer(identity: FirebaseIdentity) {
     if (!identity.emailVerified) {
       throw new ApiHttpException(
@@ -290,11 +376,34 @@ export class MicroReviewService {
     }
   }
 
+  private async visibleEpisode(episodeId: string): Promise<void> {
+    const visible = await this.prisma.catalogueEpisode.count({
+      where: { id: episodeId, AND: [viewerEpisodeVisibility(new Date())] },
+    });
+    if (visible !== 1) {
+      throw new ApiHttpException(
+        'CONTENT_NOT_AVAILABLE',
+        'This episode is not available.',
+        404,
+      );
+    }
+  }
+
   private async assertEligible(profileId: string, titleId: string) {
     if (!(await this.isEligible(profileId, titleId))) {
       throw new ApiHttpException(
         'MICRO_REVIEW_NOT_ELIGIBLE',
         'Watch at least 10 minutes or 20% of this movie before sharing your vibe.',
+        403,
+      );
+    }
+  }
+
+  private async assertEpisodeEligible(profileId: string, episodeId: string) {
+    if (!(await this.isEpisodeEligible(profileId, episodeId))) {
+      throw new ApiHttpException(
+        'MICRO_REVIEW_NOT_ELIGIBLE',
+        'Watch at least 10 minutes or 20% of this episode before sharing your vibe.',
         403,
       );
     }
@@ -316,6 +425,88 @@ export class MicroReviewService {
           (progress.durationSeconds > 0 &&
             progress.positionSeconds / progress.durationSeconds >= minimumWatchRatio)),
     );
+  }
+
+  private async isEpisodeEligible(profileId: string, episodeId: string): Promise<boolean> {
+    const progress = await this.prisma.watchProgress.findUnique({
+      where: {
+        profileId_contentKey: { profileId, contentKey: `episode:${episodeId}` },
+      },
+      select: { positionSeconds: true, durationSeconds: true },
+    });
+    return Boolean(
+      progress &&
+        (progress.positionSeconds >= minimumWatchSeconds ||
+          (progress.durationSeconds > 0 &&
+            progress.positionSeconds / progress.durationSeconds >= minimumWatchRatio)),
+    );
+  }
+
+  private normalizedSelection(tagIds: readonly string[]): string[] {
+    const normalized = [...new Set(tagIds)];
+    if (normalized.length !== tagIds.length) {
+      throw new ApiHttpException(
+        'MICRO_REVIEW_DUPLICATE_TAG',
+        'Choose each micro-review tag only once.',
+        422,
+      );
+    }
+    if (normalized.length > maximumSelections) {
+      throw new ApiHttpException(
+        'MICRO_REVIEW_SELECTION_LIMIT',
+        'Choose up to three micro-review tags.',
+        422,
+      );
+    }
+    return normalized;
+  }
+
+  private async assertActiveTags(
+    tx: Prisma.TransactionClient,
+    tagIds: readonly string[],
+  ): Promise<void> {
+    if (tagIds.length === 0) return;
+    const activeCount = await tx.microReviewTag.count({
+      where: { id: { in: tagIds }, enabled: true },
+    });
+    if (activeCount !== tagIds.length) {
+      throw new ApiHttpException(
+        'MICRO_REVIEW_TAG_UNAVAILABLE',
+        'One or more selected tags are no longer available.',
+        409,
+      );
+    }
+  }
+
+  private presentation(
+    activeTags: readonly MicroReviewTagPresentation[],
+    selections: readonly { readonly tagId: string }[],
+    aggregates: readonly AggregateRow[],
+    eligible: boolean,
+  ): MovieMicroReviewSummary {
+    const reviewerCount = Number(aggregates[0]?.reviewerCount ?? 0);
+    const showPercentages = reviewerCount >= minimumReviewersForPercentages;
+    const topTags: MicroReviewAggregate[] = aggregates
+      .filter((row) => Number(row.voteCount) > 0)
+      .map((row) => ({
+        id: row.id,
+        emoji: row.emoji,
+        label: row.label,
+        enabled: true,
+        displayOrder: row.displayOrder,
+        voteCount: Number(row.voteCount),
+        percentage: showPercentages
+          ? Math.round((Number(row.voteCount) * 100) / reviewerCount)
+          : null,
+      }));
+    return {
+      reviewerCount,
+      showPercentages,
+      eligible,
+      activeTags,
+      selectedTagIds: selections.map((selection) => selection.tagId),
+      topTags,
+    };
   }
 
   private tags(enabledOnly: boolean): Promise<MicroReviewTagPresentation[]> {
