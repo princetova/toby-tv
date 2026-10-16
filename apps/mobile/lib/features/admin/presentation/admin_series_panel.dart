@@ -9,6 +9,7 @@ import '../../../design_system/tokens/app_spacing.dart';
 import '../../auth/domain/auth_models.dart';
 import '../application/admin_controller.dart';
 import '../domain/admin_models.dart';
+import 'admin_captions_panel.dart';
 import 'admin_media_ingestion_panel.dart';
 
 class AdminSeriesPanel extends ConsumerStatefulWidget {
@@ -589,6 +590,18 @@ class _AdminSeriesPanelState extends ConsumerState<AdminSeriesPanel> {
               episodeId: episode.id,
             ),
           ),
+        if (widget.editable) ...[
+          const SizedBox(height: AppSpacing.large),
+          AdminCaptionsPanel(
+            key: ValueKey('admin-episode-captions-${episode.id}'),
+            titleId: widget.title.id,
+            seasonId: season.id,
+            episodeId: episode.id,
+            episodeLabel:
+                'S${season.seasonNumber} E${episode.episodeNumber} · ${episode.title}',
+            editable: true,
+          ),
+        ],
       ],
     ),
   );

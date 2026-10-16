@@ -18,6 +18,7 @@ import { AdminController } from './presentation/admin.controller.js';
 import { AdminGuard } from './presentation/admin.guard.js';
 import { MuxWebhookController } from './presentation/mux-webhook.controller.js';
 import { AdminCaptionTracksController } from './presentation/admin-caption-tracks.controller.js';
+import { AdminEpisodeCaptionTracksController } from './presentation/admin-episode-caption-tracks.controller.js';
 import { MicroReviewsModule } from '../micro-reviews/micro-reviews.module.js';
 import { AdminMicroReviewTagsController } from './presentation/admin-micro-review-tags.controller.js';
 import { MoodVibesModule } from '../mood-vibes/mood-vibes.module.js';
@@ -33,6 +34,7 @@ import { SeriesAdminService } from './application/series-admin.service.js';
     AdminMediaIngestionController,
     MuxWebhookController,
     AdminCaptionTracksController,
+    AdminEpisodeCaptionTracksController,
     AdminMicroReviewTagsController,
     AdminMoodVibesController,
     AdminSeriesController,

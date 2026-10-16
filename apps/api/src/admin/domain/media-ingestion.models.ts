@@ -54,3 +54,25 @@ export function currentReadyMovieMediaWhere(
     protectedPlaybackRef,
   };
 }
+
+/**
+ * The one READY episode asset currently attached to viewer playback.
+ *
+ * Episode captions are deliberately scoped to this job rather than to the
+ * series or season. That keeps one episode's tracks out of every other
+ * episode's playback manifest.
+ */
+export function currentReadyEpisodeMediaWhere(
+  titleId: string,
+  episodeId: string,
+  protectedPlaybackRef: string | null,
+): Prisma.MediaIngestionJobWhereInput | null {
+  if (!protectedPlaybackRef) return null;
+  return {
+    titleId,
+    episodeId,
+    state: 'READY',
+    muxAssetId: { not: null },
+    protectedPlaybackRef,
+  };
+}

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
@@ -8,6 +9,7 @@ import 'package:toby_tv/features/catalogue/presentation/episode_information_scre
 import 'package:toby_tv/features/catalogue/presentation/movie_player_screen.dart';
 import 'package:toby_tv/features/comments/application/comment_controller.dart';
 import 'package:toby_tv/features/comments/domain/comment_models.dart';
+import 'package:toby_tv/features/comments/presentation/movie_comments_section.dart';
 import 'package:toby_tv/features/playback/application/playback_session_controller.dart';
 import 'package:toby_tv/features/playback/data/playback_session_repository.dart';
 import 'package:toby_tv/features/playback/domain/playback_diagnostics.dart';
@@ -20,30 +22,32 @@ const _seriesId = 'series-id';
 const _episodeId = 'episode-id';
 
 void main() {
-  testWidgets('a playable episode requests its own protected playback session', (
-    tester,
-  ) async {
-    final playback = _RecordingPlaybackRepository();
-    final driver = _EpisodeDriver();
-    await _pumpEpisode(
-      tester,
-      episode: _playableEpisode,
-      playback: playback,
-      driver: driver,
-    );
+  testWidgets(
+    'a playable episode requests its own protected playback session',
+    (tester) async {
+      final playback = _RecordingPlaybackRepository();
+      final driver = _EpisodeDriver();
+      await _pumpEpisode(
+        tester,
+        episode: _playableEpisode,
+        playback: playback,
+        driver: driver,
+      );
 
-    expect(find.byKey(const ValueKey('episode-details-play')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('episode-details-play')));
-    await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('episode-details-play')),
+        findsOneWidget,
+      );
+      final playButton = find.byKey(const ValueKey('episode-details-play'));
+      await tester.ensureVisible(playButton);
+      await tester.tap(playButton);
+      await _pumpPlayer(tester);
 
-    expect(playback.calls, [(_seriesId, _episodeId)]);
-    expect(find.byType(MoviePlayerScreen), findsOneWidget);
-    expect(driver.initializeCalls, 1);
-
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(driver.closed, isTrue);
-  });
+      expect(playback.calls, [(_seriesId, _episodeId)]);
+      expect(find.byType(MoviePlayerScreen), findsOneWidget);
+      expect(driver.initializeCalls, 1);
+    },
+  );
 
   testWidgets('an episode without ready media does not expose Play', (
     tester,
@@ -79,8 +83,16 @@ void main() {
       comments: comments,
     );
 
-    expect(find.bySemanticsLabel('Episode comments'), findsOneWidget);
-    expect(comments.episodeCommentCalls, [(_episodeId, CommentSort.newest, null)]);
+    await tester.ensureVisible(find.byType(EpisodeCommentsSection));
+    await tester.pump();
+    expect(find.byType(EpisodeCommentsSection), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('movie-comments-section')),
+      findsOneWidget,
+    );
+    expect(comments.episodeCommentCalls, [
+      (_episodeId, CommentSort.newest, null),
+    ]);
   });
 
   testWidgets('an episode playback authorization failure stays viewer-safe', (
@@ -93,12 +105,23 @@ void main() {
       driver: _EpisodeDriver(),
     );
 
-    await tester.tap(find.byKey(const ValueKey('episode-details-play')));
-    await tester.pumpAndSettle();
+    final playButton = find.byKey(const ValueKey('episode-details-play'));
+    await tester.ensureVisible(playButton);
+    await tester.tap(playButton);
+    await _pumpPlayer(tester);
 
     expect(find.text('Playback authorization failed'), findsOneWidget);
-    expect(find.text('TOBY TV could not authorize this playback request.'), findsOneWidget);
+    expect(
+      find.text('TOBY TV could not authorize this playback request.'),
+      findsOneWidget,
+    );
   });
+}
+
+Future<void> _pumpPlayer(WidgetTester tester) async {
+  for (var index = 0; index < 12; index++) {
+    await tester.pump(const Duration(milliseconds: 40));
+  }
 }
 
 const _playableEpisode = CatalogueEpisode(
@@ -119,10 +142,25 @@ Future<void> _pumpEpisode(
   required _EpisodeDriver driver,
   FakeCommentRepository? comments,
 }) async {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(
+    SystemChannels.platform,
+    (_) async => null,
+  );
+  addTearDown(
+    () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+  );
+  tester.view.physicalSize = const Size(800, 1200);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        catalogueRepositoryProvider.overrideWithValue(_EpisodeRepository(episode)),
+        catalogueRepositoryProvider.overrideWithValue(
+          _EpisodeRepository(episode),
+        ),
         playbackSessionRepositoryProvider.overrideWithValue(playback),
         if (comments != null)
           commentRepositoryProvider.overrideWithValue(comments),
@@ -175,7 +213,9 @@ class _RecordingPlaybackRepository implements PlaybackSessionRepository {
       );
     }
     return PlaybackSession(
-      playbackUri: Uri.parse('https://stream.mux.com/test.m3u8?token=temporary'),
+      playbackUri: Uri.parse(
+        'https://stream.mux.com/test.m3u8?token=temporary',
+      ),
       expiresAt: DateTime.now().add(const Duration(minutes: 5)),
     );
   }

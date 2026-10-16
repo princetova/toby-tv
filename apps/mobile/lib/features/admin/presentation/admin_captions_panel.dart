@@ -7,17 +7,26 @@ import '../../../app/theme/app_theme.dart';
 import '../../auth/domain/auth_models.dart';
 import '../application/admin_controller.dart';
 import '../data/admin_caption_upload.dart';
+import '../data/admin_repository.dart';
 import '../domain/admin_models.dart';
 
 class AdminCaptionsPanel extends ConsumerStatefulWidget {
   const AdminCaptionsPanel({
     required this.titleId,
     required this.editable,
+    this.seasonId,
+    this.episodeId,
+    this.episodeLabel,
     super.key,
   });
 
   final String titleId;
   final bool editable;
+  final String? seasonId;
+  final String? episodeId;
+  final String? episodeLabel;
+
+  bool get isEpisode => seasonId != null && episodeId != null;
 
   @override
   ConsumerState<AdminCaptionsPanel> createState() => _AdminCaptionsPanelState();
@@ -41,7 +50,14 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
 
   Future<_CaptionPanelData> _load() async {
     final repository = ref.read(adminRepositoryProvider);
-    final media = await repository.currentMediaIngestion(widget.titleId);
+    final media = widget.isEpisode
+        ? await (repository as AdminSeriesRepository)
+              .currentEpisodeMediaIngestion(
+                widget.titleId,
+                widget.seasonId!,
+                widget.episodeId!,
+              )
+        : await repository.currentMediaIngestion(widget.titleId);
     if (media?.state != AdminMediaIngestionState.ready) {
       _syncStatusRefresh(const []);
       return _CaptionPanelData(media: media, tracks: const []);
@@ -49,7 +65,7 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
     try {
       final data = _CaptionPanelData(
         media: media,
-        tracks: await repository.captions(widget.titleId),
+        tracks: await _captions(repository),
       );
       _syncStatusRefresh(data.tracks);
       return data;
@@ -113,20 +129,11 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
     try {
       final repository = ref.read(adminRepositoryProvider);
       final session = replacement == null
-          ? await repository.createCaptionUploadSession(
-              widget.titleId,
-              _language,
-              selected.name,
-              selected.mimeType,
-              selected.size,
-            )
-          : await repository.createCaptionReplacementUploadSession(
-              widget.titleId,
-              replacement.id,
-              _language,
-              selected.name,
-              selected.mimeType,
-              selected.size,
+          ? await _createUploadSession(repository, selected)
+          : await _createReplacementUploadSession(
+              repository,
+              replacement,
+              selected,
             );
       await ref
           .read(adminCaptionUploadClientProvider)
@@ -139,15 +146,9 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
             },
           );
       if (replacement == null) {
-        await repository.completeCaptionUpload(
-          widget.titleId,
-          session.captionTrack.id,
-        );
+        await _completeUpload(repository, session.captionTrack.id);
       } else {
-        await repository.completeCaptionReplacement(
-          widget.titleId,
-          replacement.id,
-        );
+        await _completeReplacement(repository, replacement.id);
       }
       if (!mounted) return;
       setState(() {
@@ -197,7 +198,7 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
       builder: (dialogContext) => AlertDialog(
         title: Text('Remove ${track.displayLabel} subtitles?'),
         content: const Text(
-          'This removes only this subtitle track. The movie media will not change.',
+          'This removes only this subtitle track. The video media will not change.',
         ),
         actions: [
           TextButton(
@@ -217,14 +218,12 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
       _error = null;
     });
     try {
-      await ref
-          .read(adminRepositoryProvider)
-          .removeCaption(widget.titleId, track.id);
+      await _removeCaption(ref.read(adminRepositoryProvider), track.id);
       if (!mounted) return;
       setState(() => _data = _load());
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Subtitle removed. Movie media is unchanged.'),
+          content: Text('Subtitle removed. Video media is unchanged.'),
         ),
       );
     } on AuthApiException catch (error) {
@@ -240,9 +239,105 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
     }
   }
 
+  AdminEpisodeCaptionRepository _episodeRepository(
+    AdminRepository repository,
+  ) => repository as AdminEpisodeCaptionRepository;
+
+  Future<List<AdminCaptionTrack>> _captions(AdminRepository repository) =>
+      widget.isEpisode
+      ? _episodeRepository(
+          repository,
+        ).episodeCaptions(widget.titleId, widget.seasonId!, widget.episodeId!)
+      : repository.captions(widget.titleId);
+
+  Future<AdminCaptionUploadSession> _createUploadSession(
+    AdminRepository repository,
+    PickedAdminCaption selected,
+  ) => widget.isEpisode
+      ? _episodeRepository(repository).createEpisodeCaptionUploadSession(
+          widget.titleId,
+          widget.seasonId!,
+          widget.episodeId!,
+          _language,
+          selected.name,
+          selected.mimeType,
+          selected.size,
+        )
+      : repository.createCaptionUploadSession(
+          widget.titleId,
+          _language,
+          selected.name,
+          selected.mimeType,
+          selected.size,
+        );
+
+  Future<AdminCaptionUploadSession> _createReplacementUploadSession(
+    AdminRepository repository,
+    AdminCaptionTrack replacement,
+    PickedAdminCaption selected,
+  ) => widget.isEpisode
+      ? _episodeRepository(
+          repository,
+        ).createEpisodeCaptionReplacementUploadSession(
+          widget.titleId,
+          widget.seasonId!,
+          widget.episodeId!,
+          replacement.id,
+          _language,
+          selected.name,
+          selected.mimeType,
+          selected.size,
+        )
+      : repository.createCaptionReplacementUploadSession(
+          widget.titleId,
+          replacement.id,
+          _language,
+          selected.name,
+          selected.mimeType,
+          selected.size,
+        );
+
+  Future<void> _completeUpload(
+    AdminRepository repository,
+    String captionTrackId,
+  ) => widget.isEpisode
+      ? _episodeRepository(repository).completeEpisodeCaptionUpload(
+          widget.titleId,
+          widget.seasonId!,
+          widget.episodeId!,
+          captionTrackId,
+        )
+      : repository.completeCaptionUpload(widget.titleId, captionTrackId);
+
+  Future<void> _completeReplacement(
+    AdminRepository repository,
+    String captionTrackId,
+  ) => widget.isEpisode
+      ? _episodeRepository(repository).completeEpisodeCaptionReplacement(
+          widget.titleId,
+          widget.seasonId!,
+          widget.episodeId!,
+          captionTrackId,
+        )
+      : repository.completeCaptionReplacement(widget.titleId, captionTrackId);
+
+  Future<void> _removeCaption(
+    AdminRepository repository,
+    String captionTrackId,
+  ) => widget.isEpisode
+      ? _episodeRepository(repository).removeEpisodeCaption(
+          widget.titleId,
+          widget.seasonId!,
+          widget.episodeId!,
+          captionTrackId,
+        )
+      : repository.removeCaption(widget.titleId, captionTrackId);
+
   @override
   Widget build(BuildContext context) => Container(
-    key: const ValueKey('admin-captions-panel'),
+    key: widget.isEpisode
+        ? ValueKey('admin-episode-captions-panel-${widget.episodeId}')
+        : const ValueKey('admin-captions-panel'),
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
       color: context.tobyColors.layeredSurface,
@@ -256,7 +351,7 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
           children: [
             Expanded(
               child: Text(
-                'Subtitles',
+                widget.isEpisode ? 'Episode subtitles' : 'Subtitles',
                 style: Theme.of(
                   context,
                 ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
@@ -271,6 +366,13 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
           ],
         ),
         const SizedBox(height: 6),
+        if (widget.isEpisode && widget.episodeLabel != null) ...[
+          Text(
+            widget.episodeLabel!,
+            style: TextStyle(color: context.tobyColors.secondaryText),
+          ),
+          const SizedBox(height: 6),
+        ],
         FutureBuilder<_CaptionPanelData>(
           future: _data,
           builder: (context, snapshot) {
@@ -286,7 +388,7 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
                   error is _CaptionStatusUnavailable && error.mediaReady;
               return _CaptionPanelContent(
                 statusMessage: ready
-                    ? 'Movie media is ready, but subtitle status is unavailable.'
+                    ? '${widget.isEpisode ? 'Episode' : 'Movie'} media is ready, but subtitle status is unavailable.'
                     : 'Subtitle status is unavailable.',
                 tracks: const [],
                 editable: widget.editable,
@@ -335,20 +437,21 @@ class _AdminCaptionsPanelState extends ConsumerState<AdminCaptionsPanel> {
   }
 
   String _statusMessage(AdminMediaIngestionJob? media) {
+    final subject = widget.isEpisode ? 'Episode media' : 'Movie media';
     switch (media?.state) {
       case AdminMediaIngestionState.ready:
-        return 'Attach a real SRT or WebVTT track to this title’s current ready Mux asset.';
+        return 'Attach a real SRT or WebVTT track to this ${widget.isEpisode ? 'episode' : 'title'}’s current ready Mux asset.';
       case AdminMediaIngestionState.processing:
-        return 'Movie media is processing in Mux. Subtitle controls unlock when it is ready.';
+        return '$subject is processing in Mux. Subtitle controls unlock when it is ready.';
       case AdminMediaIngestionState.uploading:
       case AdminMediaIngestionState.created:
-        return 'Movie media is still uploading. Subtitle controls unlock when processing finishes.';
+        return '$subject is still uploading. Subtitle controls unlock when processing finishes.';
       case AdminMediaIngestionState.failed:
-        return 'Movie media failed processing. Retry or replace it before attaching subtitles.';
+        return '$subject failed processing. Retry or replace it before attaching subtitles.';
       case AdminMediaIngestionState.cancelled:
-        return 'Movie media ingestion was cancelled. Upload a movie before attaching subtitles.';
+        return '${widget.isEpisode ? 'Episode' : 'Movie'} media ingestion was cancelled. Upload video before attaching subtitles.';
       case null:
-        return 'Subtitles require READY movie media. Upload and wait for movie processing before attaching a track.';
+        return 'Subtitles require READY ${widget.isEpisode ? 'episode' : 'movie'} media. Upload and wait for processing before attaching a track.';
     }
   }
 }

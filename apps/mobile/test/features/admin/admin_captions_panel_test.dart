@@ -227,6 +227,49 @@ void main() {
     expect(repository.media?.state, AdminMediaIngestionState.ready);
     expect(find.text('No subtitle tracks are attached.'), findsOneWidget);
   });
+
+  testWidgets(
+    'episode captions use the episode media and never the series parent',
+    (tester) async {
+      final repository = _EpisodeRepository();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            adminRepositoryProvider.overrideWithValue(repository),
+            adminCaptionPickerProvider.overrideWithValue(_Picker()),
+            adminCaptionUploadClientProvider.overrideWithValue(_Uploader()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: const Scaffold(
+              body: AdminCaptionsPanel(
+                titleId: 'series-a',
+                seasonId: 'season-a',
+                episodeId: 'episode-one',
+                episodeLabel: 'S1 E1 · Dream',
+                editable: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Episode subtitles'), findsOneWidget);
+      expect(find.text('S1 E1 · Dream'), findsOneWidget);
+      expect(repository.currentEpisodeCalls, 1);
+      expect(repository.movieMediaCalls, 0);
+
+      await tester.tap(find.byKey(const ValueKey('admin-caption-choose')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('admin-caption-upload')));
+      await tester.pumpAndSettle();
+
+      expect(repository.episodeCreateCalls, 1);
+      expect(repository.episodeCompleteCalls, 1);
+      expect(repository.lastEpisode, ('series-a', 'season-a', 'episode-one'));
+    },
+  );
 }
 
 class _Picker implements AdminCaptionPicker {
@@ -369,4 +412,109 @@ class _Repository extends Fake implements AdminRepository {
     removeCalls++;
     tracks.removeWhere((track) => track.id == captionTrackId);
   }
+}
+
+class _EpisodeRepository extends _Repository
+    implements AdminSeriesRepository, AdminEpisodeCaptionRepository {
+  int currentEpisodeCalls = 0;
+  int movieMediaCalls = 0;
+  int episodeCreateCalls = 0;
+  int episodeCompleteCalls = 0;
+  (String, String, String)? lastEpisode;
+
+  @override
+  Future<AdminMediaIngestionJob?> currentMediaIngestion(String titleId) async {
+    movieMediaCalls++;
+    return media;
+  }
+
+  @override
+  Future<AdminMediaIngestionJob?> currentEpisodeMediaIngestion(
+    String titleId,
+    String seasonId,
+    String episodeId,
+  ) async {
+    currentEpisodeCalls++;
+    lastEpisode = (titleId, seasonId, episodeId);
+    return media;
+  }
+
+  @override
+  Future<List<AdminCaptionTrack>> episodeCaptions(
+    String titleId,
+    String seasonId,
+    String episodeId,
+  ) async {
+    lastEpisode = (titleId, seasonId, episodeId);
+    return List.of(tracks);
+  }
+
+  @override
+  Future<AdminCaptionUploadSession> createEpisodeCaptionUploadSession(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  ) async {
+    episodeCreateCalls++;
+    lastEpisode = (titleId, seasonId, episodeId);
+    return createCaptionUploadSession(
+      titleId,
+      language,
+      fileName,
+      mimeType,
+      fileSizeBytes,
+    );
+  }
+
+  @override
+  Future<AdminCaptionTrack> completeEpisodeCaptionUpload(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    String captionTrackId,
+  ) async {
+    episodeCompleteCalls++;
+    lastEpisode = (titleId, seasonId, episodeId);
+    return completeCaptionUpload(titleId, captionTrackId);
+  }
+
+  @override
+  Future<AdminCaptionUploadSession>
+  createEpisodeCaptionReplacementUploadSession(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    String captionTrackId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  ) async => createCaptionReplacementUploadSession(
+    titleId,
+    captionTrackId,
+    language,
+    fileName,
+    mimeType,
+    fileSizeBytes,
+  );
+
+  @override
+  Future<AdminCaptionTrack> completeEpisodeCaptionReplacement(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    String captionTrackId,
+  ) => completeCaptionReplacement(titleId, captionTrackId);
+
+  @override
+  Future<void> removeEpisodeCaption(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    String captionTrackId,
+  ) => removeCaption(titleId, captionTrackId);
 }

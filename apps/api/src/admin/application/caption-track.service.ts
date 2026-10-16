@@ -17,7 +17,10 @@ import {
   type CaptionMimeType,
   type CaptionStorage,
 } from '../domain/caption-storage.port.js';
-import { currentReadyMovieMediaWhere } from '../domain/media-ingestion.models.js';
+import {
+  currentReadyEpisodeMediaWhere,
+  currentReadyMovieMediaWhere,
+} from '../domain/media-ingestion.models.js';
 import {
   MUX_INGESTION_GATEWAY,
   type MuxIngestionGateway,
@@ -41,6 +44,15 @@ const safeSelect = {
 
 type SafeRecord = Prisma.CaptionTrackGetPayload<{ select: typeof safeSelect }>;
 
+type CaptionTarget =
+  | { readonly kind: 'MOVIE'; readonly titleId: string }
+  | {
+      readonly kind: 'EPISODE';
+      readonly titleId: string;
+      readonly seasonId: string;
+      readonly episodeId: string;
+    };
+
 @Injectable()
 export class CaptionTrackService {
   private readonly logger = new Logger(CaptionTrackService.name);
@@ -62,10 +74,42 @@ export class CaptionTrackService {
       fileSizeBytes: number;
     },
   ): Promise<CaptionUploadSession> {
+    return this.createUploadSessionFor(actor, { kind: 'MOVIE', titleId }, input);
+  }
+
+  async createEpisodeUploadSession(
+    actor: AdminIdentity,
+    titleId: string,
+    seasonId: string,
+    episodeId: string,
+    input: {
+      languageCode: string;
+      fileName: string;
+      mimeType: CaptionMimeType;
+      fileSizeBytes: number;
+    },
+  ): Promise<CaptionUploadSession> {
+    return this.createUploadSessionFor(
+      actor,
+      { kind: 'EPISODE', titleId, seasonId, episodeId },
+      input,
+    );
+  }
+
+  private async createUploadSessionFor(
+    actor: AdminIdentity,
+    target: CaptionTarget,
+    input: {
+      languageCode: string;
+      fileName: string;
+      mimeType: CaptionMimeType;
+      fileSizeBytes: number;
+    },
+  ): Promise<CaptionUploadSession> {
     this.requireIngestion(actor);
     const languageCode = this.language(input.languageCode);
     this.validateFile(input.fileName, input.mimeType, input.fileSizeBytes);
-    const asset = await this.readyAsset(titleId);
+    const asset = await this.readyAsset(target);
     const extension = input.fileName.toLowerCase().endsWith('.vtt') ? 'vtt' : 'srt';
     const storageKey = `subtitles/pending/${randomUUID()}.${extension}`;
     const expiresAt = new Date(
@@ -122,7 +166,7 @@ export class CaptionTrackService {
               data: { ...data, mediaIngestionJobId: asset.id },
               select: safeSelect,
             });
-        await this.audit(tx, actor.id, titleId, 'CAPTION_UPLOAD_SESSION_CREATED', {
+        await this.audit(tx, actor.id, target.titleId, 'CAPTION_UPLOAD_SESSION_CREATED', {
           captionTrackId: saved.id,
           languageCode,
           mediaIngestionJobId: asset.id,
@@ -153,9 +197,32 @@ export class CaptionTrackService {
     titleId: string,
     captionTrackId: string,
   ): Promise<SafeCaptionTrack> {
+    return this.completeFor(actor, { kind: 'MOVIE', titleId }, captionTrackId);
+  }
+
+  async completeEpisodeUpload(
+    actor: AdminIdentity,
+    titleId: string,
+    seasonId: string,
+    episodeId: string,
+    captionTrackId: string,
+  ): Promise<SafeCaptionTrack> {
+    return this.completeFor(
+      actor,
+      { kind: 'EPISODE', titleId, seasonId, episodeId },
+      captionTrackId,
+    );
+  }
+
+  private async completeFor(
+    actor: AdminIdentity,
+    target: CaptionTarget,
+    captionTrackId: string,
+  ): Promise<SafeCaptionTrack> {
     this.requireIngestion(actor);
+    const asset = await this.readyAsset(target);
     const row = await this.prisma.captionTrack.findFirst({
-      where: { id: captionTrackId, mediaIngestionJob: { titleId } },
+      where: { id: captionTrackId, mediaIngestionJobId: asset.id },
       select: {
         id: true,
         status: true,
@@ -204,7 +271,7 @@ export class CaptionTrackService {
         name: row.displayLabel,
         passthrough: row.id,
       }));
-      return await this.persistMuxTrack(actor, titleId, row.id, muxTrack);
+      return await this.persistMuxTrack(actor, target.titleId, row.id, muxTrack);
     } catch (error) {
       if (error instanceof ApiHttpException) {
         await this.markErrored(row.id);
@@ -230,10 +297,50 @@ export class CaptionTrackService {
       fileSizeBytes: number;
     },
   ): Promise<CaptionUploadSession> {
+    return this.createReplacementUploadSessionFor(
+      actor,
+      { kind: 'MOVIE', titleId },
+      captionTrackId,
+      input,
+    );
+  }
+
+  async createEpisodeReplacementUploadSession(
+    actor: AdminIdentity,
+    titleId: string,
+    seasonId: string,
+    episodeId: string,
+    captionTrackId: string,
+    input: {
+      languageCode: string;
+      fileName: string;
+      mimeType: CaptionMimeType;
+      fileSizeBytes: number;
+    },
+  ): Promise<CaptionUploadSession> {
+    return this.createReplacementUploadSessionFor(
+      actor,
+      { kind: 'EPISODE', titleId, seasonId, episodeId },
+      captionTrackId,
+      input,
+    );
+  }
+
+  private async createReplacementUploadSessionFor(
+    actor: AdminIdentity,
+    target: CaptionTarget,
+    captionTrackId: string,
+    input: {
+      languageCode: string;
+      fileName: string;
+      mimeType: CaptionMimeType;
+      fileSizeBytes: number;
+    },
+  ): Promise<CaptionUploadSession> {
     this.requireIngestion(actor);
     const languageCode = this.language(input.languageCode);
     this.validateFile(input.fileName, input.mimeType, input.fileSizeBytes);
-    const asset = await this.readyAsset(titleId);
+    const asset = await this.readyAsset(target);
     const previous = await this.prisma.captionTrack.findFirst({
       where: { id: captionTrackId, mediaIngestionJobId: asset.id },
       select: {
@@ -323,7 +430,7 @@ export class CaptionTrackService {
         },
         select: safeSelect,
       });
-      await this.audit(tx, actor.id, titleId, 'CAPTION_REPLACEMENT_SESSION_CREATED', {
+      await this.audit(tx, actor.id, target.titleId, 'CAPTION_REPLACEMENT_SESSION_CREATED', {
         captionTrackId: saved.id,
         languageCode,
         mediaIngestionJobId: asset.id,
@@ -343,9 +450,32 @@ export class CaptionTrackService {
     titleId: string,
     captionTrackId: string,
   ): Promise<SafeCaptionTrack> {
+    return this.completeReplacementFor(actor, { kind: 'MOVIE', titleId }, captionTrackId);
+  }
+
+  async completeEpisodeReplacement(
+    actor: AdminIdentity,
+    titleId: string,
+    seasonId: string,
+    episodeId: string,
+    captionTrackId: string,
+  ): Promise<SafeCaptionTrack> {
+    return this.completeReplacementFor(
+      actor,
+      { kind: 'EPISODE', titleId, seasonId, episodeId },
+      captionTrackId,
+    );
+  }
+
+  private async completeReplacementFor(
+    actor: AdminIdentity,
+    target: CaptionTarget,
+    captionTrackId: string,
+  ): Promise<SafeCaptionTrack> {
     this.requireIngestion(actor);
+    const asset = await this.readyAsset(target);
     const row = await this.prisma.captionTrack.findFirst({
-      where: { id: captionTrackId, mediaIngestionJob: { titleId } },
+      where: { id: captionTrackId, mediaIngestionJobId: asset.id },
       select: {
         id: true,
         createdById: true,
@@ -411,7 +541,7 @@ export class CaptionTrackService {
             replacementStatus: this.status(muxTrack.state),
           },
         });
-        await this.audit(tx, actor.id, titleId, 'CAPTION_REPLACEMENT_ATTACHED_TO_MUX', {
+        await this.audit(tx, actor.id, target.titleId, 'CAPTION_REPLACEMENT_ATTACHED_TO_MUX', {
           captionTrackId: row.id,
           languageCode: row.languageCode,
           status: this.status(muxTrack.state),
@@ -439,8 +569,30 @@ export class CaptionTrackService {
     titleId: string,
     captionTrackId: string,
   ): Promise<void> {
+    return this.removeFor(actor, { kind: 'MOVIE', titleId }, captionTrackId);
+  }
+
+  async removeEpisodeCaption(
+    actor: AdminIdentity,
+    titleId: string,
+    seasonId: string,
+    episodeId: string,
+    captionTrackId: string,
+  ): Promise<void> {
+    return this.removeFor(
+      actor,
+      { kind: 'EPISODE', titleId, seasonId, episodeId },
+      captionTrackId,
+    );
+  }
+
+  private async removeFor(
+    actor: AdminIdentity,
+    target: CaptionTarget,
+    captionTrackId: string,
+  ): Promise<void> {
     this.requireIngestion(actor);
-    const asset = await this.readyAsset(titleId);
+    const asset = await this.readyAsset(target);
     const row = await this.prisma.captionTrack.findFirst({
       where: { id: captionTrackId, mediaIngestionJobId: asset.id },
       select: {
@@ -462,7 +614,7 @@ export class CaptionTrackService {
       }
       await this.prisma.$transaction(async (tx) => {
         await tx.captionTrack.delete({ where: { id: row.id } });
-        await this.audit(tx, actor.id, titleId, 'CAPTION_REMOVED_FROM_MUX', {
+        await this.audit(tx, actor.id, target.titleId, 'CAPTION_REMOVED_FROM_MUX', {
           captionTrackId: row.id,
           mediaIngestionJobId: asset.id,
         });
@@ -478,8 +630,24 @@ export class CaptionTrackService {
   }
 
   async list(actor: AdminIdentity, titleId: string): Promise<SafeCaptionTrack[]> {
+    return this.listFor(actor, { kind: 'MOVIE', titleId });
+  }
+
+  async listEpisodeCaptions(
+    actor: AdminIdentity,
+    titleId: string,
+    seasonId: string,
+    episodeId: string,
+  ): Promise<SafeCaptionTrack[]> {
+    return this.listFor(actor, { kind: 'EPISODE', titleId, seasonId, episodeId });
+  }
+
+  private async listFor(
+    actor: AdminIdentity,
+    target: CaptionTarget,
+  ): Promise<SafeCaptionTrack[]> {
     this.requireIngestion(actor);
-    const asset = await this.readyAsset(titleId);
+    const asset = await this.readyAsset(target);
     await this.reconcileAsset(asset.muxAssetId);
     const rows = await this.prisma.captionTrack.findMany({
       where: { mediaIngestionJobId: asset.id },
@@ -643,9 +811,9 @@ export class CaptionTrackService {
     });
   }
 
-  private async readyAsset(titleId: string) {
+  private async readyAsset(target: CaptionTarget) {
     const title = await this.prisma.catalogueTitle.findUnique({
-      where: { id: titleId },
+      where: { id: target.titleId },
       select: {
         id: true,
         kind: true,
@@ -653,17 +821,63 @@ export class CaptionTrackService {
       },
     });
     if (!title) this.notFound();
-    if (title.kind !== 'MOVIE') {
+    if (target.kind === 'MOVIE') {
+      if (title.kind !== 'MOVIE') {
+        throw new ApiHttpException(
+          'CAPTION_MEDIA_UNSUPPORTED',
+          'Series subtitles must be attached to an episode with ready media.',
+          409,
+        );
+      }
+      const where = currentReadyMovieMediaWhere(
+        title.id,
+        title.protectedPlaybackRef,
+      );
+      const job = where
+        ? await this.prisma.mediaIngestionJob.findFirst({
+            where,
+            orderBy: [{ readyAt: 'desc' }, { id: 'desc' }],
+            select: { id: true, muxAssetId: true },
+          })
+        : null;
+      if (!job?.muxAssetId) this.mediaNotReady();
+      return { id: job.id, muxAssetId: job.muxAssetId };
+    }
+
+    if (title.kind !== 'SERIES') {
       throw new ApiHttpException(
         'CAPTION_MEDIA_UNSUPPORTED',
-        'Episode subtitle ingestion is not available until episode media ingestion is enabled.',
+        'Episode subtitles are only available for episodes in a series.',
         409,
       );
     }
-    const where = currentReadyMovieMediaWhere(
-      title.id,
-      title.protectedPlaybackRef,
-    );
+    const episode = await this.prisma.catalogueEpisode.findFirst({
+      where: {
+        id: target.episodeId,
+        seasonId: target.seasonId,
+        publicationState: { not: 'ARCHIVED' },
+        season: {
+          id: target.seasonId,
+          seriesId: title.id,
+          publicationState: { not: 'ARCHIVED' },
+          series: { kind: 'SERIES' },
+        },
+      },
+      select: {
+        id: true,
+        playbackProvider: true,
+        protectedPlaybackRef: true,
+      },
+    });
+    if (!episode) this.notFound();
+    const where =
+      episode.playbackProvider === 'MUX'
+        ? currentReadyEpisodeMediaWhere(
+            title.id,
+            episode.id,
+            episode.protectedPlaybackRef,
+          )
+        : null;
     const job = where
       ? await this.prisma.mediaIngestionJob.findFirst({
           where,
@@ -671,14 +885,16 @@ export class CaptionTrackService {
           select: { id: true, muxAssetId: true },
         })
       : null;
-    if (!job?.muxAssetId) {
-      throw new ApiHttpException(
-        'CAPTION_MEDIA_NOT_READY',
-        'Subtitles can only be attached after the media asset is ready.',
-        409,
-      );
-    }
+    if (!job?.muxAssetId) this.mediaNotReady();
     return { id: job.id, muxAssetId: job.muxAssetId };
+  }
+
+  private mediaNotReady(): never {
+    throw new ApiHttpException(
+      'CAPTION_MEDIA_NOT_READY',
+      'Subtitles can only be attached after the media asset is ready.',
+      409,
+    );
   }
 
   private validateFile(fileName: string, mimeType: CaptionMimeType, size: number) {

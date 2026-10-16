@@ -31,7 +31,7 @@ void main() {
         find.byKey(const ValueKey('admin-media-ingestion-panel')),
         findsOneWidget,
       );
-      expect(repository.currentEpisodeCalls, 1);
+      expect(repository.currentEpisodeCalls, greaterThanOrEqualTo(2));
     },
   );
 
@@ -239,7 +239,10 @@ void main() {
 }
 
 Widget _app(_FakeSeriesRepository repository) => ProviderScope(
-  overrides: [adminSeriesRepositoryProvider.overrideWithValue(repository)],
+  overrides: [
+    adminSeriesRepositoryProvider.overrideWithValue(repository),
+    adminRepositoryProvider.overrideWithValue(repository),
+  ],
   child: MaterialApp(
     theme: AppTheme.dark,
     home: Scaffold(
@@ -290,7 +293,11 @@ AdminSeason _season({List<AdminEpisode>? episodes}) => AdminSeason(
       ],
 );
 
-class _FakeSeriesRepository implements AdminSeriesRepository {
+class _FakeSeriesRepository extends Fake
+    implements
+        AdminRepository,
+        AdminSeriesRepository,
+        AdminEpisodeCaptionRepository {
   _FakeSeriesRepository({
     this.seasonsValue = const [],
     this.failRefreshAfterCreate = false,

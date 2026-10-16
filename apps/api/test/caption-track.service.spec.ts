@@ -13,6 +13,8 @@ const actor: AdminIdentity = {
   role: 'CONTENT_ADMIN',
 };
 const titleId = '30000000-0000-4000-8000-000000000001';
+const seasonId = '30000000-0000-4000-8000-000000000002';
+const episodeId = '30000000-0000-4000-8000-000000000003';
 const assetId = '40000000-0000-4000-8000-000000000001';
 const captionId = '50000000-0000-4000-8000-000000000001';
 const now = new Date('2026-09-08T12:00:00.000Z');
@@ -31,7 +33,11 @@ function safe(status = 'UPLOADING') {
   };
 }
 
-function fixture(options: { ready?: boolean; kind?: 'MOVIE' | 'SERIES' } = {}) {
+function fixture(options: {
+  ready?: boolean;
+  kind?: 'MOVIE' | 'SERIES';
+  episode?: boolean;
+} = {}) {
   const ready = options.ready ?? true;
   const kind = options.kind ?? 'MOVIE';
   const captionTrack = {
@@ -70,6 +76,17 @@ function fixture(options: { ready?: boolean; kind?: 'MOVIE' | 'SERIES' } = {}) {
         kind,
         protectedPlaybackRef: 'playback-safe',
       }),
+    },
+    catalogueEpisode: {
+      findFirst: vi.fn().mockResolvedValue(
+        options.episode
+          ? {
+              id: episodeId,
+              playbackProvider: 'MUX',
+              protectedPlaybackRef: 'episode-playback-safe',
+            }
+          : null,
+      ),
     },
     mediaIngestionJob: {
       findFirst: vi.fn().mockResolvedValue(
@@ -194,6 +211,70 @@ describe('CaptionTrackService', () => {
       code: 'CAPTION_MEDIA_UNSUPPORTED',
       status: 409,
     });
+  });
+
+  it('binds episode captions to that episode’s exact ready protected media job', async () => {
+    const f = fixture({ kind: 'SERIES', episode: true });
+
+    await f.service.createEpisodeUploadSession(
+      actor,
+      titleId,
+      seasonId,
+      episodeId,
+      {
+        languageCode: 'en',
+        fileName: 'episode-one.srt',
+        mimeType: 'application/x-subrip',
+        fileSizeBytes: srt.length,
+      },
+    );
+
+    expect(f.prisma.catalogueEpisode.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: episodeId,
+          seasonId,
+          season: expect.objectContaining({ seriesId: titleId }),
+        }),
+      }),
+    );
+    expect(f.prisma.mediaIngestionJob.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          titleId,
+          episodeId,
+          state: 'READY',
+          protectedPlaybackRef: 'episode-playback-safe',
+        }),
+      }),
+    );
+    expect(f.captionTrack.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ mediaIngestionJobId: assetId }),
+      }),
+    );
+  });
+
+  it('rejects episode captions when that episode has no exact ready media job', async () => {
+    const f = fixture({ kind: 'SERIES', episode: true, ready: false });
+    await expect(
+      f.service.createEpisodeUploadSession(actor, titleId, seasonId, episodeId, {
+        languageCode: 'en',
+        fileName: 'episode-one.srt',
+        mimeType: 'application/x-subrip',
+        fileSizeBytes: srt.length,
+      }),
+    ).rejects.toMatchObject({ code: 'CAPTION_MEDIA_NOT_READY', status: 409 });
+  });
+
+  it('does not complete an episode caption from a different episode media job', async () => {
+    const f = fixture({ kind: 'SERIES', episode: true });
+    await f.service.completeEpisodeUpload(actor, titleId, seasonId, episodeId, captionId);
+    expect(f.captionTrack.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: captionId, mediaIngestionJobId: assetId },
+      }),
+    );
   });
 
   it('creates an opaque direct-upload session bound to the exact ready asset', async () => {

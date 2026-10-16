@@ -224,6 +224,11 @@ export class AdminCaptionTrackParamsDto extends AdminTitleIdDto {
   captionTrackId!: string;
 }
 
+export class AdminEpisodeCaptionTrackParamsDto extends AdminEpisodeParamsDto {
+  @IsUUID()
+  captionTrackId!: string;
+}
+
 export class CreateCaptionUploadSessionDto {
   @Transform(trimmed)
   @IsString()

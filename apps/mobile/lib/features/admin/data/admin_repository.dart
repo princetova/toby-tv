@@ -94,7 +94,53 @@ abstract interface class AdminSeriesRepository {
   );
 }
 
-class HttpAdminRepository implements AdminRepository, AdminSeriesRepository {
+abstract interface class AdminEpisodeCaptionRepository {
+  Future<List<AdminCaptionTrack>> episodeCaptions(
+    String titleId,
+    String seasonId,
+    String episodeId,
+  );
+  Future<AdminCaptionUploadSession> createEpisodeCaptionUploadSession(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  );
+  Future<AdminCaptionTrack> completeEpisodeCaptionUpload(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    String captionTrackId,
+  );
+  Future<AdminCaptionUploadSession> createEpisodeCaptionReplacementUploadSession(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    String captionTrackId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  );
+  Future<AdminCaptionTrack> completeEpisodeCaptionReplacement(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    String captionTrackId,
+  );
+  Future<void> removeEpisodeCaption(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    String captionTrackId,
+  );
+}
+
+class HttpAdminRepository
+    implements AdminRepository, AdminSeriesRepository, AdminEpisodeCaptionRepository {
   const HttpAdminRepository(this._client, this._tokenProvider);
   final AuthApiClient _client;
   final Future<String> Function() _tokenProvider;
@@ -516,6 +562,116 @@ class HttpAdminRepository implements AdminRepository, AdminSeriesRepository {
   Future<void> removeCaption(String titleId, String captionTrackId) async {
     await _client.delete(
       'admin/catalogue/$titleId/captions/$captionTrackId',
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 204},
+    );
+  }
+
+  String _episodeCaptionPath(String titleId, String seasonId, String episodeId) =>
+      'admin/catalogue/$titleId/seasons/$seasonId/episodes/$episodeId/captions';
+
+  @override
+  Future<List<AdminCaptionTrack>> episodeCaptions(
+    String titleId,
+    String seasonId,
+    String episodeId,
+  ) async {
+    final response = await _client.get(
+      _episodeCaptionPath(titleId, seasonId, episodeId),
+      bearerToken: await _token(),
+    );
+    return (response['tracks'] as List<dynamic>? ?? const [])
+        .map((item) => AdminCaptionTrack.fromJson(item as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<AdminCaptionUploadSession> createEpisodeCaptionUploadSession(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  ) async => AdminCaptionUploadSession.fromJson(
+    await _client.post(
+      '${_episodeCaptionPath(titleId, seasonId, episodeId)}/upload-session',
+      {
+        'languageCode': language.code,
+        'fileName': fileName,
+        'mimeType': mimeType,
+        'fileSizeBytes': fileSizeBytes,
+      },
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
+
+  @override
+  Future<AdminCaptionTrack> completeEpisodeCaptionUpload(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    String captionTrackId,
+  ) async => AdminCaptionTrack.fromJson(
+    await _client.post(
+      '${_episodeCaptionPath(titleId, seasonId, episodeId)}/$captionTrackId/complete',
+      const {},
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
+
+  @override
+  Future<AdminCaptionUploadSession>
+  createEpisodeCaptionReplacementUploadSession(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    String captionTrackId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  ) async => AdminCaptionUploadSession.fromJson(
+    await _client.post(
+      '${_episodeCaptionPath(titleId, seasonId, episodeId)}/$captionTrackId/replacement-upload-session',
+      {
+        'languageCode': language.code,
+        'fileName': fileName,
+        'mimeType': mimeType,
+        'fileSizeBytes': fileSizeBytes,
+      },
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
+
+  @override
+  Future<AdminCaptionTrack> completeEpisodeCaptionReplacement(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    String captionTrackId,
+  ) async => AdminCaptionTrack.fromJson(
+    await _client.post(
+      '${_episodeCaptionPath(titleId, seasonId, episodeId)}/$captionTrackId/replacement-complete',
+      const {},
+      bearerToken: await _token(),
+      acceptedStatuses: const {200, 201},
+    ),
+  );
+
+  @override
+  Future<void> removeEpisodeCaption(
+    String titleId,
+    String seasonId,
+    String episodeId,
+    String captionTrackId,
+  ) async {
+    await _client.delete(
+      '${_episodeCaptionPath(titleId, seasonId, episodeId)}/$captionTrackId',
       bearerToken: await _token(),
       acceptedStatuses: const {200, 204},
     );

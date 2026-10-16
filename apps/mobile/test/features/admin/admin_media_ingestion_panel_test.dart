@@ -521,4 +521,24 @@ class _IngestionRepository implements AdminRepository {
     String titleId,
     String captionTrackId,
   ) => throw UnimplementedError();
+
+  @override
+  Future<AdminCaptionUploadSession> createCaptionReplacementUploadSession(
+    String titleId,
+    String captionTrackId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<AdminCaptionTrack> completeCaptionReplacement(
+    String titleId,
+    String captionTrackId,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<void> removeCaption(String titleId, String captionTrackId) =>
+      throw UnimplementedError();
 }
