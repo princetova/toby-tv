@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
+import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../playback/application/playback_session_controller.dart';
 import '../../discovery/application/discovery_controller.dart';
@@ -52,7 +53,7 @@ class EpisodeInformationScreen extends ConsumerWidget {
     final retainedEpisode = episode.value;
     return Scaffold(
       backgroundColor: context.tobyColors.pageBackground,
-      appBar: AppBar(title: const Text('Episode information')),
+      appBar: AppBar(title: const Text('Episode')),
       body: retainedEpisode == null
           ? episode.when(
               loading: () => const CatalogueLoadingState(detail: true),
@@ -131,6 +132,15 @@ class _EpisodeInformationBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final series = ref.watch(seriesDetailsProvider(seriesSlug)).value;
+    final progress = initialProgress?.episode?.id == episode.id
+        ? initialProgress
+        : null;
+    final artworkRef =
+        episode.artworkRef ?? series?.backdropRef ?? series?.posterRef;
+    final artworkExpiresAt =
+        episode.artworkExpiresAt ??
+        series?.backdropArtworkExpiresAt ??
+        series?.posterArtworkExpiresAt;
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
@@ -142,38 +152,70 @@ class _EpisodeInformationBody extends ConsumerWidget {
         ),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
+            constraints: const BoxConstraints(maxWidth: 1040),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: CatalogueArtwork(
-                    reference: episode.artworkRef,
-                    variant: CatalogueArtworkVariant.backdrop,
-                    borderRadius: 18,
-                    expiresAt: episode.artworkExpiresAt,
-                    onRetry: onRefreshArtwork,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.large),
-                Text(
-                  episode.title,
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.small),
-                Text(
-                  'Season ${episode.seasonNumber}  •  Episode ${episode.episodeNumber}  •  ${episode.runtimeMinutes} min',
-                  style: TextStyle(
-                    color: context.tobyColors.secondaryText,
-                    fontWeight: FontWeight.w600,
-                  ),
+                _EpisodeIdentity(seriesTitle: series?.title, episode: episode),
+                const SizedBox(height: AppSpacing.medium),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= 720;
+                    final artwork = AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: CatalogueArtwork(
+                        reference: artworkRef,
+                        variant: CatalogueArtworkVariant.backdrop,
+                        borderRadius: AppRadius.large,
+                        expiresAt: artworkExpiresAt,
+                        onRetry: onRefreshArtwork,
+                      ),
+                    );
+                    final actions = _EpisodeActions(
+                      episode: episode,
+                      series: series,
+                      seriesId: seriesId,
+                      progress: progress,
+                      shareAction: shareAction,
+                      onPlay: () => _playEpisode(context, ref),
+                    );
+                    if (!wide) {
+                      return Column(
+                        children: [
+                          artwork,
+                          const SizedBox(height: AppSpacing.large),
+                          actions,
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 7, child: artwork),
+                        const SizedBox(width: AppSpacing.large),
+                        Expanded(flex: 4, child: actions),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: AppSpacing.large),
                 _AvailabilityCard(episode: episode),
+                if (progress != null && !progress.completed) ...[
+                  const SizedBox(height: AppSpacing.medium),
+                  _EpisodeProgress(progress: progress),
+                ] else if (progress?.completed ?? false) ...[
+                  const SizedBox(height: AppSpacing.medium),
+                  const _EpisodeCompletion(),
+                ],
                 const SizedBox(height: AppSpacing.large),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: Text(
+                    episode.synopsis,
+                    style: const TextStyle(fontSize: 16, height: 1.55),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.extraLarge),
                 _EpisodeNavigation(
                   target: EpisodePlaybackTarget(
                     seriesId: seriesId,
@@ -186,51 +228,12 @@ class _EpisodeInformationBody extends ConsumerWidget {
                   driverFactory: driverFactory,
                   shareAction: shareAction,
                 ),
-                const SizedBox(height: AppSpacing.large),
-                if (episode.playbackAvailable) ...[
-                  TobyPrimaryButton(
-                    key: const ValueKey('episode-details-play'),
-                    label: 'Play',
-                    fullWidth: true,
-                    onPressed: () => _playEpisode(context, ref),
-                  ),
-                  const SizedBox(height: AppSpacing.large),
-                ] else if (episode.isAvailable) ...[
-                  Text(
-                    'This episode is still processing.',
-                    style: TextStyle(color: context.tobyColors.secondaryText),
-                  ),
-                  const SizedBox(height: AppSpacing.large),
-                ],
-                ContentDownloadAction(
-                  titleId: seriesId,
-                  title: episode.title,
-                  enabled: episode.playbackAvailable,
-                  episodeId: episode.id,
-                  seriesTitle: series?.title,
-                  seasonNumber: episode.seasonNumber,
-                  episodeNumber: episode.episodeNumber,
-                  runtimeMinutes: episode.runtimeMinutes,
-                  artworkRef: episode.artworkRef,
-                  keyPrefix: 'episode',
-                ),
-                const SizedBox(height: AppSpacing.large),
-                if (series != null) ...[
-                  EpisodeShareButton(
-                    target: EpisodeShareTarget(
-                      series: series,
-                      episode: episode,
-                    ),
-                    shareAction: shareAction,
-                  ),
-                  const SizedBox(height: AppSpacing.large),
-                ],
-                Text(
-                  episode.synopsis,
-                  style: const TextStyle(fontSize: 16, height: 1.55),
-                ),
-                EpisodeCommentsSection(episodeId: episode.id),
+                const SizedBox(height: AppSpacing.extraLarge),
+                Divider(color: context.tobyColors.outline),
                 EpisodeMicroReviewSection(episodeId: episode.id),
+                const SizedBox(height: AppSpacing.extraLarge),
+                Divider(color: context.tobyColors.outline),
+                EpisodeCommentsSection(episodeId: episode.id),
               ],
             ),
           ),
@@ -313,6 +316,202 @@ class _EpisodeInformationBody extends ConsumerWidget {
   }
 }
 
+class _EpisodeIdentity extends StatelessWidget {
+  const _EpisodeIdentity({required this.seriesTitle, required this.episode});
+  final String? seriesTitle;
+  final CatalogueEpisode episode;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    label:
+        '${seriesTitle ?? 'Series'}, season ${episode.seasonNumber}, episode ${episode.episodeNumber}, ${episode.title}',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (seriesTitle != null)
+          Text(
+            seriesTitle!,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.6,
+            ),
+          ),
+        const SizedBox(height: AppSpacing.extraSmall),
+        Text(
+          'S${episode.seasonNumber} E${episode.episodeNumber}',
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            color: context.tobyColors.secondaryText,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.extraSmall),
+        Text(
+          episode.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(
+            context,
+          ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: AppSpacing.extraSmall),
+        Text(
+          '${episode.runtimeMinutes} min',
+          style: TextStyle(
+            color: context.tobyColors.secondaryText,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _EpisodeActions extends StatelessWidget {
+  const _EpisodeActions({
+    required this.episode,
+    required this.series,
+    required this.seriesId,
+    required this.progress,
+    required this.shareAction,
+    required this.onPlay,
+  });
+  final CatalogueEpisode episode;
+  final CatalogueTitle? series;
+  final String seriesId;
+  final ContinueWatchingItem? progress;
+  final EpisodeShareAction shareAction;
+  final VoidCallback onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final resume = progress != null && !progress!.completed;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (resume) ...[
+          Text(
+            'CONTINUE WATCHING',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.1,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.extraSmall),
+          Text(
+            'S${episode.seasonNumber} E${episode.episodeNumber} · ${episode.title}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: AppSpacing.compact),
+        ],
+        if (episode.playbackAvailable)
+          TobyPrimaryButton(
+            key: const ValueKey('episode-details-play'),
+            label: resume ? 'Resume' : 'Play',
+            fullWidth: true,
+            onPressed: onPlay,
+          )
+        else if (episode.isAvailable)
+          Text(
+            'This episode is still processing.',
+            style: TextStyle(color: context.tobyColors.secondaryText),
+          ),
+        const SizedBox(height: AppSpacing.medium),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final download = ContentDownloadAction(
+              titleId: seriesId,
+              title: episode.title,
+              enabled: episode.playbackAvailable,
+              episodeId: episode.id,
+              seriesTitle: series?.title,
+              seasonNumber: episode.seasonNumber,
+              episodeNumber: episode.episodeNumber,
+              runtimeMinutes: episode.runtimeMinutes,
+              artworkRef: episode.artworkRef,
+              keyPrefix: 'episode',
+            );
+            final share = series == null
+                ? const SizedBox.shrink()
+                : EpisodeShareButton(
+                    target: EpisodeShareTarget(
+                      series: series!,
+                      episode: episode,
+                    ),
+                    shareAction: shareAction,
+                  );
+            if (constraints.maxWidth < 340 || series == null) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  download,
+                  if (series != null) ...[
+                    const SizedBox(height: AppSpacing.small),
+                    share,
+                  ],
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: download),
+                const SizedBox(width: AppSpacing.small),
+                Expanded(child: share),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _EpisodeProgress extends StatelessWidget {
+  const _EpisodeProgress({required this.progress});
+  final ContinueWatchingItem progress;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Watch progress ${(progress.fraction * 100).round()} percent',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${(progress.fraction * 100).round()}% watched',
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+            color: context.tobyColors.secondaryText,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.extraSmall),
+        LinearProgressIndicator(
+          value: progress.fraction,
+          minHeight: 3,
+          borderRadius: BorderRadius.circular(4),
+        ),
+      ],
+    ),
+  );
+}
+
+class _EpisodeCompletion extends StatelessWidget {
+  const _EpisodeCompletion();
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(
+        Icons.check_circle_outline_rounded,
+        size: 18,
+        color: context.tobyColors.success,
+      ),
+      const SizedBox(width: AppSpacing.small),
+      const Text('Completed'),
+    ],
+  );
+}
+
 class _EpisodeNavigation extends StatelessWidget {
   const _EpisodeNavigation({
     required this.target,
@@ -335,30 +534,38 @@ class _EpisodeNavigation extends StatelessWidget {
           (neighbors.previous == null && neighbors.next == null)) {
         return const SizedBox.shrink();
       }
-      return Row(
-        children: [
-          Expanded(
-            child: TextButton.icon(
-              key: const ValueKey('episode-previous'),
-              onPressed: neighbors.previous == null
-                  ? null
-                  : () => _open(context, neighbors.previous!),
-              icon: const Icon(Icons.arrow_back_rounded),
-              label: const Text('Previous'),
-            ),
-          ),
-          Expanded(
-            child: TextButton.icon(
-              key: const ValueKey('episode-next'),
-              onPressed: neighbors.next == null
-                  ? null
-                  : () => _open(context, neighbors.next!),
-              icon: const Icon(Icons.arrow_forward_rounded),
-              iconAlignment: IconAlignment.end,
-              label: const Text('Next'),
-            ),
-          ),
-        ],
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final previous = _EpisodeNeighborButton(
+            key: const ValueKey('episode-previous'),
+            target: neighbors.previous,
+            previous: true,
+            onOpen: _open,
+          );
+          final next = _EpisodeNeighborButton(
+            key: const ValueKey('episode-next'),
+            target: neighbors.next,
+            previous: false,
+            onOpen: _open,
+          );
+          if (constraints.maxWidth < 480) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                previous,
+                const SizedBox(height: AppSpacing.small),
+                next,
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: previous),
+              const SizedBox(width: AppSpacing.medium),
+              Expanded(child: next),
+            ],
+          );
+        },
       );
     },
   );
@@ -373,6 +580,65 @@ class _EpisodeNavigation extends StatelessWidget {
           episodeNumber: next.episode.episodeNumber,
           driverFactory: driverFactory,
           shareAction: shareAction,
+        ),
+      ),
+    );
+  }
+}
+
+class _EpisodeNeighborButton extends StatelessWidget {
+  const _EpisodeNeighborButton({
+    required super.key,
+    required this.target,
+    required this.previous,
+    required this.onOpen,
+  });
+  final EpisodePlaybackTarget? target;
+  final bool previous;
+  final void Function(BuildContext, EpisodePlaybackTarget) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final episode = target?.episode;
+    final label = episode == null
+        ? previous
+              ? 'No previous episode'
+              : 'No next episode'
+        : 'S${episode.seasonNumber} E${episode.episodeNumber} · ${episode.title}';
+    return Semantics(
+      button: episode != null,
+      label: '${previous ? 'Previous' : 'Next'} episode: $label',
+      child: OutlinedButton(
+        onPressed: episode == null ? null : () => onOpen(context, target!),
+        style: OutlinedButton.styleFrom(
+          alignment: previous ? Alignment.centerLeft : Alignment.centerRight,
+          padding: const EdgeInsets.all(AppSpacing.medium),
+        ),
+        child: Row(
+          children: [
+            if (previous) const Icon(Icons.arrow_back_rounded),
+            if (previous) const SizedBox(width: AppSpacing.small),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: previous
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    previous ? 'PREVIOUS EPISODE' : 'NEXT EPISODE',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.7,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ),
+            if (!previous) const SizedBox(width: AppSpacing.small),
+            if (!previous) const Icon(Icons.arrow_forward_rounded),
+          ],
         ),
       ),
     );

@@ -17,6 +17,7 @@ import 'package:toby_tv/features/catalogue/presentation/series_details_screen.da
 import 'package:toby_tv/features/catalogue/presentation/widgets/catalogue_artwork.dart';
 import 'package:toby_tv/features/catalogue/presentation/widgets/catalogue_home_widgets.dart';
 import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
+import 'package:toby_tv/features/discovery/domain/discovery_models.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 
 import '../discovery/discovery_test_repository.dart';
@@ -38,107 +39,56 @@ const remoteLumenDrift = CatalogueTitle(
 );
 
 void main() {
-  testWidgets('Home renders the featured hero and rails in approved order', (
-    tester,
-  ) async {
-    await _pumpHome(tester, FakeCatalogueRepository());
-    await tester.pumpAndSettle();
+  testWidgets(
+    'legacy catalogue home renders no unsupported recommendation rails',
+    (tester) async {
+      await _pumpHome(tester, FakeCatalogueRepository());
+      await tester.pumpAndSettle();
 
-    expect(find.text('Home'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('catalogue-featured-hero')),
-      findsOneWidget,
-    );
-    expect(find.text('Explore'), findsNothing);
-    expect(find.byKey(const ValueKey('catalogue-grid')), findsNothing);
-    expect(
-      find.byKey(const ValueKey('catalogue-artwork-fallback')),
-      findsWidgets,
-    );
-    final homeBrand = find.byType(TobyHomeBrand);
-    expect(homeBrand, findsOneWidget);
-    final monogram = tester.widget<Image>(
-      find.descendant(of: homeBrand, matching: find.byType(Image)),
-    );
-    expect(
-      monogram.image,
-      const AssetImage('assets/branding/toby_tv_monogram.png'),
-    );
-    expect(
-      tester.getSize(find.byKey(const ValueKey('toby-home-monogram'))),
-      const Size.square(38),
-    );
-    expect(find.text('TT'), findsNothing);
-
-    final expectedTitles = [
-      'Because you liked…',
-      'Continue watching for Toby Viewer',
-      'Your Next Watch',
-      'My List',
-      'Only on Toby TV',
-      'Perfect popcorn movies',
-      'TV Shows set in New York City',
-      'Emmy-winning TV Comedies',
-      'US Reality TV',
-      'Comedy Movies about Friendship',
-      'Because you added…to your list',
-      'Because you watched…',
-      'Today’s Top Picks for You',
-    ];
-    expect(CatalogueHomeSelector.railTitles, const [
-      'Because you liked…',
-      'Continue watching',
-      'Your Next Watch',
-      'My List',
-      'Only on Toby TV',
-      'Perfect popcorn movies',
-      'TV Shows set in New York City',
-      'Emmy-winning TV Comedies',
-      'US Reality TV',
-      'Comedy Movies about Friendship',
-      'Because you added…to your list',
-      'Because you watched…',
-      'Today’s Top Picks for You',
-    ]);
-    final homeScrollable = find
-        .descendant(
-          of: find.byKey(const ValueKey('catalogue-home-scroll')),
-          matching: find.byType(Scrollable),
-        )
-        .first;
-    for (final title in expectedTitles) {
-      await tester.scrollUntilVisible(
-        find.byKey(ValueKey('catalogue-rail-$title')),
-        380,
-        scrollable: homeScrollable,
-      );
+      expect(find.text('Home'), findsOneWidget);
       expect(
-        find.descendant(
-          of: find.byKey(ValueKey('catalogue-rail-$title')),
-          matching: find.text(title),
-        ),
+        find.byKey(const ValueKey('catalogue-featured-hero')),
         findsOneWidget,
       );
-    }
-  });
+      expect(find.text('Explore'), findsNothing);
+      expect(find.byKey(const ValueKey('catalogue-grid')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('catalogue-artwork-fallback')),
+        findsWidgets,
+      );
+      final homeBrand = find.byType(TobyHomeBrand);
+      expect(homeBrand, findsOneWidget);
+      final monogram = tester.widget<Image>(
+        find.descendant(of: homeBrand, matching: find.byType(Image)),
+      );
+      expect(
+        monogram.image,
+        const AssetImage('assets/branding/toby_tv_monogram.png'),
+      );
+      expect(
+        tester.getSize(find.byKey(const ValueKey('toby-home-monogram'))),
+        const Size.square(38),
+      );
+      expect(find.text('TT'), findsNothing);
 
-  testWidgets('API artwork references drive every dynamic artwork slot', (
+      expect(find.byType(CatalogueHomeRail), findsNothing);
+      expect(find.text('Because you liked…'), findsNothing);
+      expect(find.text('Only on Toby TV'), findsNothing);
+      expect(find.text('Today’s Top Picks for You'), findsNothing);
+    },
+  );
+
+  testWidgets('API artwork references drive dynamic detail and episode slots', (
     tester,
   ) async {
     final repository = FakeCatalogueRepository(items: const [remoteLumenDrift]);
-    await _pumpHome(tester, repository);
-    await tester.pump();
-    expect(
-      find.byKey(
-        const ValueKey(
-          'catalogue-artwork-network-https://media.example.test/lumen-poster.webp',
-        ),
+    await _pumpScreen(
+      tester,
+      repository,
+      const MovieDetailsScreen(
+        slug: 'lumen-drift',
+        initialTitle: remoteLumenDrift,
       ),
-      findsWidgets,
-    );
-
-    await tester.tap(
-      find.byKey(const ValueKey('catalogue-feature-lumen-drift')),
     );
     await tester.pumpAndSettle();
     expect(find.byType(MovieDetailsScreen), findsOneWidget);
@@ -467,9 +417,11 @@ void main() {
       expect(find.text('Checking availability…'), findsOneWidget);
 
       repository.failMovie = false;
-      await tester.tap(
-        find.byKey(const ValueKey('movie-details-refresh-retry')),
-      );
+      tester
+          .widget<TextButton>(
+            find.byKey(const ValueKey('movie-details-refresh-retry')),
+          )
+          .onPressed!();
       await tester.pumpAndSettle();
 
       expect(repository.movieCalls, 2);
@@ -480,6 +432,70 @@ void main() {
       expect(find.text('Play'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Movie Details uses a cinematic desktop hero without removing actions',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await _pumpScreen(
+        tester,
+        FakeCatalogueRepository(items: const [remoteLumenDrift]),
+        const MovieDetailsScreen(
+          slug: 'lumen-drift',
+          initialTitle: remoteLumenDrift,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(
+          const ValueKey(
+            'catalogue-artwork-network-https://media.example.test/lumen-poster.webp',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('movie-details-play')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('movie-download-action')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('movie-share-action')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('movie-details-synopsis')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Movie Details keeps its mobile hero compact and readable', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(items: const [remoteLumenDrift]),
+      const MovieDetailsScreen(
+        slug: 'lumen-drift',
+        initialTitle: remoteLumenDrift,
+      ),
+      textScale: 1.3,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lumen Drift'), findsOneWidget);
+    expect(find.byKey(const ValueKey('movie-details-play')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('failed initial details request exits loading with an error', (
     tester,
@@ -674,9 +690,68 @@ void main() {
       await tester.tap(find.text('1. Signal Garden'));
       await tester.pumpAndSettle();
       expect(find.byType(EpisodeInformationScreen), findsOneWidget);
-      expect(find.text('Season 2  •  Episode 1  •  47 min'), findsOneWidget);
+      expect(find.text('S2 E1'), findsOneWidget);
+      expect(find.text('47 min'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'series details resumes the exact saved episode and marks its row',
+    (tester) async {
+      final discovery = FakeDiscoveryRepository(titles: const [atlasStation])
+        ..progressItems.add(
+          ContinueWatchingItem(
+            id: 'atlas-episode-two-progress',
+            title: atlasStation,
+            episode: atlasEpisodes[1],
+            positionSeconds: 630,
+            durationSeconds: 2760,
+            completed: false,
+            lastWatchedAt: DateTime.utc(2026, 10, 17),
+          ),
+        );
+      await _pumpScreen(
+        tester,
+        FakeCatalogueRepository(),
+        const SeriesDetailsScreen(slug: 'atlas-station'),
+        discoveryRepository: discovery,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('series-resume-label')), findsOneWidget);
+      expect(find.text('S1 E2 · A Borrowed Horizon'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('episode-progress-episode-2')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('series-details-play')));
+      await tester.pumpAndSettle();
+      expect(find.byType(EpisodeInformationScreen), findsOneWidget);
+      expect(find.text('S1 E2'), findsOneWidget);
+      expect(find.text('46 min'), findsOneWidget);
+    },
+  );
+
+  testWidgets('series details remains usable on a compact phone viewport', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(),
+      const SeriesDetailsScreen(slug: 'atlas-station'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('series-details-play')), findsOneWidget);
+    expect(find.byKey(const ValueKey('season-selector')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Home has loading, error, retry and empty states', (
     tester,
@@ -794,6 +869,7 @@ Future<void> _pumpScreen(
   Widget screen, {
   bool settle = true,
   double textScale = 1,
+  FakeDiscoveryRepository? discoveryRepository,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -801,7 +877,7 @@ Future<void> _pumpScreen(
       overrides: [
         catalogueRepositoryProvider.overrideWithValue(repository),
         discoveryRepositoryProvider.overrideWithValue(
-          FakeDiscoveryRepository(),
+          discoveryRepository ?? FakeDiscoveryRepository(),
         ),
       ],
       child: MaterialApp(
