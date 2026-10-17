@@ -76,9 +76,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     ),
                     child: const TobySectionIntro(
                       eyebrow: 'Search',
-                      title: 'Find your next watch',
+                      title: 'Search TOBY TV',
                       description:
-                          'A title, a genre, a story that stays with you.',
+                          'Find movies and series in the available catalogue.',
                     ),
                   ),
                   Padding(
@@ -94,7 +94,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       maxLength: 100,
                       decoration: InputDecoration(
                         counterText: '',
-                        hintText: 'Movies, series and stories',
+                        hintText: 'Search movies and series',
                         prefixIcon: const Icon(Icons.search_rounded),
                         suffixIcon: _controller.text.isEmpty
                             ? null
@@ -159,9 +159,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   );
 
   Widget _body(AsyncValue<SearchState> search) => search.when(
-    loading: () => const Center(child: CircularProgressIndicator()),
+    loading: () => const _SearchLoading(),
     error: (_, _) => DiscoveryMessageState(
-      title: 'Search is offline',
+      title: 'We couldn’t load these titles',
       message: 'Check your connection, then try your search again.',
       icon: Icons.cloud_off_rounded,
       actionLabel: 'Retry',
@@ -170,9 +170,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     data: (state) {
       if (state.query.isEmpty) return _initialState();
       if (state.items.isEmpty) {
-        return const DiscoveryMessageState(
-          title: 'No matching titles',
-          message: 'Try a shorter title or choose another content type.',
+        return DiscoveryMessageState(
+          title: 'No matches for “${state.query}”',
+          message: 'Try another title or browse the catalogue.',
           icon: Icons.search_off_rounded,
         );
       }
@@ -288,6 +288,28 @@ class _SearchRefreshFailure extends StatelessWidget {
         const Expanded(child: Text('Couldn’t refresh these results.')),
         TextButton(onPressed: onRetry, child: const Text('Retry')),
       ],
+    ),
+  );
+}
+
+class _SearchLoading extends StatelessWidget {
+  const _SearchLoading();
+
+  @override
+  Widget build(BuildContext context) => GridView.builder(
+    padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
+    itemCount: 6,
+    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: 2,
+      mainAxisSpacing: AppSpacing.medium,
+      crossAxisSpacing: AppSpacing.medium,
+      childAspectRatio: .6,
+    ),
+    itemBuilder: (_, _) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: context.tobyColors.elevatedSurface,
+        borderRadius: BorderRadius.circular(AppRadius.medium),
+      ),
     ),
   );
 }

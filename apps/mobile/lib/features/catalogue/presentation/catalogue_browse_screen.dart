@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_colors.dart';
+import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../profile/domain/viewing_profile.dart';
 import '../../discovery/application/discovery_controller.dart';
@@ -11,8 +12,6 @@ import '../domain/catalogue_models.dart';
 import 'catalogue_home_selector.dart';
 import 'categories_overlay.dart';
 import 'movie_details_screen.dart';
-import 'movie_player_screen.dart';
-import '../../playback/application/playback_session_controller.dart';
 import 'series_details_screen.dart';
 import 'widgets/catalogue_artwork.dart';
 import 'widgets/catalogue_home_widgets.dart';
@@ -136,36 +135,61 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
                     : _CatalogueHomeEmpty(onReset: _resetFilters),
               )
             else ...[
-              SliverToBoxAdapter(
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 470),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.screenHorizontal,
-                        AppSpacing.small,
-                        AppSpacing.screenHorizontal,
-                        AppSpacing.large,
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.screenHorizontal,
+                  AppSpacing.small,
+                  AppSpacing.screenHorizontal,
+                  110,
+                ),
+                sliver: SliverLayoutBuilder(
+                  builder: (context, constraints) {
+                    final count = constraints.crossAxisExtent >= 1180
+                        ? 6
+                        : constraints.crossAxisExtent >= 850
+                        ? 5
+                        : constraints.crossAxisExtent >= 600
+                        ? 4
+                        : 2;
+                    return SliverGrid(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) => _CatalogueBrowseCard(
+                          title: visibleTitles[index],
+                          onTap: () => _openTitle(visibleTitles[index]),
+                        ),
+                        childCount: visibleTitles.length,
                       ),
-                      child: CatalogueFeaturedHero(
-                        title: visibleTitles.first,
-                        onOpen: () => _openTitle(visibleTitles.first),
-                        onPlay: () => _playTitle(visibleTitles.first),
-                        onMyList: () =>
-                            _showMessage('My List is coming in v0.6'),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: count,
+                        mainAxisSpacing: AppSpacing.medium,
+                        crossAxisSpacing: AppSpacing.medium,
+                        childAspectRatio: .58,
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 110)),
             ],
           ],
         ),
       ),
     );
   }
+
+  String get _browseTitle => _kind == CatalogueKind.movie
+      ? 'Movies'
+      : _kind == CatalogueKind.series
+      ? 'Series'
+      : _category == CatalogueHomeCategory.home
+      ? 'Browse'
+      : _category.label;
+  String get _browseDescription => _kind == CatalogueKind.movie
+      ? 'Discover films on TOBY TV'
+      : _kind == CatalogueKind.series
+      ? 'Explore episodic stories'
+      : _category == CatalogueHomeCategory.home
+      ? 'Explore the available catalogue'
+      : 'Browse this catalogue category';
 
   Widget _buildHeader() => Padding(
     padding: const EdgeInsets.fromLTRB(
@@ -182,7 +206,7 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
             const TobyHomeBrand(),
             const SizedBox(width: 9),
             Text(
-              'Home',
+              _browseTitle,
               style: TextStyle(
                 color: context.tobyColors.primaryText,
                 fontSize: 18,
@@ -191,6 +215,11 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: AppSpacing.medium),
+        Text(
+          _browseDescription,
+          style: TextStyle(color: context.tobyColors.secondaryText),
         ),
         const SizedBox(height: AppSpacing.medium),
         SizedBox(
@@ -285,31 +314,52 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
     ),
   );
 
-  void _playTitle(CatalogueTitle title) {
-    if (!title.playbackAvailable) {
-      _showMessage('Playback is not available for this title.');
-      return;
-    }
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => MoviePlayerScreen(
-          title: title.title,
-          titleId: title.id,
-          loadPlaybackSession: () => ref
-              .read(playbackSessionRepositoryProvider)
-              .create(titleId: title.id),
-          loadPlaybackSessionForQuality: (quality) => ref
-              .read(playbackSessionRepositoryProvider)
-              .create(titleId: title.id, quality: quality),
-          shareTitle: title,
-        ),
-      ),
-    );
-  }
+}
 
-  void _showMessage(String message) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(message)));
+class _CatalogueBrowseCard extends StatelessWidget {
+  const _CatalogueBrowseCard({required this.title, required this.onTap});
+  final CatalogueTitle title;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label:
+        '${title.kind == CatalogueKind.movie ? 'Movie' : 'Series'}: ${title.title}',
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadius.medium),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: CatalogueArtwork(
+              reference: title.posterRef ?? title.backdropRef,
+              variant: CatalogueArtworkVariant.poster,
+              borderRadius: AppRadius.medium,
+              expiresAt:
+                  title.posterArtworkExpiresAt ??
+                  title.backdropArtworkExpiresAt,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.small),
+          Text(
+            title.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          Text(
+            '${title.kind == CatalogueKind.movie ? 'Movie' : 'Series'} · ${title.releaseYear}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: context.tobyColors.secondaryText),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _HomePill extends StatelessWidget {
