@@ -310,6 +310,46 @@ void main() {
     },
   );
 
+  test('episode downloads are isolated by their concrete episode id', () async {
+    final fixture = await _Fixture.create(
+      transport: _ChunkTransport(const [
+        [1, 2],
+      ]),
+    );
+    addTearDown(fixture.close);
+
+    await fixture.manager.start(
+      titleId: titleId,
+      title: 'Pilot',
+      episodeId: 'episode-1',
+      seriesTitle: 'Offline Test Series',
+      seasonNumber: 1,
+      episodeNumber: 1,
+      runtimeMinutes: 44,
+      quality: DownloadQuality.p720,
+      authorizedSession: readySession(),
+    );
+    await fixture.manager.start(
+      titleId: titleId,
+      title: 'Second episode',
+      episodeId: 'episode-2',
+      seriesTitle: 'Offline Test Series',
+      seasonNumber: 1,
+      episodeNumber: 2,
+      runtimeMinutes: 45,
+      quality: DownloadQuality.p720,
+      authorizedSession: readySession(),
+    );
+
+    final records = fixture.state.records;
+    expect(records.map((record) => record.episodeId), containsAll(['episode-1', 'episode-2']));
+    final first = records.singleWhere((record) => record.episodeId == 'episode-1');
+    final second = records.singleWhere((record) => record.episodeId == 'episode-2');
+    expect(first.id, isNot(second.id));
+    await fixture.manager.delete(first.id);
+    expect(fixture.state.records.single.id, second.id);
+  });
+
   for (final quality in [DownloadQuality.p480, DownloadQuality.p720]) {
     test(
       '${quality.label} connection closure resumes with Range and completes',
@@ -1433,7 +1473,8 @@ class _SessionRepository implements DownloadSessionRepository {
 
   @override
   Future<DownloadSession> create({
-    required String titleId,
+    String? titleId,
+    String? episodeId,
     required DownloadQuality quality,
   }) async {
     calls += 1;
@@ -1450,7 +1491,8 @@ class _ControlledSessionRepository implements DownloadSessionRepository {
 
   @override
   Future<DownloadSession> create({
-    required String titleId,
+    String? titleId,
+    String? episodeId,
     required DownloadQuality quality,
   }) {
     calls += 1;

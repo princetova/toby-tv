@@ -6,7 +6,8 @@ import '../domain/download_session.dart';
 
 abstract interface class DownloadSessionRepository {
   Future<DownloadSession> create({
-    required String titleId,
+    String? titleId,
+    String? episodeId,
     required DownloadQuality quality,
   });
 }
@@ -19,10 +20,21 @@ class HttpDownloadSessionRepository implements DownloadSessionRepository {
 
   @override
   Future<DownloadSession> create({
-    required String titleId,
+    String? titleId,
+    String? episodeId,
     required DownloadQuality quality,
   }) async {
-    final body = {'titleId': titleId, 'quality': quality.apiValue};
+    if ((titleId == null) == (episodeId == null)) {
+      throw const DownloadDiagnosticException(
+        code: DownloadFailureCode.sessionResponseInvalid,
+        message: 'TOBY TV could not identify this download. Try again.',
+      );
+    }
+    final body = {
+      if (titleId != null) 'titleId': titleId,
+      if (episodeId != null) 'episodeId': episodeId,
+      'quality': quality.apiValue,
+    };
     late final Map<String, dynamic> response;
     try {
       response = await _client.post(

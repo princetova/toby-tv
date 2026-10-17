@@ -73,6 +73,22 @@ void main() {
     expect(find.text('This episode is still processing.'), findsOneWidget);
   });
 
+  testWidgets('a playable episode exposes its own download action', (
+    tester,
+  ) async {
+    await _pumpEpisode(
+      tester,
+      episode: _playableEpisode,
+      playback: _RecordingPlaybackRepository(),
+      driver: _EpisodeDriver(),
+    );
+
+    expect(
+      find.byKey(const ValueKey('episode-download-action')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('loads the shared discussion through the episode comment path', (
     tester,
   ) async {

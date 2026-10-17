@@ -23,6 +23,13 @@ class LocalDownloadRecord {
     required this.bytesReceived,
     required this.createdAt,
     this.ownerAccountId,
+    this.episodeId,
+    this.seriesTitle,
+    this.seasonNumber,
+    this.episodeNumber,
+    this.runtimeMinutes,
+    this.artworkRef,
+    this.mediaVersion,
     this.totalBytes,
     this.localFilePath,
     this.completedAt,
@@ -54,6 +61,13 @@ class LocalDownloadRecord {
       localFilePath: json['localFilePath'] as String?,
       createdAt: createdAt,
       ownerAccountId: _nonEmptyString(json['ownerAccountId']),
+      episodeId: _nonEmptyString(json['episodeId']),
+      seriesTitle: _nonEmptyString(json['seriesTitle']),
+      seasonNumber: json['seasonNumber'] as int?,
+      episodeNumber: json['episodeNumber'] as int?,
+      runtimeMinutes: json['runtimeMinutes'] as int?,
+      artworkRef: _nonEmptyString(json['artworkRef']),
+      mediaVersion: _nonEmptyString(json['mediaVersion']),
       completedAt: completedAtValue == null
           ? null
           : DateTime.parse(completedAtValue),
@@ -66,6 +80,12 @@ class LocalDownloadRecord {
 
   static String stableId(String titleId, DownloadQuality quality) =>
       '$titleId:${quality.apiValue}';
+
+  /// Existing movie ids deliberately stay unchanged so prior offline files are
+  /// retained. Episode ids are namespaced by the concrete episode, never the
+  /// parent series title.
+  static String stableEpisodeId(String episodeId, DownloadQuality quality) =>
+      'episode:$episodeId:${quality.apiValue}';
 
   static String ownedId(
     LocalDownloadOwnerScope owner,
@@ -84,6 +104,13 @@ class LocalDownloadRecord {
   final String? localFilePath;
   final DateTime createdAt;
   final String? ownerAccountId;
+  final String? episodeId;
+  final String? seriesTitle;
+  final int? seasonNumber;
+  final int? episodeNumber;
+  final int? runtimeMinutes;
+  final String? artworkRef;
+  final String? mediaVersion;
   final DateTime? completedAt;
   final DateTime? watchedAt;
   final String? failureMessage;
@@ -101,6 +128,7 @@ class LocalDownloadRecord {
     Object? failureMessage = _unset,
     Object? failureCode = _unset,
     Object? failureDetail = _unset,
+    Object? mediaVersion = _unset,
   }) => LocalDownloadRecord(
     id: id,
     titleId: titleId,
@@ -117,6 +145,15 @@ class LocalDownloadRecord {
         : localFilePath as String?,
     createdAt: createdAt,
     ownerAccountId: ownerAccountId,
+    episodeId: episodeId,
+    seriesTitle: seriesTitle,
+    seasonNumber: seasonNumber,
+    episodeNumber: episodeNumber,
+    runtimeMinutes: runtimeMinutes,
+    artworkRef: artworkRef,
+    mediaVersion: identical(mediaVersion, _unset)
+        ? this.mediaVersion
+        : mediaVersion as String?,
     completedAt: identical(completedAt, _unset)
         ? this.completedAt
         : completedAt as DateTime?,
@@ -146,6 +183,13 @@ class LocalDownloadRecord {
     if (localFilePath != null) 'localFilePath': localFilePath,
     'createdAt': createdAt.toUtc().toIso8601String(),
     if (ownerAccountId != null) 'ownerAccountId': ownerAccountId,
+    if (episodeId != null) 'episodeId': episodeId,
+    if (seriesTitle != null) 'seriesTitle': seriesTitle,
+    if (seasonNumber != null) 'seasonNumber': seasonNumber,
+    if (episodeNumber != null) 'episodeNumber': episodeNumber,
+    if (runtimeMinutes != null) 'runtimeMinutes': runtimeMinutes,
+    if (artworkRef != null) 'artworkRef': artworkRef,
+    if (mediaVersion != null) 'mediaVersion': mediaVersion,
     if (completedAt != null)
       'completedAt': completedAt!.toUtc().toIso8601String(),
     if (watchedAt != null) 'watchedAt': watchedAt!.toUtc().toIso8601String(),

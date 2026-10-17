@@ -16,15 +16,17 @@ import {
 import {
   DOWNLOAD_REPOSITORY,
   type DownloadQuality,
+  type DownloadableContent,
   type DownloadRepository,
   type DownloadSession,
-  type DownloadableMovie,
+  type DownloadTarget,
 } from '../domain/download.models.js';
 
 const retryAfterSeconds = 5;
 
 export interface CreateDownloadSessionRequest {
-  readonly titleId: string;
+  readonly titleId?: string;
+  readonly episodeId?: string;
   readonly quality: DownloadQuality;
 }
 
@@ -54,18 +56,19 @@ export class DownloadService {
     }
 
     const now = new Date();
-    const movie = await this.repository.findDownloadableMovie({
+    const target = this.targetFor(input);
+    const content = await this.repository.findDownloadableContent({
       firebaseUid: identity.uid,
-      titleId: input.titleId,
+      target,
       now,
     });
-    if (!movie) throw this.unavailable();
+    if (!content) throw this.unavailable();
 
     const resolution = resolutionFor(input.quality);
     let rendition: MuxStaticRendition | undefined;
     try {
       const renditions = await this.muxGateway.getStaticRenditions(
-        movie.muxAssetId,
+        content.muxAssetId,
       );
       rendition = renditions.find((value) => value.resolution === resolution);
     } catch {
@@ -75,25 +78,35 @@ export class DownloadService {
     if (!rendition) {
       try {
         await this.muxGateway.createStaticRendition(
-          movie.muxAssetId,
+          content.muxAssetId,
           resolution,
         );
-        return this.preparing(input.quality);
+        return this.preparing(input.quality, content.mediaVersion);
       } catch {
-        rendition = await this.refetchAfterCreationRace(movie, resolution);
+        rendition = await this.refetchAfterCreationRace(content, resolution);
       }
     }
 
-    return this.fromRendition(movie, input.quality, rendition, now);
+    return this.fromRendition(content, input.quality, rendition, now);
+  }
+
+  private targetFor(input: CreateDownloadSessionRequest): DownloadTarget {
+    if (input.titleId && !input.episodeId) {
+      return { kind: 'MOVIE', titleId: input.titleId };
+    }
+    if (input.episodeId && !input.titleId) {
+      return { kind: 'EPISODE', episodeId: input.episodeId };
+    }
+    throw this.unavailable();
   }
 
   private async refetchAfterCreationRace(
-    movie: DownloadableMovie,
+    content: DownloadableContent,
     resolution: MuxStaticRenditionResolution,
   ): Promise<MuxStaticRendition> {
     try {
       const renditions = await this.muxGateway.getStaticRenditions(
-        movie.muxAssetId,
+        content.muxAssetId,
       );
       const rendition = renditions.find(
         (value) => value.resolution === resolution,
@@ -106,14 +119,14 @@ export class DownloadService {
   }
 
   private async fromRendition(
-    movie: DownloadableMovie,
+    content: DownloadableContent,
     quality: DownloadQuality,
     rendition: MuxStaticRendition,
     now: Date,
   ): Promise<DownloadSession> {
     switch (rendition.state) {
       case 'preparing':
-        return this.preparing(quality);
+        return this.preparing(quality, content.mediaVersion);
       case 'skipped':
         return {
           status: 'UNAVAILABLE',
@@ -130,7 +143,7 @@ export class DownloadService {
         if (!rendition.name) throw this.unavailable(503);
         try {
           const session = await this.muxSigner.createDownload({
-            playbackId: movie.protectedPlaybackId,
+            playbackId: content.protectedPlaybackId,
             renditionName: rendition.name,
             now,
             ttlSeconds: this.config.mux.downloadTokenTtlSeconds,
@@ -141,6 +154,7 @@ export class DownloadService {
             message: 'Your offline copy is ready.',
             downloadUrl: session.downloadUrl,
             expiresAt: session.expiresAt,
+            mediaVersion: content.mediaVersion,
           };
         } catch {
           throw this.unavailable(503);
@@ -148,12 +162,16 @@ export class DownloadService {
     }
   }
 
-  private preparing(quality: DownloadQuality): DownloadSession {
+  private preparing(
+    quality: DownloadQuality,
+    mediaVersion: string,
+  ): DownloadSession {
     return {
       status: 'PREPARING',
       quality,
       message: 'Your offline copy is being prepared.',
       retryAfterSeconds,
+      mediaVersion,
     };
   }
 

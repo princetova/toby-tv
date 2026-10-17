@@ -13,6 +13,7 @@ import '../../share_cards/presentation/movie_share_button.dart';
 import '../application/catalogue_controller.dart';
 import '../domain/catalogue_models.dart';
 import 'movie_player_screen.dart';
+import 'movie_details_screen.dart' show ContentDownloadAction;
 import 'widgets/catalogue_artwork.dart';
 import 'widgets/catalogue_states.dart';
 
@@ -206,6 +207,19 @@ class _EpisodeInformationBody extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.large),
               ],
+              ContentDownloadAction(
+                titleId: seriesId,
+                title: episode.title,
+                enabled: episode.playbackAvailable,
+                episodeId: episode.id,
+                seriesTitle: series?.title,
+                seasonNumber: episode.seasonNumber,
+                episodeNumber: episode.episodeNumber,
+                runtimeMinutes: episode.runtimeMinutes,
+                artworkRef: episode.artworkRef,
+                keyPrefix: 'episode',
+              ),
+              const SizedBox(height: AppSpacing.large),
               if (series != null) ...[
                 EpisodeShareButton(
                   target: EpisodeShareTarget(series: series, episode: episode),

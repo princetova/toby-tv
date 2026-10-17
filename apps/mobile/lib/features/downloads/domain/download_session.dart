@@ -26,6 +26,7 @@ class DownloadSession {
     this.retryAfterSeconds,
     this.downloadUri,
     this.expiresAt,
+    this.mediaVersion,
   });
 
   factory DownloadSession.fromJson(Map<String, dynamic> json, {DateTime? now}) {
@@ -69,6 +70,7 @@ class DownloadSession {
       retryAfterSeconds: retryAfterSeconds,
       downloadUri: downloadUri,
       expiresAt: expiresAt,
+      mediaVersion: _nonEmptyString(json['mediaVersion']),
     );
   }
 
@@ -78,4 +80,11 @@ class DownloadSession {
   final int? retryAfterSeconds;
   final Uri? downloadUri;
   final DateTime? expiresAt;
+  final String? mediaVersion;
+}
+
+String? _nonEmptyString(Object? value) {
+  if (value is! String) return null;
+  final normalized = value.trim();
+  return normalized.isEmpty ? null : normalized;
 }

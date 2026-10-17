@@ -12,6 +12,7 @@ import 'package:toby_tv/features/downloads/domain/download_diagnostics.dart';
 import 'package:toby_tv/features/downloads/domain/download_session.dart';
 
 const titleId = '10000000-0000-4000-8000-000000000001';
+const episodeId = '10000000-0000-4000-8000-000000000002';
 final futureExpiry = DateTime.utc(2099);
 
 void main() {
@@ -68,6 +69,27 @@ void main() {
       expect(result.retryAfterSeconds, 5);
     },
   );
+
+  test('repository posts an episode target without a parent title id', () async {
+    final repository = HttpDownloadSessionRepository(
+      AuthApiClient(
+        client: MockClient((request) async {
+          expect(jsonDecode(request.body), {
+            'episodeId': episodeId,
+            'quality': '480P',
+          });
+          return _preparingResponse(DownloadQuality.p480);
+        }),
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      _FakeFirebaseGateway(),
+    );
+
+    await expectLater(
+      repository.create(episodeId: episodeId, quality: DownloadQuality.p480),
+      completion(isA<DownloadSession>()),
+    );
+  });
 
   test('one download API 401 force-refreshes and retries once', () async {
     final firebase = _FakeFirebaseGateway(
@@ -560,7 +582,8 @@ class _QueueRepository implements DownloadSessionRepository {
 
   @override
   Future<DownloadSession> create({
-    required String titleId,
+    String? titleId,
+    String? episodeId,
     required DownloadQuality quality,
   }) async {
     calls += 1;

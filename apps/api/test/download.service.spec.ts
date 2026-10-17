@@ -8,7 +8,7 @@ import type { AppConfig } from '../src/config/app-config.js';
 import { DownloadService } from '../src/downloads/application/download.service.js';
 import type {
   DownloadRepository,
-  DownloadableMovie,
+  DownloadableContent,
 } from '../src/downloads/domain/download.models.js';
 import { PrismaDownloadRepository } from '../src/downloads/infrastructure/prisma-download.repository.js';
 import { DownloadController } from '../src/downloads/presentation/download.controller.js';
@@ -16,17 +16,27 @@ import type { MuxPlaybackSigner } from '../src/playback/domain/playback.ports.js
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 
 const titleId = '10000000-0000-4000-8000-000000000001';
+const episodeId = '10000000-0000-4000-8000-000000000002';
 const profileId = '20000000-0000-4000-8000-000000000001';
 const identity: FirebaseIdentity = {
   uid: 'firebase-viewer-a',
   email: 'viewer-a@example.com',
   emailVerified: true,
 };
-const movie: DownloadableMovie = {
+const movie: DownloadableContent = {
   profileId,
   titleId,
   protectedPlaybackId: 'current-protected-playback-id',
   muxAssetId: 'current-private-mux-asset-id',
+  mediaVersion: 'movie-ingestion-version',
+};
+const episode: DownloadableContent = {
+  profileId,
+  titleId,
+  episodeId,
+  protectedPlaybackId: 'episode-protected-playback-id',
+  muxAssetId: 'episode-private-mux-asset-id',
+  mediaVersion: 'episode-ingestion-version',
 };
 const config = {
   mux: {
@@ -45,12 +55,12 @@ describe('DownloadService', () => {
         { titleId, quality: '720P' },
       ),
     ).rejects.toMatchObject({ status: 403, code: 'EMAIL_NOT_VERIFIED' });
-    expect(repository.findDownloadableMovie).not.toHaveBeenCalled();
+    expect(repository.findDownloadableContent).not.toHaveBeenCalled();
   });
 
   it('returns a generic 404 when no authorized movie is available', async () => {
     const { service, repository } = setup();
-    repository.findDownloadableMovie.mockResolvedValueOnce(null);
+    repository.findDownloadableContent.mockResolvedValueOnce(null);
 
     await expect(
       service.createSession(identity, { titleId, quality: '720P' }),
@@ -59,6 +69,40 @@ describe('DownloadService', () => {
       code: 'DOWNLOAD_UNAVAILABLE',
       message: 'This download is not available.',
     });
+  });
+
+  it('resolves an episode session only through its own READY media', async () => {
+    const { service, repository, gateway, signer } = setup();
+    repository.findDownloadableContent.mockResolvedValueOnce(episode);
+    gateway.getStaticRenditions.mockResolvedValueOnce([
+      rendition('720p', 'ready', '720p.mp4'),
+    ]);
+    signer.createDownload.mockResolvedValueOnce({
+      downloadUrl:
+        'https://stream.mux.com/protected/episode-720p.mp4?token=temporary-video-token',
+      expiresAt: '2026-08-25T12:05:00.000Z',
+    });
+
+    await expect(
+      service.createSession(identity, { episodeId, quality: '720P' }),
+    ).resolves.toMatchObject({ status: 'READY', quality: '720P' });
+    expect(repository.findDownloadableContent).toHaveBeenCalledWith(
+      expect.objectContaining({ target: { kind: 'EPISODE', episodeId } }),
+    );
+    expect(gateway.getStaticRenditions).toHaveBeenCalledWith(
+      episode.muxAssetId,
+    );
+    expect(signer.createDownload).toHaveBeenCalledWith(
+      expect.objectContaining({ playbackId: episode.protectedPlaybackId }),
+    );
+  });
+
+  it('rejects ambiguous movie and episode download targets', async () => {
+    const { service, repository } = setup();
+    await expect(
+      service.createSession(identity, { titleId, episodeId, quality: '720P' }),
+    ).rejects.toMatchObject({ status: 404, code: 'DOWNLOAD_UNAVAILABLE' });
+    expect(repository.findDownloadableContent).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -86,6 +130,7 @@ describe('DownloadService', () => {
         quality,
         message: 'Your offline copy is being prepared.',
         retryAfterSeconds: 5,
+        mediaVersion: movie.mediaVersion,
       });
     },
   );
@@ -180,6 +225,7 @@ describe('DownloadService', () => {
       downloadUrl:
         'https://stream.mux.com/protected/720p.mp4?token=temporary-video-token',
       expiresAt: '2026-08-25T12:05:00.000Z',
+      mediaVersion: movie.mediaVersion,
     });
 
     const result = await service.createSession(identity, {
@@ -202,6 +248,7 @@ describe('DownloadService', () => {
       downloadUrl:
         'https://stream.mux.com/protected/720p.mp4?token=temporary-video-token',
       expiresAt: '2026-08-25T12:05:00.000Z',
+      mediaVersion: movie.mediaVersion,
     });
     expect(JSON.stringify(result)).not.toContain(movie.muxAssetId);
   });
@@ -258,7 +305,10 @@ describe('PrismaDownloadRepository', () => {
         }),
       },
       mediaIngestionJob: {
-        findFirst: vi.fn().mockResolvedValue({ muxAssetId: movie.muxAssetId }),
+        findFirst: vi.fn().mockResolvedValue({
+          id: movie.mediaVersion,
+          muxAssetId: movie.muxAssetId,
+        }),
       },
     };
     const repository = new PrismaDownloadRepository(
@@ -266,9 +316,9 @@ describe('PrismaDownloadRepository', () => {
     );
 
     await expect(
-      repository.findDownloadableMovie({
+      repository.findDownloadableContent({
         firebaseUid: identity.uid,
-        titleId,
+        target: { kind: 'MOVIE', titleId },
         now,
       }),
     ).resolves.toEqual(movie);
@@ -295,8 +345,58 @@ describe('PrismaDownloadRepository', () => {
         protectedPlaybackRef: movie.protectedPlaybackId,
       },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-      select: { muxAssetId: true },
+      select: { id: true, muxAssetId: true },
     });
+  });
+
+  it('binds an episode download to its visible episode and matching READY media', async () => {
+    const now = new Date('2026-08-25T12:00:00.000Z');
+    const prisma = {
+      viewingProfile: { findFirst: vi.fn().mockResolvedValue({ id: profileId }) },
+      catalogueEpisode: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: episodeId,
+          protectedPlaybackRef: episode.protectedPlaybackId,
+          season: { seriesId: titleId },
+        }),
+      },
+      mediaIngestionJob: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: episode.mediaVersion,
+          muxAssetId: episode.muxAssetId,
+        }),
+      },
+    };
+    const repository = new PrismaDownloadRepository(
+      prisma as unknown as PrismaService,
+    );
+
+    await expect(
+      repository.findDownloadableContent({
+        firebaseUid: identity.uid,
+        target: { kind: 'EPISODE', episodeId },
+        now,
+      }),
+    ).resolves.toEqual(episode);
+    expect(prisma.catalogueEpisode.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: episodeId,
+          playbackProvider: 'MUX',
+          AND: [expect.any(Object)],
+        }),
+      }),
+    );
+    expect(prisma.mediaIngestionJob.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          titleId,
+          episodeId,
+          state: 'READY',
+          protectedPlaybackRef: episode.protectedPlaybackId,
+        }),
+      }),
+    );
   });
 });
 
@@ -337,7 +437,7 @@ describe('DownloadController protections', () => {
 
 function setup() {
   const repository = {
-    findDownloadableMovie: vi.fn().mockResolvedValue(movie),
+    findDownloadableContent: vi.fn().mockResolvedValue(movie),
   };
   const gateway = {
     getStaticRenditions: vi.fn().mockResolvedValue([]),

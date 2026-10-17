@@ -218,7 +218,8 @@ class _DownloadRepository implements DownloadSessionRepository {
 
   @override
   Future<DownloadSession> create({
-    required String titleId,
+    String? titleId,
+    String? episodeId,
     required DownloadQuality quality,
   }) async {
     lastTitleId = titleId;
@@ -261,7 +262,8 @@ class _ControlledDownloadRepository implements DownloadSessionRepository {
 
   @override
   Future<DownloadSession> create({
-    required String titleId,
+    String? titleId,
+    String? episodeId,
     required DownloadQuality quality,
   }) {
     if (!requested.isCompleted) requested.complete();
@@ -272,7 +274,8 @@ class _ControlledDownloadRepository implements DownloadSessionRepository {
 class _PreparingDownloadRepository implements DownloadSessionRepository {
   @override
   Future<DownloadSession> create({
-    required String titleId,
+    String? titleId,
+    String? episodeId,
     required DownloadQuality quality,
   }) async => DownloadSession(
     status: DownloadSessionStatus.preparing,

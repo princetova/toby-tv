@@ -217,6 +217,12 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     required String titleId,
     required String title,
     required DownloadQuality quality,
+    String? episodeId,
+    String? seriesTitle,
+    int? seasonNumber,
+    int? episodeNumber,
+    int? runtimeMinutes,
+    String? artworkRef,
     DownloadSession? authorizedSession,
     DownloadSessionRepository? repository,
   }) {
@@ -226,7 +232,10 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
         StateError('An authenticated account is required for downloads.'),
       );
     }
-    final id = LocalDownloadRecord.ownedId(owner, titleId, quality);
+    final stableId = episodeId == null
+        ? LocalDownloadRecord.stableId(titleId, quality)
+        : LocalDownloadRecord.stableEpisodeId(episodeId, quality);
+    final id = '${owner.storageNamespace}:$stableId';
     final existing = _active[id];
     if (existing != null) return existing;
 
@@ -246,6 +255,12 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
       totalBytes: current?.totalBytes,
       createdAt: current?.createdAt ?? DateTime.now().toUtc(),
       ownerAccountId: owner.accountId,
+      episodeId: episodeId,
+      seriesTitle: seriesTitle,
+      seasonNumber: seasonNumber,
+      episodeNumber: episodeNumber,
+      runtimeMinutes: runtimeMinutes,
+      artworkRef: artworkRef,
     );
     final cancellation = DownloadCancellation();
     _pendingIntents[id] = record;
@@ -288,11 +303,28 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
       final initialSession = await _authorizedSession(
         recordId: record.id,
         titleId: record.titleId,
+        episodeId: record.episodeId,
         quality: record.quality,
         initial: authorizedSession,
         repository: repository,
         cancellation: cancellation,
       );
+      var transferRecord = record;
+      final sessionVersion = initialSession.mediaVersion;
+      if (sessionVersion != null &&
+          transferRecord.mediaVersion != null &&
+          transferRecord.mediaVersion != sessionVersion) {
+        await _removePartial(record.id);
+        transferRecord = transferRecord.copyWith(
+          bytesReceived: 0,
+          progress: 0,
+          totalBytes: null,
+        );
+      }
+      if (sessionVersion != null) {
+        transferRecord = transferRecord.copyWith(mediaVersion: sessionVersion);
+        await _persistOrThrow(transferRecord, persist: _store.supported);
+      }
       cancellation.throwIfCancelled();
       if (!_store.supported) {
         await _replace(
@@ -306,7 +338,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
         return;
       }
       final result = await _transferWithRetries(
-        record: record,
+        record: transferRecord,
         initialSession: initialSession,
         repository: repository,
         cancellation: cancellation,
@@ -466,6 +498,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
         session = await _authorizedSession(
           recordId: record.id,
           titleId: record.titleId,
+          episodeId: record.episodeId,
           quality: record.quality,
           initial: null,
           repository: repository,
@@ -503,6 +536,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
         session = await _authorizedSession(
           recordId: record.id,
           titleId: record.titleId,
+          episodeId: record.episodeId,
           quality: record.quality,
           initial: null,
           repository: repository,
@@ -518,6 +552,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
   Future<DownloadSession> _authorizedSession({
     required String recordId,
     required String titleId,
+    required String? episodeId,
     required DownloadQuality quality,
     required DownloadSession? initial,
     required DownloadSessionRepository? repository,
@@ -530,7 +565,11 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
     var pollAttempts = 0;
     while (_pollClock() - startedAt < _preparationBudget) {
       cancellation.throwIfCancelled();
-      final session = await sessions.create(titleId: titleId, quality: quality);
+      final session = await sessions.create(
+        titleId: episodeId == null ? titleId : null,
+        episodeId: episodeId,
+        quality: quality,
+      );
       cancellation.throwIfCancelled();
       if (session.quality != quality) {
         throw const DownloadDiagnosticException(
@@ -642,6 +681,12 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
       titleId: record.titleId,
       title: record.title,
       quality: record.quality,
+      episodeId: record.episodeId,
+      seriesTitle: record.seriesTitle,
+      seasonNumber: record.seasonNumber,
+      episodeNumber: record.episodeNumber,
+      runtimeMinutes: record.runtimeMinutes,
+      artworkRef: record.artworkRef,
     );
   }
 

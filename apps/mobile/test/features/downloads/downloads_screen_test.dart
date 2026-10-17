@@ -85,6 +85,36 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
   });
 
+  testWidgets('a completed episode keeps its series and episode identity offline', (
+    tester,
+  ) async {
+    const path = '/private/offline/episode-1.mp4';
+    final store = _MemoryStore(
+      records: [
+        completeRecord(
+          path,
+          episodeId: 'episode-1',
+          seriesTitle: 'The Crown',
+          seasonNumber: 1,
+          episodeNumber: 1,
+        ),
+      ],
+      existingPaths: {path},
+    );
+    final driver = _OfflineDriver();
+    await tester.pumpWidget(
+      _app(store, DownloadsScreen(offlineDriverFactory: (_) => driver)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('The Crown • S1 E1'), findsOneWidget);
+    await tester.tap(find.text('Play'));
+    for (var index = 0; index < 12; index++) {
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    expect(driver.initializeCalls, 1);
+  });
+
   testWidgets(
     'completed card shares and retains one playability check across rebuilds',
     (tester) async {
@@ -208,8 +238,14 @@ Widget _app(
 LocalDownloadRecord completeRecord(
   String path, {
   DownloadQuality quality = DownloadQuality.p720,
+  String? episodeId,
+  String? seriesTitle,
+  int? seasonNumber,
+  int? episodeNumber,
 }) => LocalDownloadRecord(
-  id: LocalDownloadRecord.ownedId(downloadOwner, titleId, quality),
+  id: episodeId == null
+      ? LocalDownloadRecord.ownedId(downloadOwner, titleId, quality)
+      : '${downloadOwner.storageNamespace}:${LocalDownloadRecord.stableEpisodeId(episodeId, quality)}',
   titleId: titleId,
   title: 'Offline Test Movie',
   quality: quality,
@@ -220,6 +256,10 @@ LocalDownloadRecord completeRecord(
   localFilePath: path,
   createdAt: DateTime.utc(2026),
   ownerAccountId: downloadOwner.accountId,
+  episodeId: episodeId,
+  seriesTitle: seriesTitle,
+  seasonNumber: seasonNumber,
+  episodeNumber: episodeNumber,
   completedAt: DateTime.utc(2026),
 );
 
@@ -325,7 +365,8 @@ class _Sessions implements DownloadSessionRepository {
 
   @override
   Future<DownloadSession> create({
-    required String titleId,
+    String? titleId,
+    String? episodeId,
     required DownloadQuality quality,
   }) async {
     requests += 1;

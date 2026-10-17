@@ -169,7 +169,7 @@ class _EmptyDownloads extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.small),
         Text(
-          'Save an available movie from its details page.\nYour offline collection starts there.',
+          'Save an available movie or episode from its details page.\nYour offline collection starts there.',
           style: TextStyle(color: context.tobyColors.subduedText),
           textAlign: TextAlign.center,
         ),
@@ -280,6 +280,13 @@ class _DownloadCardState extends State<_DownloadCard> {
               ],
             ),
             const SizedBox(height: 4),
+            if (item.episodeId != null)
+              Text(
+                '${item.seriesTitle ?? 'Series'} • S${item.seasonNumber ?? '?'} E${item.episodeNumber ?? '?'}',
+                key: ValueKey('download-episode-context-${item.id}'),
+                style: TextStyle(color: context.tobyColors.subduedText),
+              ),
+            if (item.episodeId != null) const SizedBox(height: 4),
             FutureBuilder<int?>(
               future: _actualBytes,
               builder: (context, snapshot) => Text(

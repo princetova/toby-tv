@@ -187,7 +187,7 @@ class MovieDetailsScreen extends ConsumerWidget {
               ),
             ),
     );
-    final downloadAction = _MovieDownloadAction(
+    final downloadAction = ContentDownloadAction(
       titleId: value.id,
       title: value.title,
       enabled: playbackAvailable,
@@ -291,25 +291,39 @@ class _DetailsRefreshStatus extends StatelessWidget {
   );
 }
 
-class _MovieDownloadAction extends ConsumerStatefulWidget {
-  const _MovieDownloadAction({
+class ContentDownloadAction extends ConsumerStatefulWidget {
+  const ContentDownloadAction({
     required this.titleId,
     required this.title,
     required this.enabled,
     this.repository,
+    this.episodeId,
+    this.seriesTitle,
+    this.seasonNumber,
+    this.episodeNumber,
+    this.runtimeMinutes,
+    this.artworkRef,
+    this.keyPrefix = 'movie',
   });
 
   final String titleId;
   final String title;
   final bool enabled;
   final DownloadSessionRepository? repository;
+  final String? episodeId;
+  final String? seriesTitle;
+  final int? seasonNumber;
+  final int? episodeNumber;
+  final int? runtimeMinutes;
+  final String? artworkRef;
+  final String keyPrefix;
 
   @override
-  ConsumerState<_MovieDownloadAction> createState() =>
-      _MovieDownloadActionState();
+  ConsumerState<ContentDownloadAction> createState() =>
+      _ContentDownloadActionState();
 }
 
-class _MovieDownloadActionState extends ConsumerState<_MovieDownloadAction> {
+class _ContentDownloadActionState extends ConsumerState<ContentDownloadAction> {
   DownloadQuality? _selectedQuality;
 
   Future<void> _chooseQuality() async {
@@ -353,6 +367,12 @@ class _MovieDownloadActionState extends ConsumerState<_MovieDownloadAction> {
             title: widget.title,
             quality: quality,
             repository: widget.repository,
+            episodeId: widget.episodeId,
+            seriesTitle: widget.seriesTitle,
+            seasonNumber: widget.seasonNumber,
+            episodeNumber: widget.episodeNumber,
+            runtimeMinutes: widget.runtimeMinutes,
+            artworkRef: widget.artworkRef,
           ),
     );
   }
@@ -368,6 +388,7 @@ class _MovieDownloadActionState extends ConsumerState<_MovieDownloadAction> {
               .where(
                 (record) =>
                     record.titleId == widget.titleId &&
+                    record.episodeId == widget.episodeId &&
                     record.quality == _selectedQuality,
               )
               .firstOrNull;
@@ -398,7 +419,7 @@ class _MovieDownloadActionState extends ConsumerState<_MovieDownloadAction> {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
-              key: const ValueKey('movie-download-action'),
+              key: ValueKey('${widget.keyPrefix}-download-action'),
               onPressed: !widget.enabled || transferActive
                   ? null
                   : _chooseQuality,
@@ -419,7 +440,7 @@ class _MovieDownloadActionState extends ConsumerState<_MovieDownloadAction> {
             if (transferActive) const SizedBox(height: 8),
             Text(
               statusMessage ?? '',
-              key: const ValueKey('movie-download-status'),
+              key: ValueKey('${widget.keyPrefix}-download-status'),
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: localRecord.status == LocalDownloadStatus.failed
@@ -432,14 +453,14 @@ class _MovieDownloadActionState extends ConsumerState<_MovieDownloadAction> {
               const SizedBox(height: 4),
               Text(
                 'Debug: ${localRecord.failureCode!.wireValue}',
-                key: const ValueKey('movie-download-debug'),
+                key: ValueKey('${widget.keyPrefix}-download-debug'),
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.labelSmall,
               ),
               if (localRecord.failureDetail != null)
                 Text(
                   localRecord.failureDetail!,
-                  key: const ValueKey('movie-download-debug-detail'),
+                  key: ValueKey('${widget.keyPrefix}-download-debug-detail'),
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.labelSmall,
                 ),
@@ -448,7 +469,7 @@ class _MovieDownloadActionState extends ConsumerState<_MovieDownloadAction> {
               Align(
                 alignment: Alignment.center,
                 child: TextButton(
-                  key: const ValueKey('movie-download-cancel'),
+                  key: ValueKey('${widget.keyPrefix}-download-cancel'),
                   onPressed: () => ref
                       .read(localDownloadManagerProvider.notifier)
                       .cancel(recordId),
@@ -461,7 +482,7 @@ class _MovieDownloadActionState extends ConsumerState<_MovieDownloadAction> {
               Align(
                 alignment: Alignment.center,
                 child: TextButton(
-                  key: const ValueKey('movie-local-download-retry'),
+                  key: ValueKey('${widget.keyPrefix}-local-download-retry'),
                   onPressed: () => ref
                       .read(localDownloadManagerProvider.notifier)
                       .retry(recordId),
