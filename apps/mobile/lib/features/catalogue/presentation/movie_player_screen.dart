@@ -15,8 +15,10 @@ import '../../product/application/local_preferences.dart';
 import '../../share_cards/application/movie_share_service.dart';
 import '../../share_cards/domain/movie_share_card_models.dart';
 import '../../share_cards/presentation/movie_share_button.dart';
+import '../application/episode_playback_navigation.dart';
 import '../application/movie_ambient_resolver.dart';
 import '../domain/catalogue_models.dart';
+import 'widgets/catalogue_artwork.dart';
 import 'widgets/movie_ambient_surface.dart';
 
 export '../../playback/presentation/movie_playback_driver.dart'
@@ -33,6 +35,38 @@ typedef PlaybackConfigurationSessionLoader =
       PlaybackQuality quality,
       String? subtitleTrackId,
     );
+
+/// Series-only playback wiring. Movies leave this unset and keep their
+/// existing single-session behavior unchanged.
+class EpisodePlaybackContext {
+  const EpisodePlaybackContext({
+    required this.target,
+    required this.loadSession,
+    required this.loadProgress,
+    required this.saveProgress,
+    required this.loadNeighbors,
+    this.initialProgress,
+  });
+
+  final EpisodePlaybackTarget target;
+  final Future<PlaybackSession> Function(
+    EpisodePlaybackTarget target,
+    PlaybackQuality quality,
+    String? subtitleTrackId,
+  )
+  loadSession;
+  final Future<ContinueWatchingItem?> Function(EpisodePlaybackTarget target)
+  loadProgress;
+  final Future<void> Function(
+    EpisodePlaybackTarget target,
+    Duration position,
+    Duration duration,
+  )
+  saveProgress;
+  final Future<EpisodePlaybackNeighbors> Function(EpisodePlaybackTarget target)
+  loadNeighbors;
+  final ContinueWatchingItem? initialProgress;
+}
 
 MoviePlaybackDriver createMoviePlaybackDriver(Uri uri) =>
     createPlatformMoviePlaybackDriver(uri);
@@ -55,6 +89,8 @@ class MoviePlayerScreen extends StatefulWidget {
     this.shareTitle,
     this.shareAction = shareMovie,
     this.ambientResolver,
+    this.episodePlayback,
+    this.autoplayNextEpisodes = true,
     this.systemUiController = const SystemPlayerSystemUiController(),
     this.controlsHideDelay = const Duration(milliseconds: 2500),
     super.key,
@@ -85,6 +121,8 @@ class MoviePlayerScreen extends StatefulWidget {
   final CatalogueTitle? shareTitle;
   final MovieShareAction shareAction;
   final MovieAmbientResolver? ambientResolver;
+  final EpisodePlaybackContext? episodePlayback;
+  final bool autoplayNextEpisodes;
   final PlayerSystemUiController systemUiController;
   final Duration controlsHideDelay;
 
@@ -109,6 +147,7 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
   ModalRoute<dynamic>? _playerRoute;
 
   String? _selectedSubtitleId;
+  String? _preferredSubtitleLanguage;
   String? _sessionMediaAssetId;
   List<PlayerSubtitleTrack> _sessionSubtitleTracks = const [];
 
@@ -121,12 +160,29 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
 
   Duration? _initialResumePosition;
 
+  EpisodePlaybackContext? _activeEpisodePlayback;
+  EpisodePlaybackTarget? _upNext;
+  Timer? _autoplayTimer;
+  int _autoplaySecondsRemaining = 10;
+  var _completionHandled = false;
+
   PlaybackProgressCoordinator? _progressCoordinator;
 
   MoviePlaybackSnapshot get _snapshot =>
       _driver?.snapshot ?? const MoviePlaybackSnapshot();
 
+  String get _title =>
+      _activeEpisodePlayback?.target.episode.title ?? widget.title;
+
   Future<PlaybackSession> _loadPlaybackSession() {
+    final episodePlayback = _activeEpisodePlayback;
+    if (episodePlayback != null) {
+      return episodePlayback.loadSession(
+        episodePlayback.target,
+        _quality,
+        _selectedSubtitleId,
+      );
+    }
     final configurationLoader = widget.loadPlaybackSessionForConfiguration;
     if (configurationLoader != null) {
       return configurationLoader(_quality, _selectedSubtitleId);
@@ -146,10 +202,23 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
 
     WidgetsBinding.instance.addObserver(this);
 
-    final saveProgress = widget.saveProgress;
+    _activeEpisodePlayback = widget.episodePlayback;
 
-    if (saveProgress != null) {
-      _progressCoordinator = PlaybackProgressCoordinator(save: saveProgress);
+    if (widget.saveProgress != null || _activeEpisodePlayback != null) {
+      _progressCoordinator = PlaybackProgressCoordinator(
+        save: (position, duration) async {
+          final episodePlayback = _activeEpisodePlayback;
+          if (episodePlayback != null) {
+            await episodePlayback.saveProgress(
+              episodePlayback.target,
+              position,
+              duration,
+            );
+            return;
+          }
+          await widget.saveProgress?.call(position, duration);
+        },
+      );
     }
 
     unawaited(_enterPlayerAndStart());
@@ -229,15 +298,28 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
         if (session.mediaAssetId != null) {
           _sessionMediaAssetId = session.mediaAssetId;
           _sessionSubtitleTracks = session.subtitleTracks;
+          final preferredLanguage = _preferredSubtitleLanguage;
+          final matchingTrack = preferredLanguage == null
+              ? null
+              : _sessionSubtitleTracks
+                    .where((track) => track.languageCode == preferredLanguage)
+                    .firstOrNull;
           if (!_sessionSubtitleTracks.any(
             (track) => track.id == _selectedSubtitleId,
           )) {
-            _selectedSubtitleId = null;
+            _selectedSubtitleId = matchingTrack?.id;
           }
         }
       });
 
       await driver.initialize();
+
+      final selectedTrack = _subtitleTracks
+          .where((track) => track.id == _selectedSubtitleId)
+          .firstOrNull;
+      if (selectedTrack != null && driver.supportsInPlaceSubtitleSelection) {
+        await driver.setSubtitleTrack(selectedTrack);
+      }
 
       await driver.setPlaybackSpeed(_playbackSpeed);
 
@@ -332,6 +414,12 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
 
     if (snapshot.initialized && snapshot.duration > Duration.zero) {
       _progressCoordinator?.observe(snapshot.position, snapshot.duration);
+      if (_activeEpisodePlayback != null &&
+          !_completionHandled &&
+          snapshot.position >= snapshot.duration - const Duration(seconds: 1)) {
+        _completionHandled = true;
+        unawaited(_showEpisodeCompletion());
+      }
     }
 
     if (snapshot.error != null && !_starting) {
@@ -366,7 +454,10 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
 
     _initialProgressResolved = true;
 
-    final progress = widget.initialProgress ?? await _loadProgressSafely();
+    final progress =
+        _activeEpisodePlayback?.initialProgress ??
+        widget.initialProgress ??
+        await _loadProgressSafely();
 
     if (progress != null &&
         !progress.completed &&
@@ -380,6 +471,10 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
 
   Future<ContinueWatchingItem?> _loadProgressSafely() async {
     try {
+      final episodePlayback = _activeEpisodePlayback;
+      if (episodePlayback != null) {
+        return await episodePlayback.loadProgress(episodePlayback.target);
+      }
       return await widget.loadProgress?.call();
     } catch (_) {
       return null;
@@ -408,6 +503,95 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
     _progressCoordinator?.observe(Duration.zero, _snapshot.duration);
 
     await _progressCoordinator?.forceSave();
+  }
+
+  Future<void> _dismissCompletionAndReplay() async {
+    if (mounted) {
+      setState(() {
+        _completionHandled = false;
+        _upNext = null;
+      });
+    }
+    await _replay();
+  }
+
+  Future<void> _showEpisodeCompletion() async {
+    final episodePlayback = _activeEpisodePlayback;
+    if (episodePlayback == null) return;
+
+    await _forceSave();
+    try {
+      final neighbors = await episodePlayback.loadNeighbors(
+        episodePlayback.target,
+      );
+      if (!mounted || _activeEpisodePlayback != episodePlayback) return;
+      setState(() {
+        _upNext = neighbors.next;
+        _autoplaySecondsRemaining = 10;
+      });
+      if (neighbors.next != null && widget.autoplayNextEpisodes) {
+        _startAutoplayCountdown();
+      }
+    } catch (_) {
+      // The completed episode remains playable if a fresh catalogue lookup is
+      // unavailable. We deliberately never guess a next episode.
+    }
+  }
+
+  void _startAutoplayCountdown() {
+    _autoplayTimer?.cancel();
+    _autoplayTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || _upNext == null) {
+        timer.cancel();
+        return;
+      }
+      if (_autoplaySecondsRemaining <= 1) {
+        timer.cancel();
+        unawaited(_playEpisode(_upNext!));
+        return;
+      }
+      setState(() => _autoplaySecondsRemaining--);
+    });
+  }
+
+  void _cancelAutoplay() {
+    _autoplayTimer?.cancel();
+    _autoplayTimer = null;
+    if (mounted) setState(() => _upNext = null);
+  }
+
+  Future<void> _playEpisode(EpisodePlaybackTarget target) async {
+    final current = _activeEpisodePlayback;
+    if (current == null) return;
+    _autoplayTimer?.cancel();
+    _autoplayTimer = null;
+    await _forceSave();
+
+    final selectedTrack = _subtitleTracks
+        .where((track) => track.id == _selectedSubtitleId)
+        .firstOrNull;
+    final preferredLanguage = selectedTrack?.languageCode;
+
+    if (!mounted) return;
+    setState(() {
+      _activeEpisodePlayback = EpisodePlaybackContext(
+        target: target,
+        loadSession: current.loadSession,
+        loadProgress: current.loadProgress,
+        saveProgress: current.saveProgress,
+        loadNeighbors: current.loadNeighbors,
+      );
+      _upNext = null;
+      _preferredSubtitleLanguage = preferredLanguage;
+      _selectedSubtitleId = null;
+      _sessionMediaAssetId = null;
+      _sessionSubtitleTracks = const [];
+      _initialProgressResolved = false;
+      _initialResumePosition = null;
+      _completionHandled = false;
+      _automaticSessionRefreshUsed = false;
+    });
+    await _startPlayback();
   }
 
   Future<void> _retryPlayback() async {
@@ -461,14 +645,20 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
     final selectsTrackInPlace =
         driver?.supportsInPlaceSubtitleSelection ?? false;
     final callback = widget.onSubtitleTrackChanged;
+    final canRefreshConfiguredSession =
+        widget.loadPlaybackSessionForConfiguration != null ||
+        _activeEpisodePlayback != null;
     if (track != null &&
         callback == null &&
-        widget.loadPlaybackSessionForConfiguration == null &&
+        !canRefreshConfiguredSession &&
         !selectsTrackInPlace) {
       return;
     }
     final changed = _selectedSubtitleId != id;
-    setState(() => _selectedSubtitleId = id);
+    setState(() {
+      _selectedSubtitleId = id;
+      _preferredSubtitleLanguage = track?.languageCode;
+    });
 
     await callback?.call(track);
     if (!mounted) return;
@@ -481,7 +671,7 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
       return;
     }
 
-    if (changed && widget.loadPlaybackSessionForConfiguration != null) {
+    if (changed && canRefreshConfiguredSession) {
       final snapshot = _snapshot;
       _automaticSessionRefreshUsed = false;
       await _startPlayback(
@@ -546,69 +736,90 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
                   onBack: _exitPlayer,
                 ),
               )
-            : MovieAmbientSurface(
-                backdropRef: widget.shareTitle?.backdropRef,
-                posterRef: widget.shareTitle?.posterRef,
-                resolver: widget.ambientResolver,
-                builder: (context, palette) => StreamingPlayerChrome(
-                  keyPrefix: 'movie-player',
-                  ambientAccent: palette.accent,
-                  title: widget.title,
-                  video: _snapshot.initialized && _driver != null
-                      ? _driver!.buildVideo()
-                      : null,
-                  initialized: _snapshot.initialized,
-                  playing: _snapshot.playing,
-                  buffering: _snapshot.buffering,
-                  starting: _starting,
-                  position: _snapshot.position,
-                  duration: _snapshot.duration,
-                  aspectRatio: _snapshot.aspectRatio,
-                  mediaAssetId: _mediaAssetId,
-                  captionText: _snapshot.captionText,
-                  playbackSpeed: _playbackSpeed,
-                  controlsHideDelay: widget.controlsHideDelay,
-                  qualityOptions:
-                      widget.loadPlaybackSessionForQuality == null &&
-                          widget.loadPlaybackSessionForConfiguration == null
-                      ? const []
-                      : PlaybackQuality.values
-                            .map(
-                              (quality) => PlayerQualityOption(
-                                id: quality.apiValue,
-                                label: quality.label,
-                              ),
-                            )
-                            .toList(),
-                  selectedQualityId: _quality.apiValue,
-                  onQualitySelected: (id) {
-                    final quality = PlaybackQuality.values.firstWhere(
-                      (item) => item.apiValue == id,
-                    );
-                    unawaited(_switchQuality(quality));
-                  },
-                  subtitleTracks: _subtitleTracks,
-                  selectedSubtitleId: _selectedSubtitleId,
-                  onSubtitleSelected: (id) => unawaited(_selectSubtitle(id)),
-                  subtitleStyleStore: widget.subtitleStyleStore,
-                  topBarAction: widget.shareTitle == null
-                      ? null
-                      : MovieShareButton(
-                          key: const ValueKey('movie-player-share-control'),
-                          title: widget.shareTitle!,
-                          variant: MovieShareVariant.nowWatching,
-                          shareAction: widget.shareAction,
-                          iconOnly: true,
-                        ),
-                  onBack: _exitPlayer,
-                  onPlayPause: () => unawaited(
-                    _snapshot.playing ? _pauseAndSave() : _playByUser(),
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  MovieAmbientSurface(
+                    backdropRef: widget.shareTitle?.backdropRef,
+                    posterRef: widget.shareTitle?.posterRef,
+                    resolver: widget.ambientResolver,
+                    builder: (context, palette) => StreamingPlayerChrome(
+                      keyPrefix: 'movie-player',
+                      ambientAccent: palette.accent,
+                      title: _title,
+                      video: _snapshot.initialized && _driver != null
+                          ? _driver!.buildVideo()
+                          : null,
+                      initialized: _snapshot.initialized,
+                      playing: _snapshot.playing,
+                      buffering: _snapshot.buffering,
+                      starting: _starting,
+                      position: _snapshot.position,
+                      duration: _snapshot.duration,
+                      aspectRatio: _snapshot.aspectRatio,
+                      mediaAssetId: _mediaAssetId,
+                      captionText: _snapshot.captionText,
+                      playbackSpeed: _playbackSpeed,
+                      controlsHideDelay: widget.controlsHideDelay,
+                      qualityOptions:
+                          _activeEpisodePlayback == null &&
+                              widget.loadPlaybackSessionForQuality == null &&
+                              widget.loadPlaybackSessionForConfiguration == null
+                          ? const []
+                          : PlaybackQuality.values
+                                .map(
+                                  (quality) => PlayerQualityOption(
+                                    id: quality.apiValue,
+                                    label: quality.label,
+                                  ),
+                                )
+                                .toList(),
+                      selectedQualityId: _quality.apiValue,
+                      onQualitySelected: (id) {
+                        final quality = PlaybackQuality.values.firstWhere(
+                          (item) => item.apiValue == id,
+                        );
+                        unawaited(_switchQuality(quality));
+                      },
+                      subtitleTracks: _subtitleTracks,
+                      selectedSubtitleId: _selectedSubtitleId,
+                      onSubtitleSelected: (id) =>
+                          unawaited(_selectSubtitle(id)),
+                      subtitleStyleStore: widget.subtitleStyleStore,
+                      topBarAction: widget.shareTitle == null
+                          ? null
+                          : MovieShareButton(
+                              key: const ValueKey('movie-player-share-control'),
+                              title: widget.shareTitle!,
+                              variant: MovieShareVariant.nowWatching,
+                              shareAction: widget.shareAction,
+                              iconOnly: true,
+                            ),
+                      onBack: _exitPlayer,
+                      onPlayPause: () => unawaited(
+                        _snapshot.playing ? _pauseAndSave() : _playByUser(),
+                      ),
+                      onSeek: (position) =>
+                          unawaited(_driver?.seekTo(position)),
+                      onPlaybackSpeedChanged: (speed) =>
+                          unawaited(_setPlaybackSpeed(speed)),
+                      onReplay: () => unawaited(_replay()),
+                    ),
                   ),
-                  onSeek: (position) => unawaited(_driver?.seekTo(position)),
-                  onPlaybackSpeedChanged: (speed) =>
-                      unawaited(_setPlaybackSpeed(speed)),
-                  onReplay: () => unawaited(_replay()),
-                ),
+                  if (_activeEpisodePlayback != null && _completionHandled)
+                    _EpisodeCompletionCard(
+                      next: _upNext,
+                      secondsRemaining: _autoplaySecondsRemaining,
+                      autoplayEnabled: widget.autoplayNextEpisodes,
+                      onPlayNext: _upNext == null
+                          ? null
+                          : () => unawaited(_playEpisode(_upNext!)),
+                      onCancel: _upNext == null ? null : _cancelAutoplay,
+                      onReplay: _upNext == null
+                          ? () => unawaited(_dismissCompletionAndReplay())
+                          : null,
+                    ),
+                ],
               ),
       ),
     );
@@ -623,6 +834,7 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
     unawaited(_forceSave());
 
     _progressCoordinator?.dispose();
+    _autoplayTimer?.cancel();
 
     if (driver != null) {
       driver.removeListener(_onDriverChanged);
@@ -676,6 +888,128 @@ class _PlaybackError extends StatelessWidget {
       ],
     ),
   );
+}
+
+class _EpisodeCompletionCard extends StatelessWidget {
+  const _EpisodeCompletionCard({
+    required this.next,
+    required this.secondsRemaining,
+    required this.autoplayEnabled,
+    required this.onPlayNext,
+    required this.onCancel,
+    required this.onReplay,
+  });
+
+  final EpisodePlaybackTarget? next;
+  final int secondsRemaining;
+  final bool autoplayEnabled;
+  final VoidCallback? onPlayNext;
+  final VoidCallback? onCancel;
+  final VoidCallback? onReplay;
+
+  @override
+  Widget build(BuildContext context) {
+    final nextEpisode = next;
+    return ColoredBox(
+      color: const Color(0xD9000000),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Card(
+            color: const Color(0xFF111827),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.large),
+              child: nextEpisode == null
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.check_circle_outline_rounded, size: 38),
+                        SizedBox(height: AppSpacing.small),
+                        Text(
+                          'Season complete',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        SizedBox(height: AppSpacing.small),
+                        Text(
+                          'You’ve finished every available episode.',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: AppSpacing.medium),
+                        FilledButton(
+                          key: const ValueKey('episode-replay'),
+                          onPressed: onReplay,
+                          child: const Text('Replay'),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 116,
+                          child: AspectRatio(
+                            aspectRatio: 16 / 9,
+                            child: CatalogueArtwork(
+                              reference: nextEpisode.episode.artworkRef,
+                              expiresAt: nextEpisode.episode.artworkExpiresAt,
+                              variant: CatalogueArtworkVariant.backdrop,
+                              borderRadius: 8,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.medium),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'Up next',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                nextEpisode.label,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                              if (autoplayEnabled) ...[
+                                const SizedBox(height: 3),
+                                Text('Playing in $secondsRemaining seconds'),
+                              ],
+                              const SizedBox(height: AppSpacing.medium),
+                              Wrap(
+                                spacing: AppSpacing.small,
+                                runSpacing: AppSpacing.small,
+                                children: [
+                                  FilledButton(
+                                    key: const ValueKey('episode-play-next'),
+                                    onPressed: onPlayNext,
+                                    child: const Text('Play now'),
+                                  ),
+                                  OutlinedButton(
+                                    key: const ValueKey('episode-cancel-next'),
+                                    onPressed: onCancel,
+                                    child: const Text('Cancel'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 @immutable

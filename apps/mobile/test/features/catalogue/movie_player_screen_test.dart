@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
+import 'package:toby_tv/features/catalogue/application/episode_playback_navigation.dart';
 import 'package:toby_tv/features/catalogue/application/movie_ambient_resolver.dart';
 import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
 import 'package:toby_tv/features/catalogue/domain/movie_ambient_palette.dart';
@@ -740,6 +741,87 @@ void main() {
     expect(observer.popCalls, 1);
     expect(systemUi.restoreCalls, 1);
   });
+
+  testWidgets(
+    'series completion saves the current episode and starts a fresh next session',
+    (tester) async {
+      const firstEpisode = CatalogueEpisode(
+        id: 'episode-1',
+        seasonNumber: 1,
+        episodeNumber: 1,
+        title: 'Wolferton Splash',
+        synopsis: '',
+        runtimeMinutes: 57,
+        isAvailable: true,
+        playbackAvailable: true,
+      );
+      const nextEpisode = CatalogueEpisode(
+        id: 'episode-2',
+        seasonNumber: 1,
+        episodeNumber: 2,
+        title: 'Hyde Park Corner',
+        synopsis: '',
+        runtimeMinutes: 52,
+        isAvailable: true,
+        playbackAvailable: true,
+      );
+      const firstTarget = EpisodePlaybackTarget(
+        seriesId: 'series-1',
+        seriesSlug: 'the-crown',
+        episode: firstEpisode,
+      );
+      const nextTarget = EpisodePlaybackTarget(
+        seriesId: 'series-1',
+        seriesSlug: 'the-crown',
+        episode: nextEpisode,
+      );
+      final firstDriver = FakeMoviePlaybackDriver();
+      final nextDriver = FakeMoviePlaybackDriver();
+      final sessions = <String>[];
+      final saved = <String>[];
+      var driverIndex = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: MoviePlayerScreen(
+            title: firstEpisode.title,
+            titleId: firstTarget.seriesId,
+            loadPlaybackSession: () async => _session(),
+            autoplayNextEpisodes: false,
+            episodePlayback: EpisodePlaybackContext(
+              target: firstTarget,
+              loadSession: (target, _, _) async {
+                sessions.add(target.episode.id);
+                return _session(sessions.length);
+              },
+              loadProgress: (_) async => null,
+              saveProgress: (target, _, _) async =>
+                  saved.add(target.episode.id),
+              loadNeighbors: (target) async => EpisodePlaybackNeighbors(
+                next: target.episode.id == firstEpisode.id ? nextTarget : null,
+              ),
+            ),
+            driverFactory: (_) => driverIndex++ == 0 ? firstDriver : nextDriver,
+          ),
+        ),
+      );
+      await _pumpUi(tester);
+
+      await firstDriver.seekTo(const Duration(minutes: 10));
+      await _pumpUi(tester);
+      expect(find.text('Up next'), findsOneWidget);
+      expect(find.textContaining('Hyde Park Corner'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('episode-play-next')));
+      await _pumpUi(tester);
+
+      expect(saved, contains(firstEpisode.id));
+      expect(sessions, [firstEpisode.id, nextEpisode.id]);
+      expect(firstDriver.closed, isTrue);
+      expect(nextDriver.initializeCalls, 1);
+    },
+  );
 }
 
 Future<void> _pumpUi(

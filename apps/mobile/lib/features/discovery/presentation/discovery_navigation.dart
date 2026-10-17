@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../catalogue/domain/catalogue_models.dart';
 import '../../catalogue/presentation/movie_details_screen.dart';
 import '../../catalogue/presentation/movie_player_screen.dart';
+import '../../catalogue/presentation/episode_information_screen.dart';
 import '../../catalogue/presentation/series_details_screen.dart';
 import '../../downloads/application/local_download_manager.dart';
 import '../../playback/application/playback_session_controller.dart';
@@ -38,6 +39,21 @@ Future<void> playDiscoveryTitle(
   CatalogueTitle title, {
   ContinueWatchingItem? initialProgress,
 }) async {
+  final episode = initialProgress?.episode;
+  if (title.kind == CatalogueKind.series && episode != null) {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => EpisodeInformationScreen(
+          seriesId: title.id,
+          seriesSlug: title.slug,
+          seasonNumber: episode.seasonNumber,
+          episodeNumber: episode.episodeNumber,
+          initialProgress: initialProgress,
+        ),
+      ),
+    );
+    return;
+  }
   if (!title.playbackAvailable) {
     await openDiscoveryTitle(context, ref, title);
     return;

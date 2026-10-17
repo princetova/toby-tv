@@ -88,6 +88,7 @@ class ContinueWatchingScreen extends ConsumerWidget {
           child: DiscoveryTitleTile(
             title: item.title,
             progress: item.fraction,
+            detail: _detail(item),
             wide: true,
             onTap: () => playDiscoveryTitle(
               context,
@@ -100,6 +101,12 @@ class ContinueWatchingScreen extends ConsumerWidget {
         );
       },
     );
+  }
+
+  String? _detail(ContinueWatchingItem item) {
+    final episode = item.episode;
+    if (episode == null) return null;
+    return 'S${episode.seasonNumber} E${episode.episodeNumber} · ${episode.title}';
   }
 
   Future<void> _confirmRemove(

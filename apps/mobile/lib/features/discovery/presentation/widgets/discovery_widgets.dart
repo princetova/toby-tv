@@ -12,6 +12,7 @@ class DiscoveryTitleTile extends StatelessWidget {
     required this.onTap,
     this.onRemove,
     this.progress,
+    this.detail,
     this.wide = false,
     super.key,
   });
@@ -20,6 +21,7 @@ class DiscoveryTitleTile extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onRemove;
   final double? progress;
+  final String? detail;
   final bool wide;
 
   @override
@@ -96,7 +98,7 @@ class DiscoveryTitleTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${title.releaseYear}  •  ${title.kind.label}',
+                    detail ?? '${title.releaseYear}  •  ${title.kind.label}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -150,6 +152,7 @@ class ContinueWatchingRail extends StatelessWidget {
               child: DiscoveryTitleTile(
                 title: items[index].title,
                 progress: items[index].fraction,
+                detail: _continueWatchingDetail(items[index]),
                 wide: true,
                 onTap: () => onSelected(items[index]),
               ),
@@ -159,6 +162,12 @@ class ContinueWatchingRail extends StatelessWidget {
       ],
     );
   }
+}
+
+String? _continueWatchingDetail(ContinueWatchingItem item) {
+  final episode = item.episode;
+  if (episode == null) return null;
+  return 'S${episode.seasonNumber} E${episode.episodeNumber} · ${episode.title}';
 }
 
 class DiscoverySectionHeader extends StatelessWidget {
