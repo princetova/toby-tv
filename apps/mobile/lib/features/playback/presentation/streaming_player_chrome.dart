@@ -60,6 +60,7 @@ class StreamingPlayerChrome extends StatefulWidget {
   const StreamingPlayerChrome({
     required this.keyPrefix,
     required this.title,
+    this.subtitle,
     required this.video,
     required this.initialized,
     required this.playing,
@@ -99,6 +100,7 @@ class StreamingPlayerChrome extends StatefulWidget {
 
   final String keyPrefix;
   final String title;
+  final String? subtitle;
   final Widget? video;
   final bool initialized;
   final bool playing;
@@ -532,7 +534,6 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
                         : Icons.radio_button_off_rounded,
                   ),
                   title: Text(track.label),
-                  subtitle: Text(track.languageCode),
                   onTap: () {
                     widget.onSubtitleSelected?.call(track.id);
                     Navigator.pop(sheetContext);
@@ -582,12 +583,7 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
                 displayMode: _displayMode,
               ),
             if (widget.starting || !widget.initialized)
-              Center(
-                child: CircularProgressIndicator(
-                  key: ValueKey('${widget.keyPrefix}-loading'),
-                  color: AppColors.brandBlue,
-                ),
-              ),
+              _PlayerLoadingState(keyPrefix: widget.keyPrefix),
             if (widget.buffering && widget.initialized)
               Center(
                 child: CircularProgressIndicator(
@@ -645,6 +641,7 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
                 child: _ControlLayer(
                   keyPrefix: widget.keyPrefix,
                   title: widget.title,
+                  subtitle: widget.subtitle,
                   playing: widget.playing,
                   completed: _completed,
                   position: _dragPreview ?? widget.position,
@@ -683,6 +680,52 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
     _subtitleStyleController.dispose();
     super.dispose();
   }
+}
+
+class _PlayerLoadingState extends StatelessWidget {
+  const _PlayerLoadingState({required this.keyPrefix});
+
+  final String keyPrefix;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Semantics(
+      label: 'Starting secure playback',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xB8000000),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Colors.white24),
+        ),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: AppSpacing.medium,
+            vertical: AppSpacing.small,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.brandBlue,
+                ),
+              ),
+              SizedBox(width: AppSpacing.small),
+              Text(
+                'Starting playback',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _SubtitleChoiceRow<T> extends StatelessWidget {
@@ -842,6 +885,7 @@ class _ControlLayer extends StatelessWidget {
   const _ControlLayer({
     required this.keyPrefix,
     required this.title,
+    this.subtitle,
     required this.playing,
     required this.completed,
     required this.position,
@@ -863,6 +907,7 @@ class _ControlLayer extends StatelessWidget {
 
   final String keyPrefix;
   final String title;
+  final String? subtitle;
   final bool playing;
   final bool completed;
   final Duration position;
@@ -905,14 +950,31 @@ class _ControlLayer extends StatelessWidget {
               ),
               const SizedBox(width: AppSpacing.extraSmall),
               Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (subtitle != null)
+                      Text(
+                        subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFFCBD5E1),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                  ],
                 ),
               ),
               ?topBarAction,

@@ -285,6 +285,7 @@ class _EpisodeInformationBody extends ConsumerWidget {
         builder: (_) => MoviePlayerScreen(
           title: episode.title,
           titleId: seriesId,
+          seriesTitle: ref.read(seriesDetailsProvider(seriesSlug)).value?.title,
           loadPlaybackSession: () => playbackRepository.create(
             titleId: seriesId,
             episodeId: episode.id,

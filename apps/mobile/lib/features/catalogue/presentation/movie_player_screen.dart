@@ -87,6 +87,7 @@ class MoviePlayerScreen extends StatefulWidget {
     this.onSubtitleTrackChanged,
     this.subtitleStyleStore,
     this.shareTitle,
+    this.seriesTitle,
     this.shareAction = shareMovie,
     this.ambientResolver,
     this.episodePlayback,
@@ -119,6 +120,9 @@ class MoviePlayerScreen extends StatefulWidget {
   onSubtitleTrackChanged;
   final LocalPreferenceStore? subtitleStyleStore;
   final CatalogueTitle? shareTitle;
+
+  /// Episode playback retains the Series context for the compact player chrome.
+  final String? seriesTitle;
   final MovieShareAction shareAction;
   final MovieAmbientResolver? ambientResolver;
   final EpisodePlaybackContext? episodePlayback;
@@ -746,7 +750,12 @@ class _MoviePlayerScreenState extends State<MoviePlayerScreen>
                     builder: (context, palette) => StreamingPlayerChrome(
                       keyPrefix: 'movie-player',
                       ambientAccent: palette.accent,
-                      title: _title,
+                      title: _activeEpisodePlayback == null
+                          ? _title
+                          : widget.seriesTitle ?? 'Series',
+                      subtitle: _activeEpisodePlayback == null
+                          ? null
+                          : 'S${_activeEpisodePlayback!.target.episode.seasonNumber} E${_activeEpisodePlayback!.target.episode.episodeNumber} · $_title',
                       video: _snapshot.initialized && _driver != null
                           ? _driver!.buildVideo()
                           : null,
