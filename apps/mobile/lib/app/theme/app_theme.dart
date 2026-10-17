@@ -133,14 +133,14 @@ abstract final class AppTheme {
 
   static const _darkSemanticColors = TobySemanticColors(
     pageBackground: AppColors.background,
-    layeredSurface: Color(0xFF121827),
-    elevatedSurface: Color(0xFF1B2538),
-    glassSurface: Color(0xF2111827),
+    layeredSurface: AppColors.surfaceBlack,
+    elevatedSurface: AppColors.raisedSurface,
+    glassSurface: AppColors.glassBlack,
     primaryText: AppColors.onSurface,
     secondaryText: AppColors.muted,
     outline: AppColors.outline,
-    selectedSurface: Color(0xFF162D4A),
-    navigationBackground: Color(0xFF111827),
+    selectedSurface: Color(0xFF0D2C4D),
+    navigationBackground: AppColors.surfaceBlack,
     scrim: Color(0xB3000000),
     success: Color(0xFF74D9A6),
     warning: Color(0xFFFFCC80),
@@ -243,7 +243,6 @@ abstract final class AppTheme {
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.medium),
-          side: BorderSide(color: semanticColors.outline),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(

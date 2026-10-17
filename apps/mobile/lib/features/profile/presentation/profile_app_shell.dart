@@ -106,6 +106,30 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell>
     _showCatalogueBrowse = false;
   });
 
+  void _browseMovies() {
+    _activateDestination(0);
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => CatalogueBrowseScreen(
+          profile: widget.profile,
+          initialMoviesOnly: true,
+        ),
+      ),
+    );
+  }
+
+  void _browseSeries() {
+    _activateDestination(0);
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => CatalogueBrowseScreen(
+          profile: widget.profile,
+          initialSeriesOnly: true,
+        ),
+      ),
+    );
+  }
+
   Widget _buildDestination(int index) {
     if (!_visitedDestinations.contains(index)) {
       return SizedBox.shrink(key: ValueKey('unvisited-destination-$index'));
@@ -215,26 +239,42 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell>
 
   @override
   Widget build(BuildContext context) {
+    final isDesktop = MediaQuery.sizeOf(context).width >= 960;
     final screens = List<Widget>.generate(4, _buildDestination);
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       extendBody: true,
-      body: Stack(
+      body: Column(
         children: [
-          IndexedStack(index: _index, children: screens),
-          const _MessageRealtimeSessionAnchor(),
-          const Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: GlobalOfflineBanner(),
+          if (isDesktop)
+            TobyDesktopNavigation(
+              currentIndex: _index,
+              onSelected: _selectDestination,
+              onBrowseMovies: _browseMovies,
+              onBrowseSeries: _browseSeries,
+            ),
+          Expanded(
+            child: Stack(
+              children: [
+                IndexedStack(index: _index, children: screens),
+                const _MessageRealtimeSessionAnchor(),
+                const Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: GlobalOfflineBanner(),
+                ),
+              ],
+            ),
           ),
         ],
       ),
-      bottomNavigationBar: TobyBottomNavigation(
-        currentIndex: _index,
-        onSelected: _selectDestination,
-      ),
+      bottomNavigationBar: isDesktop
+          ? null
+          : TobyBottomNavigation(
+              currentIndex: _index,
+              onSelected: _selectDestination,
+            ),
     );
   }
 }

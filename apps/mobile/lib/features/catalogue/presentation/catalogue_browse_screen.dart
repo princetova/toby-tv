@@ -22,13 +22,15 @@ class CatalogueBrowseScreen extends ConsumerStatefulWidget {
   const CatalogueBrowseScreen({
     required this.profile,
     this.initialMoviesOnly = false,
+    this.initialSeriesOnly = false,
     this.initialShowCategories = false,
     this.onExit,
     super.key,
-  });
+  }) : assert(!initialMoviesOnly || !initialSeriesOnly);
 
   final ViewingProfile profile;
   final bool initialMoviesOnly;
+  final bool initialSeriesOnly;
   final bool initialShowCategories;
   final VoidCallback? onExit;
 
@@ -39,12 +41,16 @@ class CatalogueBrowseScreen extends ConsumerStatefulWidget {
 
 class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
   CatalogueHomeCategory _category = CatalogueHomeCategory.home;
-  var _moviesOnly = false;
+  CatalogueKind? _kind;
 
   @override
   void initState() {
     super.initState();
-    _moviesOnly = widget.initialMoviesOnly;
+    _kind = widget.initialMoviesOnly
+        ? CatalogueKind.movie
+        : widget.initialSeriesOnly
+        ? CatalogueKind.series
+        : null;
     if (widget.initialShowCategories) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showCategories();
@@ -53,7 +59,7 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
   }
 
   bool get _isFiltered =>
-      _moviesOnly || _category != CatalogueHomeCategory.home;
+      _kind != null || _category != CatalogueHomeCategory.home;
 
   @override
   Widget build(BuildContext context) {
@@ -85,9 +91,9 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
   }
 
   Widget _buildHome(BuildContext context, CatalogueState state) {
-    final visibleTitles = _moviesOnly
+    final visibleTitles = _kind != null
         ? state.items
-              .where((title) => title.kind == CatalogueKind.movie)
+              .where((title) => title.kind == _kind)
               .toList(growable: false)
         : CatalogueHomeSelector.forCategory(state.items, _category);
     final palette = catalogueArtworkPalette(
@@ -153,31 +159,6 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
                   ),
                 ),
               ),
-              SliverList.builder(
-                itemCount: CatalogueHomeSelector.railTitles.length,
-                itemBuilder: (context, index) {
-                  final baseTitle = CatalogueHomeSelector.railTitles[index];
-                  final title = index == 1
-                      ? '$baseTitle for ${widget.profile.name}'
-                      : baseTitle;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.large),
-                    child: CatalogueHomeRail(
-                      title: title,
-                      presentationIndex: index,
-                      titles: CatalogueHomeSelector.forRail(
-                        visibleTitles,
-                        index,
-                      ),
-                      showProgress: index == 1,
-                      onSeeAll: index == 3
-                          ? () => _showMessage('My List is coming in v0.6')
-                          : null,
-                      onSelected: _openTitle,
-                    ),
-                  );
-                },
-              ),
               const SliverToBoxAdapter(child: SizedBox(height: 110)),
             ],
           ],
@@ -230,10 +211,19 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
                   key: const ValueKey('catalogue-movies-pill'),
                   label: 'Movies',
                   onPressed: () => setState(() {
-                    _moviesOnly = true;
+                    _kind = CatalogueKind.movie;
                     _category = CatalogueHomeCategory.home;
                   }),
                 ),
+              const SizedBox(width: 9),
+              _HomePill(
+                key: const ValueKey('catalogue-series-pill'),
+                label: 'Series',
+                onPressed: () => setState(() {
+                  _kind = CatalogueKind.series;
+                  _category = CatalogueHomeCategory.home;
+                }),
+              ),
               const SizedBox(width: 9),
               _HomePill(
                 key: const ValueKey('catalogue-categories-pill'),
@@ -264,7 +254,7 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
       return;
     }
     setState(() {
-      _moviesOnly = false;
+      _kind = null;
       _category = selected;
     });
   }
@@ -275,7 +265,7 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
       return;
     }
     setState(() {
-      _moviesOnly = false;
+      _kind = null;
       _category = CatalogueHomeCategory.home;
     });
   }

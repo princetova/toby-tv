@@ -118,25 +118,34 @@ class _HomeContent extends ConsumerWidget {
               child: Align(
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 470),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.screenHorizontal,
-                      AppSpacing.small,
-                      AppSpacing.screenHorizontal,
-                      AppSpacing.large,
-                    ),
-                    child: CatalogueFeaturedHero(
-                      title: featured,
-                      isInMyList: discovery.containsInMyList(featured.id),
-                      onOpen: () => openDiscoveryTitle(
-                        context,
-                        ref,
-                        featured,
-                        showInitialMetadata: true,
+                  constraints: const BoxConstraints(
+                    maxWidth: AppSpacing.contentMaxWidth,
+                  ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        constraints.maxWidth >= 960
+                            ? AppSpacing.desktopHorizontal
+                            : AppSpacing.screenHorizontal,
+                        AppSpacing.small,
+                        constraints.maxWidth >= 960
+                            ? AppSpacing.desktopHorizontal
+                            : AppSpacing.screenHorizontal,
+                        AppSpacing.extraLarge,
                       ),
-                      onPlay: () => playDiscoveryTitle(context, ref, featured),
-                      onMyList: () => _toggleMyList(context, ref, featured),
+                      child: CatalogueFeaturedHero(
+                        title: featured,
+                        isInMyList: discovery.containsInMyList(featured.id),
+                        onOpen: () => openDiscoveryTitle(
+                          context,
+                          ref,
+                          featured,
+                          showInitialMetadata: true,
+                        ),
+                        onPlay: () =>
+                            playDiscoveryTitle(context, ref, featured),
+                        onMyList: () => _toggleMyList(context, ref, featured),
+                      ),
                     ),
                   ),
                 ),
@@ -187,70 +196,95 @@ class _HomeContent extends ConsumerWidget {
     );
   }
 
-  Widget _header(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(
-      AppSpacing.screenHorizontal,
-      AppSpacing.medium,
-      AppSpacing.screenHorizontal,
-      AppSpacing.small,
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const TobyHomeBrand(),
-            const SizedBox(width: 9),
-            Text('Home', style: Theme.of(context).textTheme.titleLarge),
-            const Spacer(),
-            HomeNotificationBell(profileId: profile.id),
-            IconButton(
-              key: const ValueKey('home-blind-box'),
-              tooltip: 'Blind Box',
-              onPressed: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(
-                  builder: (_) => BlindBoxScreen(profileId: profile.id),
-                ),
-              ),
-              icon: const Text('🎁', style: TextStyle(fontSize: 22)),
+  Widget _header(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final isDesktop = constraints.maxWidth >= 960;
+      final horizontal = isDesktop
+          ? AppSpacing.desktopHorizontal
+          : AppSpacing.screenHorizontal;
+      final actions = [
+        HomeNotificationBell(profileId: profile.id),
+        IconButton(
+          key: const ValueKey('home-blind-box'),
+          tooltip: 'Blind Box',
+          onPressed: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => BlindBoxScreen(profileId: profile.id),
             ),
-          ],
+          ),
+          icon: const Text('🎁', style: TextStyle(fontSize: 22)),
         ),
-        const SizedBox(height: AppSpacing.medium),
-        Wrap(
-          spacing: AppSpacing.small,
-          runSpacing: AppSpacing.small,
-          children: [
-            OutlinedButton(
-              onPressed: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(
-                  builder: (_) => CatalogueBrowseScreen(
-                    profile: profile,
-                    initialMoviesOnly: true,
-                  ),
-                ),
-              ),
-              child: const Text('Movies'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey('home-categories-button'),
-              onPressed:
-                  onShowCategories ??
-                  () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => CatalogueBrowseScreen(
-                        profile: profile,
-                        initialShowCategories: true,
+      ];
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          horizontal,
+          AppSpacing.medium,
+          horizontal,
+          AppSpacing.small,
+        ),
+        child: isDesktop
+            ? Row(
+                children: [
+                  Text('Home', style: Theme.of(context).textTheme.titleLarge),
+                  const Spacer(),
+                  ...actions,
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const TobyHomeBrand(),
+                      const SizedBox(width: 9),
+                      Text(
+                        'Home',
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
-                    ),
+                      const Spacer(),
+                      ...actions,
+                    ],
                   ),
-              icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
-              label: const Text('Categories'),
-            ),
-          ],
-        ),
-      ],
-    ),
+                  const SizedBox(height: AppSpacing.medium),
+                  Wrap(
+                    spacing: AppSpacing.small,
+                    runSpacing: AppSpacing.small,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => CatalogueBrowseScreen(
+                              profile: profile,
+                              initialMoviesOnly: true,
+                            ),
+                          ),
+                        ),
+                        child: const Text('Movies'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const ValueKey('home-categories-button'),
+                        onPressed:
+                            onShowCategories ??
+                            () => Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) => CatalogueBrowseScreen(
+                                  profile: profile,
+                                  initialShowCategories: true,
+                                ),
+                              ),
+                            ),
+                        icon: const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 18,
+                        ),
+                        label: const Text('Categories'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+      );
+    },
   );
 
   Future<void> _toggleMyList(

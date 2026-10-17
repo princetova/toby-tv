@@ -3,6 +3,123 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../design_system/tokens/app_radius.dart';
+import '../../../design_system/tokens/app_spacing.dart';
+import '../../catalogue/presentation/widgets/catalogue_home_widgets.dart';
+
+class TobyDesktopNavigation extends StatelessWidget {
+  const TobyDesktopNavigation({
+    required this.currentIndex,
+    required this.onSelected,
+    required this.onBrowseMovies,
+    required this.onBrowseSeries,
+    super.key,
+  });
+
+  final int currentIndex;
+  final ValueChanged<int> onSelected;
+  final VoidCallback onBrowseMovies;
+  final VoidCallback onBrowseSeries;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    bottom: false,
+    child: Material(
+      color: context.tobyColors.glassSurface,
+      child: Container(
+        height: 68,
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: context.tobyColors.subtleBorder.withValues(alpha: 0.5),
+            ),
+          ),
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1280),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.desktopHorizontal,
+              ),
+              child: Row(
+                children: [
+                  const TobyHomeBrand(),
+                  const SizedBox(width: AppSpacing.medium),
+                  _DesktopNavigationItem(
+                    label: 'Home',
+                    selected: currentIndex == 0,
+                    onPressed: () => onSelected(0),
+                  ),
+                  _DesktopNavigationItem(
+                    label: 'Movies',
+                    onPressed: onBrowseMovies,
+                  ),
+                  _DesktopNavigationItem(
+                    label: 'Series',
+                    onPressed: onBrowseSeries,
+                  ),
+                  _DesktopNavigationItem(
+                    label: 'My List',
+                    selected: currentIndex == 2,
+                    onPressed: () => onSelected(2),
+                  ),
+                  _DesktopNavigationItem(
+                    label: 'Search',
+                    selected: currentIndex == 1,
+                    onPressed: () => onSelected(1),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Downloads',
+                    onPressed: () => onSelected(3),
+                    icon: const Icon(Icons.download_outlined),
+                  ),
+                  IconButton(
+                    tooltip: 'More',
+                    onPressed: () => onSelected(4),
+                    icon: const Icon(Icons.account_circle_outlined),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _DesktopNavigationItem extends StatelessWidget {
+  const _DesktopNavigationItem({
+    required this.label,
+    required this.onPressed,
+    this.selected = false,
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: onPressed,
+    style: TextButton.styleFrom(
+      foregroundColor: selected
+          ? Theme.of(context).colorScheme.primary
+          : context.tobyColors.secondaryText,
+      backgroundColor: selected
+          ? context.tobyColors.selectedSurface.withValues(alpha: 0.7)
+          : Colors.transparent,
+      minimumSize: const Size(44, 40),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.small),
+      ),
+    ),
+    child: Text(label),
+  );
+}
 
 class TobyBottomNavigation extends StatelessWidget {
   const TobyBottomNavigation({
