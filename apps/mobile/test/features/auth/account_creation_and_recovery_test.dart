@@ -173,6 +173,7 @@ void main() {
     await tester.tap(find.text('Turn on notifications'));
     expect(continued, 1);
 
+    await tester.ensureVisible(find.text('Not now'));
     await tester.tap(find.text('Not now'));
     expect(continued, 2);
   });

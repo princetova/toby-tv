@@ -67,14 +67,19 @@ class _AuthGradient extends StatelessWidget {
     final colors = context.tobyColors;
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomCenter,
+        gradient: RadialGradient(
+          center: const Alignment(-0.2, -0.72),
+          radius: 1.08,
           colors: isDark
               ? [
-                  const Color(0xFF0D4F8F),
-                  const Color(0xFF24245E),
-                  colors.pageBackground,
+                  Color.alphaBlend(
+                    const Color(0xFF0A7BCC).withValues(alpha: 0.28),
+                    colors.pageBackground,
+                  ),
+                  Color.alphaBlend(
+                    const Color(0xFF123A66).withValues(alpha: 0.18),
+                    colors.pageBackground,
+                  ),
                   colors.pageBackground,
                 ]
               : [
@@ -86,9 +91,8 @@ class _AuthGradient extends StatelessWidget {
                   ),
                   colors.pageBackground,
                   colors.pageBackground,
-                  colors.pageBackground,
                 ],
-          stops: const [0, 0.20, 0.52, 0.82],
+          stops: const [0, 0.44, 1],
         ),
       ),
     );
@@ -123,7 +127,7 @@ class _PlainAuthContent extends StatelessWidget {
           child: Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxWidth: AppSpacing.contentMaxWidth,
+                maxWidth: 520,
                 minHeight:
                     (constraints.maxHeight -
                             AppSpacing.small -
@@ -202,23 +206,16 @@ class _CardAuthContent extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _AuthHeader(onBack: onBack),
-              const SizedBox(height: 54),
+              const SizedBox(height: 40),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(24, 30, 24, 32),
+                padding: const EdgeInsets.fromLTRB(24, 28, 24, 30),
                 decoration: BoxDecoration(
                   color: context.tobyColors.layeredSurface,
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(color: context.tobyColors.outline),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.shadow.withValues(alpha: 0.12),
-                      blurRadius: 18,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: context.tobyColors.outline.withValues(alpha: 0.72),
+                  ),
                 ),
                 child: Material(
                   type: MaterialType.transparency,

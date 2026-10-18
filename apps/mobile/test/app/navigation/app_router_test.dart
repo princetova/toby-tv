@@ -171,6 +171,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NotificationInvitationScreen), findsOneWidget);
+    await tester.ensureVisible(find.text('Not now'));
     await tester.tap(find.text('Not now'));
     await tester.pumpAndSettle();
     expect(find.byType(ProfileEducationScreen), findsOneWidget);

@@ -275,7 +275,11 @@ class _FinishSignUpScreenState extends ConsumerState<FinishSignUpScreen> {
             ),
             const SizedBox(height: AppSpacing.medium),
             TobyPrimaryButton(
-              label: widget.draft.completingAuthenticatedSetup
+              label: auth.isLoading
+                  ? widget.draft.completingAuthenticatedSetup
+                        ? 'Completing setup…'
+                        : 'Creating your account…'
+                  : widget.draft.completingAuthenticatedSetup
                   ? 'Complete setup'
                   : 'Agree and continue',
               fullWidth: true,

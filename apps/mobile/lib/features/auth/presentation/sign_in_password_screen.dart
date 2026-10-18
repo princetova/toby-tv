@@ -174,7 +174,7 @@ class _SignInPasswordScreenState extends ConsumerState<SignInPasswordScreen> {
             ),
             const SizedBox(height: AppSpacing.small),
             TobyPrimaryButton(
-              label: 'Sign In',
+              label: auth.isLoading ? 'Signing in…' : 'Sign In',
               fullWidth: true,
               treatment: TobyPrimaryButtonTreatment.flat,
               isLoading: auth.isLoading,

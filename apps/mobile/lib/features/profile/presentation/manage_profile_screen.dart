@@ -71,9 +71,9 @@ class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
       if (mounted) {
         Navigator.of(context).pop();
       }
-    } on AuthApiException catch (error) {
+    } on AuthApiException {
       if (mounted) {
-        setState(() => _error = error.message);
+        setState(() => _error = 'We couldn’t update your profile. Try again.');
       }
     } catch (_) {
       if (mounted) {
@@ -100,8 +100,10 @@ class _ManageProfileScreenState extends ConsumerState<ManageProfileScreen> {
           _removePhoto = false;
         });
       }
-    } on AuthApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+    } on AuthApiException {
+      if (mounted) {
+        setState(() => _error = 'This photo could not be selected. Try again.');
+      }
     } catch (_) {
       if (mounted) {
         setState(

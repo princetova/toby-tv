@@ -26,11 +26,19 @@ class SignUpScaffold extends StatelessWidget {
         resizeToAvoidBottomInset: true,
         backgroundColor: context.tobyColors.pageBackground,
         body: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF1186F0), Color(0xFF303078)],
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(-0.35, -0.92),
+              radius: 1.12,
+              colors: [
+                Color.alphaBlend(
+                  Theme.of(context).colorScheme.primary.withValues(alpha: 0.20),
+                  context.tobyColors.pageBackground,
+                ),
+                context.tobyColors.pageBackground,
+                context.tobyColors.pageBackground,
+              ],
+              stops: const [0, 0.52, 1],
             ),
           ),
           child: SafeArea(
@@ -40,38 +48,29 @@ class SignUpScaffold extends StatelessWidget {
                 final compact = constraints.maxHeight < 650;
                 return Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 620),
+                    constraints: const BoxConstraints(maxWidth: 520),
                     child: Padding(
-                      padding: EdgeInsets.only(top: compact ? 16 : 36),
-                      child: ClipRRect(
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(34),
-                        ),
-                        child: ColoredBox(
-                          color: context.tobyColors.pageBackground,
-                          child: Material(
-                            color: Colors.transparent,
-                            child: Column(
-                              children: [
-                                _SignUpHeader(title: title, onBack: onBack),
-                                Expanded(
-                                  child: SingleChildScrollView(
-                                    key: const ValueKey('sign-up-scroll-view'),
-                                    keyboardDismissBehavior:
-                                        ScrollViewKeyboardDismissBehavior
-                                            .onDrag,
-                                    padding: EdgeInsets.fromLTRB(
-                                      AppSpacing.screenHorizontal,
-                                      compact ? AppSpacing.medium : 20,
-                                      AppSpacing.screenHorizontal,
-                                      AppSpacing.large + bottomInset,
-                                    ),
-                                    child: AutofillGroup(child: child),
-                                  ),
+                      padding: EdgeInsets.only(top: compact ? 8 : 20),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: Column(
+                          children: [
+                            _SignUpHeader(title: title, onBack: onBack),
+                            Expanded(
+                              child: SingleChildScrollView(
+                                key: const ValueKey('sign-up-scroll-view'),
+                                keyboardDismissBehavior:
+                                    ScrollViewKeyboardDismissBehavior.onDrag,
+                                padding: EdgeInsets.fromLTRB(
+                                  AppSpacing.screenHorizontal,
+                                  compact ? AppSpacing.medium : 20,
+                                  AppSpacing.screenHorizontal,
+                                  AppSpacing.large + bottomInset,
                                 ),
-                              ],
+                                child: AutofillGroup(child: child),
+                              ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
                     ),
@@ -95,9 +94,13 @@ class _SignUpHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 64,
+      height: 68,
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: context.tobyColors.outline)),
+        border: Border(
+          bottom: BorderSide(
+            color: context.tobyColors.outline.withValues(alpha: 0.72),
+          ),
+        ),
       ),
       child: Stack(
         fit: StackFit.expand,

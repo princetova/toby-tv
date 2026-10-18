@@ -113,7 +113,7 @@ class _PasswordRecoveryFlowState extends ConsumerState<PasswordRecoveryFlow> {
             ),
             const SizedBox(height: AppSpacing.medium),
             TobyPrimaryButton(
-              label: 'Send reset email',
+              label: _loading ? 'Sending reset email…' : 'Send reset email',
               fullWidth: true,
               treatment: TobyPrimaryButtonTreatment.flat,
               isLoading: _loading,
