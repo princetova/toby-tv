@@ -63,12 +63,18 @@ class _ChatRequestsScreenState extends ConsumerState<ChatRequestsScreen> {
             children: [
               if (state.loading) const LinearProgressIndicator(),
               if (state.error != null) ...[
-                Text(state.error!),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'We couldn’t load your chat requests. Check your connection and retry.',
+                  ),
+                ),
                 TextButton(
                   onPressed: controller.refreshIncoming,
                   child: const Text('Retry'),
                 ),
               ],
+              if (state.loading && items == null) const _RequestLoadingRows(),
               if (items != null && items.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(24),
@@ -78,14 +84,20 @@ class _ChatRequestsScreenState extends ConsumerState<ChatRequestsScreen> {
                   ),
                 ),
               for (final item in items ?? <IncomingChatRequest>[])
-                _RequestCard(
-                  key: ValueKey(item.requestId),
-                  item: item,
-                  view: state.relationships[item.publicProfileId],
-                  onAction: (action) => controller.mutate(
-                    item.publicProfileId,
-                    action,
-                    requestId: item.requestId,
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 760),
+                    child: _RequestCard(
+                      key: ValueKey(item.requestId),
+                      item: item,
+                      view: state.relationships[item.publicProfileId],
+                      onAction: (action) => controller.mutate(
+                        item.publicProfileId,
+                        action,
+                        requestId: item.requestId,
+                      ),
+                    ),
                   ),
                 ),
               if (state.loadingMore)
@@ -123,64 +135,87 @@ class _RequestCard extends StatelessWidget {
             PublicProfileScreen(publicProfileId: item.publicProfileId),
       ),
     );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: context.tobyColors.subtleBorder.withValues(alpha: 0.46),
+    return Semantics(
+      container: true,
+      label: '${item.displayName} wants to connect',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: context.tobyColors.subtleBorder.withValues(alpha: 0.46),
+            ),
           ),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: InkWell(
-                onTap: openProfile,
-                child: Semantics(
-                  button: true,
-                  label: 'Open ${item.displayName} profile',
-                  child: ProfileAvatar(
-                    name: item.displayName,
-                    avatarRef: item.avatarRef,
-                    size: 48,
-                    showBorder: false,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: InkWell(
+                  onTap: openProfile,
+                  child: Semantics(
+                    button: true,
+                    label: 'Open ${item.displayName} profile',
+                    child: ProfileAvatar(
+                      name: item.displayName,
+                      avatarRef: item.avatarRef,
+                      size: 48,
+                      showBorder: false,
+                    ),
+                  ),
+                ),
+                title: InkWell(
+                  onTap: openProfile,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(item.displayName),
                   ),
                 ),
               ),
-              title: InkWell(
-                onTap: openProfile,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(item.displayName),
-                ),
+              if (view?.pending == true) const LinearProgressIndicator(),
+              if (view?.error != null) Text(view!.error!),
+              Wrap(
+                spacing: 12,
+                children: [
+                  OutlinedButton(
+                    onPressed: view?.pending == true
+                        ? null
+                        : () => onAction(ChatRequestAction.accept),
+                    child: const Text('Accept'),
+                  ),
+                  TextButton(
+                    onPressed: view?.pending == true
+                        ? null
+                        : () => onAction(ChatRequestAction.decline),
+                    child: const Text('Decline'),
+                  ),
+                ],
               ),
-            ),
-            if (view?.pending == true) const LinearProgressIndicator(),
-            if (view?.error != null) Text(view!.error!),
-            Wrap(
-              spacing: 12,
-              children: [
-                OutlinedButton(
-                  onPressed: view?.pending == true
-                      ? null
-                      : () => onAction(ChatRequestAction.accept),
-                  child: const Text('Accept'),
-                ),
-                TextButton(
-                  onPressed: view?.pending == true
-                      ? null
-                      : () => onAction(ChatRequestAction.decline),
-                  child: const Text('Decline'),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+class _RequestLoadingRows extends StatelessWidget {
+  const _RequestLoadingRows();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: List.generate(
+      4,
+      (index) => Container(
+        height: 96,
+        margin: EdgeInsets.only(bottom: index == 3 ? 0 : 1),
+        decoration: BoxDecoration(
+          color: context.tobyColors.layeredSurface,
+          borderRadius: BorderRadius.circular(10),
+        ),
+      ),
+    ),
+  );
 }

@@ -25,11 +25,7 @@ class PublicProfileScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Viewer Profile')),
       body: SafeArea(
         child: profile.when(
-          loading: () => const Center(
-            child: CircularProgressIndicator(
-              key: ValueKey('public-profile-loading'),
-            ),
-          ),
+          loading: () => const _PublicProfileLoading(),
           error: (error, _) => _PublicProfileFailure(
             unavailable: error is AuthApiException && error.statusCode == 404,
             onRetry: () => ref
@@ -65,7 +61,7 @@ class _PublicProfileContent extends ConsumerWidget {
       padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
+          constraints: const BoxConstraints(maxWidth: 640),
           child: Column(
             children: [
               if (!profile.isViewer &&
@@ -89,12 +85,15 @@ class _PublicProfileContent extends ConsumerWidget {
                     ],
                   ),
                 ),
-              const SizedBox(height: AppSpacing.large),
-              ProfileAvatar(
-                identityKey: profile.publicProfileId,
-                name: profile.displayName,
-                avatarRef: profile.avatarRef,
-                size: 132,
+              const SizedBox(height: AppSpacing.medium),
+              Semantics(
+                label: '${profile.displayName} public profile',
+                child: ProfileAvatar(
+                  identityKey: profile.publicProfileId,
+                  name: profile.displayName,
+                  avatarRef: profile.avatarRef,
+                  size: 108,
+                ),
               ),
               const SizedBox(height: AppSpacing.medium),
               Text(
@@ -178,6 +177,52 @@ class _PublicProfileContent extends ConsumerWidget {
   }
 }
 
+class _PublicProfileLoading extends StatelessWidget {
+  const _PublicProfileLoading();
+
+  @override
+  Widget build(BuildContext context) => Center(
+    key: const ValueKey('public-profile-loading'),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 640),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 108,
+              height: 108,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: context.tobyColors.elevatedSurface,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.medium),
+            Container(
+              width: 168,
+              height: 22,
+              decoration: BoxDecoration(
+                color: context.tobyColors.elevatedSurface,
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.small),
+            Container(
+              width: 240,
+              height: 14,
+              decoration: BoxDecoration(
+                color: context.tobyColors.layeredSurface,
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _PublicProfileFailure extends StatelessWidget {
   const _PublicProfileFailure({
     required this.unavailable,
@@ -206,7 +251,7 @@ class _PublicProfileFailure extends StatelessWidget {
           Text(
             unavailable
                 ? 'This profile is unavailable.'
-                : 'This profile could not be loaded.',
+                : 'We couldn’t load this profile.',
             textAlign: TextAlign.center,
           ),
           if (!unavailable) ...[

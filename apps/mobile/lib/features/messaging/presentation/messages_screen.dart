@@ -41,14 +41,31 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     final leading = <Widget>[
       if (state.loading) const LinearProgressIndicator(),
       if (state.error != null) ...[
-        Text(state.error!),
+        const Padding(
+          padding: EdgeInsets.all(16),
+          child: Text(
+            'We couldn’t load your conversations. Check your connection and retry.',
+          ),
+        ),
         TextButton(onPressed: controller.refresh, child: const Text('Retry')),
       ],
       if (state.loaded && state.items.isEmpty)
         const Padding(
           padding: EdgeInsets.all(24),
-          child: Text('No conversations yet.', textAlign: TextAlign.center),
+          child: Column(
+            children: [
+              Icon(Icons.forum_outlined, size: 44),
+              SizedBox(height: 12),
+              Text('No conversations yet.', textAlign: TextAlign.center),
+              SizedBox(height: 6),
+              Text(
+                'Connect with someone from the TOBY TV community to start chatting.',
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
         ),
+      if (state.loading && state.items.isEmpty) const _InboxLoadingRows(),
     ];
     final trailing = <Widget>[
       if (state.loadingMore) const Center(child: CircularProgressIndicator()),
@@ -81,24 +98,55 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             itemCount: leading.length + state.items.length + trailing.length,
             itemBuilder: (context, index) {
-              if (index < leading.length) return leading[index];
+              if (index < leading.length) return _readingWidth(leading[index]);
               final itemIndex = index - leading.length;
               if (itemIndex < state.items.length) {
                 final item = state.items[itemIndex];
-                return _ConversationRow(
-                  key: ValueKey(item.id),
-                  item: item,
-                  onMessageSent: (message) =>
-                      controller.mergeSent(item.peer.publicProfileId, message),
+                return _readingWidth(
+                  _ConversationRow(
+                    key: ValueKey(item.id),
+                    item: item,
+                    onMessageSent: (message) => controller.mergeSent(
+                      item.peer.publicProfileId,
+                      message,
+                    ),
+                  ),
                 );
               }
-              return trailing[itemIndex - state.items.length];
+              return _readingWidth(trailing[itemIndex - state.items.length]);
             },
           ),
         ),
       ),
     );
   }
+
+  Widget _readingWidth(Widget child) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 760),
+      child: child,
+    ),
+  );
+}
+
+class _InboxLoadingRows extends StatelessWidget {
+  const _InboxLoadingRows();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: List.generate(
+      5,
+      (index) => Container(
+        height: 70,
+        margin: EdgeInsets.only(bottom: index == 4 ? 0 : 1),
+        decoration: BoxDecoration(
+          color: context.tobyColors.layeredSurface,
+          borderRadius: BorderRadius.circular(10),
+        ),
+      ),
+    ),
+  );
 }
 
 class _ConversationRow extends StatelessWidget {

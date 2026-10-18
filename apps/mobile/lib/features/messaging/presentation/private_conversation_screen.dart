@@ -56,6 +56,7 @@ class _PrivateConversationScreenState
   final _focus = FocusNode();
   final _historyScroll = ScrollController();
   SocialMediaAsset? _selectedMedia;
+  var _hasDraft = false;
   List<PreparedPrivateMessageImage> _selectedImages = const [];
   List<ApprovedPrivateMessageImage?> _approvedImages = const [];
   var _imageGeneration = 0;
@@ -76,6 +77,7 @@ class _PrivateConversationScreenState
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _focus.addListener(_handleComposerFocus);
+    _text.addListener(_handleDraftChange);
     _realtime = ref.read(messageRealtimeProvider.notifier);
     scheduleMicrotask(() {
       if (mounted) {
@@ -108,6 +110,12 @@ class _PrivateConversationScreenState
       // where no window-metrics transition is reported.
       _scheduleLatestAnchor(Duration.zero);
     }
+  }
+
+  void _handleDraftChange() {
+    final hasDraft = _text.text.trim().isNotEmpty;
+    if (_hasDraft == hasDraft || !mounted) return;
+    setState(() => _hasDraft = hasDraft);
   }
 
   void _scheduleLatestAnchor(Duration delay) {
@@ -742,6 +750,7 @@ class _PrivateConversationScreenState
     _resetScrollLifecycle();
     WidgetsBinding.instance.removeObserver(this);
     _focus.removeListener(_handleComposerFocus);
+    _text.removeListener(_handleDraftChange);
     _imageGeneration++;
     _realtime.setActiveConversation(null);
     _historyScroll.dispose();
@@ -779,6 +788,11 @@ class _PrivateConversationScreenState
     final peer = state.peer ?? widget.initialPeer;
     final imageBusy = _processingImage || _uploadProgress != null;
     final selecting = _selectedMessageIds.isNotEmpty;
+    final canPublish =
+        _hasDraft ||
+        _selectedMedia != null ||
+        _selectedImages.isNotEmpty ||
+        _editingMessage != null;
     return Theme(
       data: _conversationTheme,
       child: Scaffold(
@@ -796,11 +810,14 @@ class _PrivateConversationScreenState
               : Row(
                   children: [
                     if (peer != null) ...[
-                      ProfileAvatar(
-                        identityKey: peer.publicProfileId,
-                        name: peer.displayName,
-                        avatarRef: peer.avatarRef,
-                        size: 32,
+                      Semantics(
+                        label: '${peer.displayName} conversation',
+                        child: ProfileAvatar(
+                          identityKey: peer.publicProfileId,
+                          name: peer.displayName,
+                          avatarRef: peer.avatarRef,
+                          size: 32,
+                        ),
                       ),
                       const SizedBox(width: 10),
                     ],
@@ -833,7 +850,11 @@ class _PrivateConversationScreenState
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
                     children: [
-                      Expanded(child: Text(state.error!)),
+                      const Expanded(
+                        child: Text(
+                          'We couldn’t load this conversation. Check your connection and retry.',
+                        ),
+                      ),
                       if (!state.loaded)
                         TextButton(
                           onPressed: controller.refresh,
@@ -1040,6 +1061,8 @@ class _PrivateConversationScreenState
                                           (_selectedMedia != null ||
                                               _editingMessage != null))
                                   ? null
+                                  : !canPublish
+                                  ? null
                                   : _send,
                               icon:
                                   state.sending &&
@@ -1104,7 +1127,7 @@ class _MessageBubble extends StatelessWidget {
               ? Alignment.centerRight
               : Alignment.centerLeft,
           child: Container(
-            constraints: const BoxConstraints(maxWidth: 320),
+            constraints: const BoxConstraints(maxWidth: 520),
             margin: const EdgeInsets.symmetric(vertical: 4),
             padding: sticker
                 ? const EdgeInsets.all(4)
@@ -1117,9 +1140,11 @@ class _MessageBubble extends StatelessWidget {
                   : framedMedia
                   ? Colors.black
                   : message.isMine
-                  ? const Color(0xFF0B5E9E)
-                  : const Color(0xFF1B1D21),
-              borderRadius: BorderRadius.circular(16),
+                  ? Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: 0.32)
+                  : const Color(0xFF171A1F),
+              borderRadius: BorderRadius.circular(14),
               border: framedMedia
                   ? Border.all(color: Colors.white.withValues(alpha: 0.10))
                   : null,
