@@ -106,7 +106,9 @@ class _AdminMediaIngestionPanelState
     if (title == null) return;
     try {
       final job = episodeTarget == null
-          ? await ref.read(adminRepositoryProvider).currentMediaIngestion(title.id)
+          ? await ref
+                .read(adminRepositoryProvider)
+                .currentMediaIngestion(title.id)
           : await ref
                 .read(adminSeriesRepositoryProvider)
                 .currentEpisodeMediaIngestion(
@@ -472,10 +474,10 @@ class _AdminMediaIngestionPanelState
                             key: const ValueKey('media-ingestion-title'),
                             initialValue:
                                 drafts.any(
-                                      (item) => item.id == _selectedTitle?.id,
-                                    )
-                                    ? _selectedTitle
-                                    : null,
+                                  (item) => item.id == _selectedTitle?.id,
+                                )
+                                ? _selectedTitle
+                                : null,
                             isExpanded: true,
                             dropdownColor: context.tobyColors.layeredSurface,
                             decoration: const InputDecoration(
@@ -616,9 +618,7 @@ class _AdminMediaIngestionPanelState
                 key: const ValueKey('media-ingestion-upload'),
                 onPressed: _canUpload ? _beginUpload : null,
                 icon: const Icon(Icons.upload_rounded),
-                label: Text(
-                  _uploadLabel,
-                ),
+                label: Text(_uploadLabel),
               ),
               if (_job != null &&
                   (_job!.state == AdminMediaIngestionState.created ||
@@ -741,9 +741,9 @@ class _FixedTargetCard extends StatelessWidget {
       children: [
         Text(
           title.title,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
         Text(
@@ -837,10 +837,35 @@ class _StatusCard extends StatelessWidget {
               ),
             ],
           ],
+          const SizedBox(height: 6),
+          Text(
+            _description,
+            style: TextStyle(
+              color: context.tobyColors.secondaryText,
+              height: 1.35,
+            ),
+          ),
         ],
       ),
     );
   }
+
+  String get _description => switch (job.state) {
+    AdminMediaIngestionState.created =>
+      'A secure upload session is ready. Choose the source video to continue.',
+    AdminMediaIngestionState.uploading =>
+      uploadingLocally
+          ? 'Uploading directly to secure media storage.'
+          : 'The upload needs attention. Refresh status or select the video again.',
+    AdminMediaIngestionState.processing =>
+      'Mux is preparing this asset. Refresh status when processing completes.',
+    AdminMediaIngestionState.ready =>
+      'Verified protected playback is ready for the applicable publication workflow.',
+    AdminMediaIngestionState.failed =>
+      'Processing did not complete. Use the safe retry action to try again.',
+    AdminMediaIngestionState.cancelled =>
+      'This ingestion was cancelled. Select a source video to start another secure upload.',
+  };
 
   IconData _icon(AdminMediaIngestionState state) => switch (state) {
     AdminMediaIngestionState.created => Icons.lock_clock_outlined,

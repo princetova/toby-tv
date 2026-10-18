@@ -85,15 +85,17 @@ class _AdminTitleEditorScreenState
       }
     } on AuthApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_adminActionMessage(error))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(_adminActionMessage(error))));
       }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('The action could not be completed. Check your connection and try again.'),
+            content: Text(
+              'The action could not be completed. Check your connection and try again.',
+            ),
           ),
         );
       }
@@ -144,159 +146,143 @@ class _AdminTitleEditorScreenState
                 child: ListView(
                   padding: const EdgeInsets.all(AppSpacing.large),
                   children: [
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      runSpacing: 12,
-                      children: [
-                        SizedBox(
-                          width: 620,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title.title,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineMedium
-                                    ?.copyWith(
-                                      color: context.tobyColors.primaryText,
-                                      fontWeight: FontWeight.w800,
-                                    ),
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1240),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _TitleOperationalHeader(title: title),
+                            if (_busy)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 12),
+                                child: LinearProgressIndicator(),
                               ),
-                              const SizedBox(height: 6),
+                            const SizedBox(height: AppSpacing.extraLarge),
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final wide = constraints.maxWidth >= 860;
+                                final metadata = _MetadataPanel(
+                                  title: title,
+                                  editable:
+                                      widget.role != AdminRole.rightsReviewer,
+                                  onSave: (input) => _run(
+                                    () => ref
+                                        .read(adminRepositoryProvider)
+                                        .updateMetadata(title.id, input),
+                                  ),
+                                );
+                                final rights = _RightsPanel(
+                                  title: title,
+                                  role: widget.role,
+                                  onCreate: () => _showRightsForm(title),
+                                  onLifecycle: (action, input) =>
+                                      _confirmAndRun(title, action, input),
+                                );
+                                if (!wide) {
+                                  return Column(
+                                    children: [
+                                      metadata,
+                                      const SizedBox(height: 18),
+                                      rights,
+                                    ],
+                                  );
+                                }
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: metadata),
+                                    const SizedBox(width: 18),
+                                    Expanded(child: rights),
+                                  ],
+                                );
+                              },
+                            ),
+                            const SizedBox(height: AppSpacing.extraLarge),
+                            _ComingSoonPanel(
+                              title: title,
+                              editable: widget.role != AdminRole.rightsReviewer,
+                              onSave: (input) => _run(
+                                () => ref
+                                    .read(adminRepositoryProvider)
+                                    .updateComingSoon(title.id, input),
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.extraLarge),
+                            if (title.kind == 'SERIES') ...[
+                              AdminSeriesPanel(
+                                title: title,
+                                editable:
+                                    widget.role != AdminRole.rightsReviewer,
+                                onChanged: _refreshAfterMutation,
+                              ),
+                              const SizedBox(height: AppSpacing.extraLarge),
+                            ],
+                            if (widget.role == AdminRole.superAdmin) ...[
+                              AdminTitleMoodVibesPanel(
+                                titleId: title.id,
+                                onChanged: _reload,
+                              ),
+                              const SizedBox(height: AppSpacing.extraLarge),
+                            ],
+                            AdminArtworkPanel(
+                              title: title,
+                              editable: widget.role != AdminRole.rightsReviewer,
+                              onChanged: _reload,
+                            ),
+                            const SizedBox(height: AppSpacing.extraLarge),
+                            if (title.kind == 'MOVIE') ...[
+                              AdminMediaIngestionPanel(
+                                titleTarget: AdminCatalogueItem(
+                                  id: title.id,
+                                  title: title.title,
+                                  kind: title.kind,
+                                  releaseYear: title.releaseYear,
+                                  state: title.state,
+                                  rightsStatus: title.evidence.isEmpty
+                                      ? 'MISSING'
+                                      : title.evidence.first.status,
+                                ),
+                                editable:
+                                    widget.role != AdminRole.rightsReviewer,
+                              ),
+                              const SizedBox(height: AppSpacing.extraLarge),
+                              AdminCaptionsPanel(
+                                titleId: title.id,
+                                editable:
+                                    widget.role != AdminRole.rightsReviewer,
+                              ),
+                              const SizedBox(height: AppSpacing.extraLarge),
+                            ],
+                            Text(
+                              'Immutable audit timeline',
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(
+                                    color: context.tobyColors.primaryText,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                            const SizedBox(height: 12),
+                            if (auditUnavailable)
                               Text(
-                                '${title.releaseYear} • ${title.maturityRating}',
+                                'Audit history is temporarily unavailable. Title operations are still available.',
                                 style: TextStyle(
                                   color: context.tobyColors.secondaryText,
                                 ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        _StatusChip(value: title.state),
-                      ],
-                    ),
-                    if (_busy)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 12),
-                        child: LinearProgressIndicator(),
-                      ),
-                    const SizedBox(height: AppSpacing.extraLarge),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final wide = constraints.maxWidth >= 860;
-                        final metadata = _MetadataPanel(
-                          title: title,
-                          editable: widget.role != AdminRole.rightsReviewer,
-                          onSave: (input) => _run(
-                            () => ref
-                                .read(adminRepositoryProvider)
-                                .updateMetadata(title.id, input),
-                          ),
-                        );
-                        final rights = _RightsPanel(
-                          title: title,
-                          role: widget.role,
-                          onCreate: () => _showRightsForm(title),
-                          onLifecycle: (action, input) =>
-                              _confirmAndRun(title, action, input),
-                        );
-                        if (!wide) {
-                          return Column(
-                            children: [
-                              metadata,
-                              const SizedBox(height: 18),
-                              rights,
-                            ],
-                          );
-                        }
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(child: metadata),
-                            const SizedBox(width: 18),
-                            Expanded(child: rights),
+                              )
+                            else if (audit.isEmpty)
+                              Text(
+                                'No administrative actions have been recorded.',
+                                style: TextStyle(
+                                  color: context.tobyColors.secondaryText,
+                                ),
+                              )
+                            else
+                              ...audit.map((event) => _AuditTile(event: event)),
                           ],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: AppSpacing.extraLarge),
-                    _ComingSoonPanel(
-                      title: title,
-                      editable: widget.role != AdminRole.rightsReviewer,
-                      onSave: (input) => _run(
-                        () => ref
-                            .read(adminRepositoryProvider)
-                            .updateComingSoon(title.id, input),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.extraLarge),
-                    if (title.kind == 'SERIES') ...[
-                      AdminSeriesPanel(
-                        title: title,
-                        editable: widget.role != AdminRole.rightsReviewer,
-                        onChanged: _refreshAfterMutation,
-                      ),
-                      const SizedBox(height: AppSpacing.extraLarge),
-                    ],
-                    if (widget.role == AdminRole.superAdmin) ...[
-                      AdminTitleMoodVibesPanel(
-                        titleId: title.id,
-                        onChanged: _reload,
-                      ),
-                      const SizedBox(height: AppSpacing.extraLarge),
-                    ],
-                    AdminArtworkPanel(
-                      title: title,
-                      editable: widget.role != AdminRole.rightsReviewer,
-                      onChanged: _reload,
-                    ),
-                    const SizedBox(height: AppSpacing.extraLarge),
-                    if (title.kind == 'MOVIE') ...[
-                      AdminMediaIngestionPanel(
-                        titleTarget: AdminCatalogueItem(
-                          id: title.id,
-                          title: title.title,
-                          kind: title.kind,
-                          releaseYear: title.releaseYear,
-                          state: title.state,
-                          rightsStatus: title.evidence.isEmpty
-                              ? 'MISSING'
-                              : title.evidence.first.status,
                         ),
-                        editable: widget.role != AdminRole.rightsReviewer,
-                      ),
-                      const SizedBox(height: AppSpacing.extraLarge),
-                      AdminCaptionsPanel(
-                        titleId: title.id,
-                        editable: widget.role != AdminRole.rightsReviewer,
-                      ),
-                      const SizedBox(height: AppSpacing.extraLarge),
-                    ],
-                    Text(
-                      'Immutable audit timeline',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: context.tobyColors.primaryText,
-                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    if (auditUnavailable)
-                      Text(
-                        'Audit history is temporarily unavailable. Title operations are still available.',
-                        style: TextStyle(
-                          color: context.tobyColors.secondaryText,
-                        ),
-                      )
-                    else if (audit.isEmpty)
-                      Text(
-                        'No administrative actions have been recorded.',
-                        style: TextStyle(
-                          color: context.tobyColors.secondaryText,
-                        ),
-                      )
-                    else
-                      ...audit.map((event) => _AuditTile(event: event)),
                   ],
                 ),
               );
@@ -341,7 +327,10 @@ class _AdminTitleEditorScreenState
                       controller: territories,
                       label: 'Territories (comma separated)',
                     ),
-                  _Field(controller: validFrom, label: 'Valid from (ISO 8601)'),
+                    _Field(
+                      controller: validFrom,
+                      label: 'Valid from (ISO 8601)',
+                    ),
                     _Field(
                       controller: validUntil,
                       label: 'Valid until (optional ISO 8601)',
@@ -499,6 +488,59 @@ class _AdminTitleEditorScreenState
             : 'The action could not be completed. Check your details and try again.';
     }
   }
+}
+
+class _TitleOperationalHeader extends StatelessWidget {
+  const _TitleOperationalHeader({required this.title});
+
+  final AdminTitleDetail title;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+    decoration: BoxDecoration(
+      color: context.tobyColors.layeredSurface,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(
+        color: context.tobyColors.outline.withValues(alpha: 0.72),
+      ),
+    ),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 14,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title.title,
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                  color: context.tobyColors.primaryText,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${title.releaseYear} • ${title.maturityRating}',
+                style: TextStyle(color: context.tobyColors.secondaryText),
+              ),
+            ],
+          ),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _StatusChip(value: title.kind),
+            _StatusChip(value: title.state),
+          ],
+        ),
+      ],
+    ),
+  );
 }
 
 class _MetadataPanel extends StatefulWidget {
@@ -689,7 +731,9 @@ class _ComingSoonPanelState extends State<_ComingSoonPanel> {
             child: SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
               title: const Text('List as Coming Soon'),
-              subtitle: const Text('Shown to viewers before normal publication.'),
+              subtitle: const Text(
+                'Shown to viewers before normal publication.',
+              ),
               value: _enabled,
               onChanged: !canConfigure
                   ? null
@@ -796,9 +840,9 @@ class _RightsPanel extends StatelessWidget {
           const SizedBox(height: 16),
           Text(
             'Publication requirements',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           _RequirementRow(
@@ -826,10 +870,31 @@ class _RightsPanel extends StatelessWidget {
           if (requirements.blockers.isNotEmpty) ...[
             const SizedBox(height: 6),
             ...requirements.blockers.map(
-              (blocker) => Text(
-                blocker,
-                style: TextStyle(color: context.tobyColors.secondaryText),
+              (blocker) => Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  blocker,
+                  style: TextStyle(color: context.tobyColors.secondaryText),
+                ),
               ),
+            ),
+          ],
+          if (canPublish &&
+              title.state == 'APPROVED' &&
+              !requirements.canPublish) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Publishing is unavailable until every requirement above is satisfied.',
+              style: TextStyle(color: context.tobyColors.secondaryText),
+            ),
+          ] else if (canPublish &&
+              title.state != 'APPROVED' &&
+              title.state != 'PUBLISHED' &&
+              title.state != 'ARCHIVED') ...[
+            const SizedBox(height: 8),
+            Text(
+              'Publish becomes available after rights approval.',
+              style: TextStyle(color: context.tobyColors.secondaryText),
             ),
           ],
           const SizedBox(height: 10),
@@ -877,10 +942,7 @@ class _RightsPanel extends StatelessWidget {
                   title.state != 'APPROVED' &&
                   title.state != 'PUBLISHED' &&
                   title.state != 'ARCHIVED')
-                const FilledButton(
-                  onPressed: null,
-                  child: Text('Publish'),
-                ),
+                const FilledButton(onPressed: null, child: Text('Publish')),
 
               if (canPublish && title.state == 'PUBLISHED')
                 OutlinedButton(
@@ -921,11 +983,11 @@ class _RequirementRow extends StatelessWidget {
     child: Row(
       children: [
         Icon(
-          met ? Icons.check_circle_outline : Icons.cancel_outlined,
+          met ? Icons.check_circle_outline : Icons.radio_button_unchecked,
           size: 18,
           color: met
-              ? Colors.green.shade500
-              : Theme.of(context).colorScheme.error,
+              ? context.tobyColors.success
+              : context.tobyColors.secondaryText,
         ),
         const SizedBox(width: 8),
         Expanded(child: Text(label)),
@@ -944,6 +1006,9 @@ class _Panel extends StatelessWidget {
     decoration: BoxDecoration(
       color: context.tobyColors.layeredSurface,
       borderRadius: BorderRadius.circular(12),
+      border: Border.all(
+        color: context.tobyColors.outline.withValues(alpha: 0.62),
+      ),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -999,14 +1064,33 @@ class _StatusChip extends StatelessWidget {
   const _StatusChip({required this.value});
   final String value;
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: 'Status ${value.replaceAll('_', ' ')}',
-    child: Chip(
-      label: Text(value.replaceAll('_', ' ')),
-      backgroundColor: context.tobyColors.selectedSurface,
-      side: BorderSide(color: Theme.of(context).colorScheme.primary),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final normalized = value.replaceAll('_', ' ');
+    final upper = value.toUpperCase();
+    final color = switch (upper) {
+      'PUBLISHED' || 'READY' => context.tobyColors.success,
+      'FAILED' || 'ARCHIVED' || 'REJECTED' => context.tobyColors.warning,
+      'PROCESSING' ||
+      'UPLOADING' ||
+      'IN REVIEW' => Theme.of(context).colorScheme.primary,
+      _ => context.tobyColors.secondaryText,
+    };
+    return Semantics(
+      label: 'Status $normalized',
+      child: Chip(
+        avatar: Icon(
+          upper == 'PUBLISHED' || upper == 'READY'
+              ? Icons.check_circle_outline
+              : Icons.info_outline,
+          size: 16,
+          color: color,
+        ),
+        label: Text(normalized),
+        backgroundColor: color.withValues(alpha: 0.10),
+        side: BorderSide(color: color.withValues(alpha: 0.66)),
+      ),
+    );
+  }
 }
 
 class _RightsEmpty extends StatelessWidget {

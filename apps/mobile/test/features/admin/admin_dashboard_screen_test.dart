@@ -200,12 +200,20 @@ void main() {
     expect(find.text('Metadata'), findsOneWidget);
     expect(find.text('Rights and lifecycle'), findsOneWidget);
     expect(find.byKey(const ValueKey('admin-series-panel')), findsNothing);
-    await tester.drag(find.byType(ListView), const Offset(0, -900));
-    await tester.pumpAndSettle();
-    expect(find.text('Artwork'), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(0, -2200));
-    await tester.pumpAndSettle();
-    expect(find.text('Immutable audit timeline'), findsOneWidget);
+    final page = find.byType(ListView);
+    final artwork = find.text('Artwork');
+    for (var i = 0; i < 6 && artwork.evaluate().isEmpty; i++) {
+      await tester.drag(page, const Offset(0, -320));
+      await tester.pumpAndSettle();
+    }
+    expect(artwork, findsOneWidget);
+
+    final audit = find.text('Immutable audit timeline');
+    for (var i = 0; i < 8 && audit.evaluate().isEmpty; i++) {
+      await tester.drag(page, const Offset(0, -320));
+      await tester.pumpAndSettle();
+    }
+    expect(audit, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -475,4 +483,24 @@ class _FakeAdminRepository implements AdminRepository {
     String titleId,
     String captionTrackId,
   ) => throw UnimplementedError();
+
+  @override
+  Future<AdminCaptionUploadSession> createCaptionReplacementUploadSession(
+    String titleId,
+    String captionTrackId,
+    AdminCaptionLanguage language,
+    String fileName,
+    String mimeType,
+    int fileSizeBytes,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<AdminCaptionTrack> completeCaptionReplacement(
+    String titleId,
+    String captionTrackId,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<void> removeCaption(String titleId, String captionTrackId) =>
+      throw UnimplementedError();
 }

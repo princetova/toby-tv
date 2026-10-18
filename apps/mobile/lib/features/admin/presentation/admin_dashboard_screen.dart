@@ -153,7 +153,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
             child: SafeArea(
               top: false,
               child: dashboard.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
+                loading: () => const _AdminDashboardLoading(),
                 error: (_, _) => _AdminError(onRetry: _reload),
                 data: (summary) => RefreshIndicator(
                   onRefresh: () async => _reload(),
@@ -276,10 +276,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                         builder: (context, snapshot) {
                           if (snapshot.connectionState !=
                               ConnectionState.done) {
-                            return const Padding(
-                              padding: EdgeInsets.all(48),
-                              child: Center(child: CircularProgressIndicator()),
-                            );
+                            return const _CatalogueLoadingRows();
                           }
                           if (snapshot.hasError) {
                             return _AdminError(onRetry: _reload);
@@ -401,6 +398,74 @@ class _SummaryGrid extends StatelessWidget {
       },
     );
   }
+}
+
+class _AdminDashboardLoading extends StatelessWidget {
+  const _AdminDashboardLoading();
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 900),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.large),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: const [
+              _AdminLoadingBlock(height: 28, widthFactor: 0.34),
+              SizedBox(height: 10),
+              _AdminLoadingBlock(height: 16, widthFactor: 0.55),
+              SizedBox(height: 28),
+              _AdminLoadingBlock(height: 104),
+              SizedBox(height: 12),
+              _AdminLoadingBlock(height: 104),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _CatalogueLoadingRows extends StatelessWidget {
+  const _CatalogueLoadingRows();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: const [
+      SizedBox(height: 8),
+      _AdminLoadingBlock(height: 68),
+      SizedBox(height: 8),
+      _AdminLoadingBlock(height: 68),
+      SizedBox(height: 8),
+      _AdminLoadingBlock(height: 68),
+    ],
+  );
+}
+
+class _AdminLoadingBlock extends StatelessWidget {
+  const _AdminLoadingBlock({required this.height, this.widthFactor});
+
+  final double height;
+  final double? widthFactor;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: FractionallySizedBox(
+      widthFactor: widthFactor ?? 1,
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(
+          color: context.tobyColors.layeredSurface,
+          borderRadius: BorderRadius.circular(10),
+        ),
+      ),
+    ),
+  );
 }
 
 class _CatalogueCard extends StatelessWidget {
