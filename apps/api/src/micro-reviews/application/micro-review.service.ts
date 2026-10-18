@@ -467,7 +467,7 @@ export class MicroReviewService {
   ): Promise<void> {
     if (tagIds.length === 0) return;
     const activeCount = await tx.microReviewTag.count({
-      where: { id: { in: tagIds }, enabled: true },
+      where: { id: { in: [...tagIds] }, enabled: true },
     });
     if (activeCount !== tagIds.length) {
       throw new ApiHttpException(
