@@ -9,6 +9,23 @@ import 'package:toby_tv/features/auth/domain/auth_models.dart';
 import 'package:toby_tv/features/discovery/data/discovery_repository.dart';
 
 void main() {
+  test('malformed Home data is not classified as offline', () {
+    expect(
+      classifyDiscoveryFailure(const FormatException('bad discovery payload')),
+      DiscoveryFailureKind.malformed,
+    );
+    expect(
+      classifyDiscoveryFailure(
+        const AuthApiException(
+          code: 'HTTP_500',
+          message: 'Service unavailable.',
+          statusCode: 500,
+        ),
+      ),
+      DiscoveryFailureKind.server,
+    );
+  });
+
   test(
     'Home uses the current Firebase token without forcing refresh',
     () async {

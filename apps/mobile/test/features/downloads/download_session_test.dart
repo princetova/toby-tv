@@ -70,26 +70,29 @@ void main() {
     },
   );
 
-  test('repository posts an episode target without a parent title id', () async {
-    final repository = HttpDownloadSessionRepository(
-      AuthApiClient(
-        client: MockClient((request) async {
-          expect(jsonDecode(request.body), {
-            'episodeId': episodeId,
-            'quality': '480P',
-          });
-          return _preparingResponse(DownloadQuality.p480);
-        }),
-        baseUri: Uri.parse('https://example.test/api/v1/'),
-      ),
-      _FakeFirebaseGateway(),
-    );
+  test(
+    'repository posts an episode target without a parent title id',
+    () async {
+      final repository = HttpDownloadSessionRepository(
+        AuthApiClient(
+          client: MockClient((request) async {
+            expect(jsonDecode(request.body), {
+              'episodeId': episodeId,
+              'quality': '480P',
+            });
+            return _preparingResponse(DownloadQuality.p480);
+          }),
+          baseUri: Uri.parse('https://example.test/api/v1/'),
+        ),
+        _FakeFirebaseGateway(),
+      );
 
-    await expectLater(
-      repository.create(episodeId: episodeId, quality: DownloadQuality.p480),
-      completion(isA<DownloadSession>()),
-    );
-  });
+      await expectLater(
+        repository.create(episodeId: episodeId, quality: DownloadQuality.p480),
+        completion(isA<DownloadSession>()),
+      );
+    },
+  );
 
   test('one download API 401 force-refreshes and retries once', () async {
     final firebase = _FakeFirebaseGateway(
@@ -223,8 +226,12 @@ void main() {
   });
 
   for (final entry in const {
+    400: DownloadFailureCode.sessionRequestFailed,
     403: DownloadFailureCode.sessionForbidden,
     404: DownloadFailureCode.sessionNotFound,
+    409: DownloadFailureCode.sessionRequestFailed,
+    422: DownloadFailureCode.sessionRequestFailed,
+    429: DownloadFailureCode.sessionRequestFailed,
     503: DownloadFailureCode.sessionServerError,
   }.entries) {
     test('repository safely classifies session HTTP ${entry.key}', () async {
@@ -262,6 +269,41 @@ void main() {
       expect(firebase.forceRefreshValues, [false]);
     });
   }
+
+  test(
+    'safe validation failures retain the API reason for diagnostics',
+    () async {
+      final repository = HttpDownloadSessionRepository(
+        AuthApiClient(
+          client: MockClient(
+            (_) async => http.Response(
+              '{"error":{"code":"DOWNLOAD_QUALITY_UNAVAILABLE","message":"This quality is not available for offline viewing."}}',
+              422,
+            ),
+          ),
+          baseUri: Uri.parse('https://example.test/api/v1/'),
+        ),
+        _FakeFirebaseGateway(),
+      );
+
+      await expectLater(
+        repository.create(titleId: titleId, quality: DownloadQuality.p720),
+        throwsA(
+          isA<DownloadDiagnosticException>()
+              .having(
+                (error) => error.message,
+                'message',
+                'This quality is not available for offline viewing.',
+              )
+              .having(
+                (error) => error.detail,
+                'detail',
+                contains('DOWNLOAD_QUALITY_UNAVAILABLE'),
+              ),
+        ),
+      );
+    },
+  );
 
   for (final status in const ['UNAVAILABLE', 'FAILED']) {
     test('$status download state does not force-refresh Firebase', () async {

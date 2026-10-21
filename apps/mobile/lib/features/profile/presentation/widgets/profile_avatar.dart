@@ -9,6 +9,10 @@ class ProfileAvatar extends StatefulWidget {
     this.avatarRef,
     this.size = 132,
     this.showBorder = true,
+    this.borderColor,
+    this.shadowColor,
+    this.shadowBlurRadius,
+    this.shadowOffset = Offset.zero,
     this.identityKey,
     this.imageProvider,
     super.key,
@@ -18,6 +22,10 @@ class ProfileAvatar extends StatefulWidget {
   final String? avatarRef;
   final double size;
   final bool showBorder;
+  final Color? borderColor;
+  final Color? shadowColor;
+  final double? shadowBlurRadius;
+  final Offset shadowOffset;
   final String? identityKey;
   @visibleForTesting
   final ImageProvider<Object> Function(Uri)? imageProvider;
@@ -76,9 +84,9 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
           borderRadius: radius,
           border: showBorder
               ? Border.all(
-                  color: context.tobyColors.subtleBorder.withValues(
-                    alpha: 0.62,
-                  ),
+                  color:
+                      widget.borderColor ??
+                      context.tobyColors.subtleBorder.withValues(alpha: 0.62),
                 )
               : null,
           gradient: const LinearGradient(
@@ -88,8 +96,11 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
           ),
           boxShadow: [
             BoxShadow(
-              color: AppColors.brandBlue.withValues(alpha: 0.12),
-              blurRadius: 16,
+              color:
+                  widget.shadowColor ??
+                  AppColors.brandBlue.withValues(alpha: 0.12),
+              blurRadius: widget.shadowBlurRadius ?? 16,
+              offset: widget.shadowOffset,
             ),
           ],
         ),
@@ -114,15 +125,7 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
                   if (frame != null) _hasDecodedFrame = true;
                   // Keep a decoded same-owner frame until its replacement is ready.
                   if (_hasDecodedFrame) return child;
-                  return const Center(
-                    child: SizedBox.square(
-                      dimension: 24,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        semanticsLabel: 'Loading profile picture',
-                      ),
-                    ),
-                  );
+                  return initials;
                 },
                 errorBuilder: (_, _, _) {
                   _hasDecodedFrame = false;

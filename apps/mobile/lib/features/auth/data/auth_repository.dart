@@ -24,8 +24,15 @@ class AuthRepository {
     return AuthUser.fromJson(body);
   }
 
-  Future<AuthUser> getCurrentUser(String idToken) async {
-    final body = await _client.get('auth/me', bearerToken: idToken);
+  Future<AuthUser> getCurrentUser(
+    String idToken, {
+    void Function(int statusCode)? onResponseStatus,
+  }) async {
+    final body = await _client.get(
+      'auth/me',
+      bearerToken: idToken,
+      onResponseStatus: onResponseStatus,
+    );
     return AuthUser.fromJson(body);
   }
 

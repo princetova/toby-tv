@@ -85,35 +85,36 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
   });
 
-  testWidgets('a completed episode keeps its series and episode identity offline', (
-    tester,
-  ) async {
-    const path = '/private/offline/episode-1.mp4';
-    final store = _MemoryStore(
-      records: [
-        completeRecord(
-          path,
-          episodeId: 'episode-1',
-          seriesTitle: 'The Crown',
-          seasonNumber: 1,
-          episodeNumber: 1,
-        ),
-      ],
-      existingPaths: {path},
-    );
-    final driver = _OfflineDriver();
-    await tester.pumpWidget(
-      _app(store, DownloadsScreen(offlineDriverFactory: (_) => driver)),
-    );
-    await tester.pumpAndSettle();
+  testWidgets(
+    'a completed episode keeps its series and episode identity offline',
+    (tester) async {
+      const path = '/private/offline/episode-1.mp4';
+      final store = _MemoryStore(
+        records: [
+          completeRecord(
+            path,
+            episodeId: 'episode-1',
+            seriesTitle: 'The Crown',
+            seasonNumber: 1,
+            episodeNumber: 1,
+          ),
+        ],
+        existingPaths: {path},
+      );
+      final driver = _OfflineDriver();
+      await tester.pumpWidget(
+        _app(store, DownloadsScreen(offlineDriverFactory: (_) => driver)),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('The Crown • S1 E1'), findsOneWidget);
-    await tester.tap(find.text('Play'));
-    for (var index = 0; index < 12; index++) {
-      await tester.pump(const Duration(milliseconds: 40));
-    }
-    expect(driver.initializeCalls, 1);
-  });
+      expect(find.text('The Crown • S1 E1'), findsOneWidget);
+      await tester.tap(find.text('Play'));
+      for (var index = 0; index < 12; index++) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      expect(driver.initializeCalls, 1);
+    },
+  );
 
   testWidgets(
     'completed card shares and retains one playability check across rebuilds',
@@ -213,6 +214,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No downloaded titles'), findsOneWidget);
     expect(store.records, isEmpty);
+  });
+
+  testWidgets('unknown download size is shown as preparing, never 0 B', (
+    tester,
+  ) async {
+    final store = _MemoryStore(records: [failedRecord()]);
+    await tester.pumpWidget(_app(store, const DownloadsScreen()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('720p • Preparing download'), findsOneWidget);
+    expect(find.text('720p • 0 B'), findsNothing);
   });
 }
 

@@ -163,6 +163,7 @@ class LocalDownloadManager extends Notifier<LocalDownloadsState> {
                   ? 'Download interrupted. Retry to continue.'
                   : 'Download interrupted. Retry to start again.',
               failureCode: DownloadFailureCode.unknownDownloadFailure,
+              failureDetail: 'The app closed before this transfer completed.',
             ),
           );
           continue;

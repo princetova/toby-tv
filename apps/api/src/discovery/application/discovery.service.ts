@@ -48,6 +48,11 @@ export class DiscoveryService {
     return this.repository.home(identity.uid, new Date());
   }
 
+  async profileEntryMovies(identity: FirebaseIdentity) {
+    this.assertVerified(identity);
+    return { items: await this.repository.profileEntryMovies(new Date()) };
+  }
+
   async search(identity: FirebaseIdentity, input: SearchRequest) {
     this.assertVerified(identity);
     const result = await this.repository.search({

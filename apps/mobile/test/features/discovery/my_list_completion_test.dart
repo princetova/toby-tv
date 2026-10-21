@@ -158,14 +158,14 @@ void main() {
     final empty = _MembershipRepository();
     await tester.pumpWidget(_app(empty, MyListScreen(onExplore: () {})));
     await tester.pumpAndSettle();
-    expect(find.text('Your next favourites live here'), findsOneWidget);
+    expect(find.text('Your list is empty'), findsOneWidget);
     expect(find.text('My List is offline'), findsNothing);
 
     final offline = _MembershipRepository()..failMyList = true;
     await tester.pumpWidget(_app(offline, MyListScreen(onExplore: () {})));
     await tester.pumpAndSettle();
     expect(find.text('My List is offline'), findsOneWidget);
-    expect(find.text('Your next favourites live here'), findsNothing);
+    expect(find.text('Your list is empty'), findsNothing);
   });
 
   testWidgets('failed card removal preserves the item and reports failure', (
@@ -218,6 +218,10 @@ void main() {
   testWidgets('movie and series details expose server-backed membership', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(1200, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final movieRepository = _MembershipRepository();
     await tester.pumpWidget(
       _app(

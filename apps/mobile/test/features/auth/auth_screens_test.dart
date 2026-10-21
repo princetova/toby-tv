@@ -88,7 +88,7 @@ void main() {
 
     expect(find.text('Enter your email to sign in'), findsOneWidget);
     expect(find.textContaining('mobile number'), findsNothing);
-    expect(tester.widget<TobyWordmark>(find.byType(TobyWordmark)).width, 128);
+    expect(tester.widget<TobyMonogram>(find.byType(TobyMonogram)).size, 54);
     expect(
       tester
           .widget<TobyPrimaryButton>(

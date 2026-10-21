@@ -263,7 +263,7 @@ void main() {
   });
 
   test(
-    'login uses the current Firebase token for protected NestJS lookup',
+    'login force-refreshes its Firebase token for protected NestJS lookup',
     () async {
       final firebase = _FakeFirebaseGateway();
       final client = MockClient((request) async {
@@ -299,7 +299,7 @@ void main() {
 
       expect(outcome, LoginOutcome.authenticated);
       expect(firebase.signInEmail, 'Viewer@Example.com');
-      expect(firebase.forceRefreshValues, [false]);
+      expect(firebase.forceRefreshValues, [true]);
       expect(
         container.read(authControllerProvider).value?.status,
         AuthStatus.authenticated,
@@ -353,7 +353,7 @@ void main() {
     expect(outcome, LoginOutcome.authenticated);
     expect(requests, 2);
     expect(firebase.tokenRequests, 2);
-    expect(firebase.forceRefreshValues, [false, true]);
+    expect(firebase.forceRefreshValues, [true, true]);
     expect(firebase.signOuts, 0);
   });
 
@@ -392,7 +392,7 @@ void main() {
     expect(outcome, LoginOutcome.failed);
     expect(requests, 2);
     expect(firebase.tokenRequests, 2);
-    expect(firebase.forceRefreshValues, [false, true]);
+    expect(firebase.forceRefreshValues, [true, true]);
     expect(firebase.signOuts, 1);
   });
 
@@ -427,7 +427,7 @@ void main() {
     expect(error.code, 'SERVICE_UNAVAILABLE');
     expect(error.message, 'TOBY TV could not be reached. Try again shortly.');
     expect(error.message, isNot(contains('offline')));
-    expect(firebase.forceRefreshValues, [false]);
+    expect(firebase.forceRefreshValues, [true]);
   });
 
   test('sign out clears authenticated application state', () async {

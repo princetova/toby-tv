@@ -12,6 +12,7 @@ import '../../notifications/presentation/notification_bell.dart';
 import '../../blind_box/presentation/blind_box_screen.dart';
 import '../../mood_vibes/presentation/mood_vibe_discovery_screen.dart';
 import '../application/discovery_controller.dart';
+import '../data/discovery_repository.dart';
 import '../domain/discovery_models.dart';
 import 'discovery_navigation.dart';
 import 'widgets/discovery_widgets.dart';
@@ -40,13 +41,7 @@ class HomeScreen extends ConsumerWidget {
         onRetry: () => ref.read(homeDiscoveryProvider.notifier).retry(),
         child: discovery.when(
           loading: () => const DiscoveryLoadingState(),
-          error: (_, _) => DiscoveryMessageState(
-            title: 'Home is offline',
-            message: 'Check your connection and try loading TOBY TV again.',
-            icon: Icons.cloud_off_rounded,
-            actionLabel: 'Retry',
-            onAction: () => ref.read(homeDiscoveryProvider.notifier).retry(),
-          ),
+          error: (error, _) => _HomeFailureState(error: error),
           data: (value) => _HomeContent(
             profile: profile,
             discovery: value,
@@ -56,6 +51,62 @@ class HomeScreen extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _HomeFailureState extends ConsumerWidget {
+  const _HomeFailureState({required this.error});
+
+  final Object error;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final kind = classifyDiscoveryFailure(error);
+    final presentation = switch (kind) {
+      DiscoveryFailureKind.offline => const (
+        title: 'Home is offline',
+        message: 'Check your connection and try loading TOBY TV again.',
+        icon: Icons.cloud_off_rounded,
+      ),
+      DiscoveryFailureKind.timeout => const (
+        title: 'Home is taking longer than usual',
+        message: 'TOBY TV did not respond in time. Please try again.',
+        icon: Icons.schedule_rounded,
+      ),
+      DiscoveryFailureKind.authentication => const (
+        title: 'Home needs your sign-in',
+        message: 'Your session could not be refreshed. Please try again.',
+        icon: Icons.lock_outline_rounded,
+      ),
+      DiscoveryFailureKind.forbidden || DiscoveryFailureKind.missing => const (
+        title: 'Home is unavailable',
+        message: 'This catalogue cannot be opened right now. Please retry.',
+        icon: Icons.info_outline_rounded,
+      ),
+      DiscoveryFailureKind.rateLimited => const (
+        title: 'Home is busy',
+        message: 'Please wait a moment, then try again.',
+        icon: Icons.hourglass_top_rounded,
+      ),
+      DiscoveryFailureKind.server => const (
+        title: 'Home is temporarily unavailable',
+        message: 'The TOBY TV service needs a moment. Please retry.',
+        icon: Icons.cloud_queue_rounded,
+      ),
+      DiscoveryFailureKind.malformed ||
+      DiscoveryFailureKind.unexpected => const (
+        title: 'Home could not be loaded',
+        message: 'Please try again. If this continues, contact support.',
+        icon: Icons.error_outline_rounded,
+      ),
+    };
+    return DiscoveryMessageState(
+      title: presentation.title,
+      message: presentation.message,
+      icon: presentation.icon,
+      actionLabel: 'Retry',
+      onAction: () => ref.read(homeDiscoveryProvider.notifier).retry(),
     );
   }
 }

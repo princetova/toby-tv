@@ -13,14 +13,17 @@ import 'package:toby_tv/features/catalogue/presentation/categories_overlay.dart'
 import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 import 'package:toby_tv/features/foundation/presentation/foundation_screen.dart';
 import 'package:toby_tv/features/profile/application/viewing_profile_controller.dart';
+import 'package:toby_tv/features/profile/application/profile_artwork_file_store.dart';
+import 'package:toby_tv/features/profile/application/profile_artwork_snapshot_store.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 import 'package:toby_tv/features/profile/presentation/account_screen.dart';
 import 'package:toby_tv/features/profile/presentation/manage_profile_screen.dart';
 import 'package:toby_tv/features/profile/presentation/more_sheet.dart';
 import 'package:toby_tv/features/profile/presentation/profile_app_shell.dart';
 import 'package:toby_tv/features/profile/presentation/profile_entry_screen.dart';
-import 'package:toby_tv/features/profile/presentation/profile_loading_screen.dart';
 import 'package:toby_tv/features/profile/presentation/toby_bottom_navigation.dart';
+import 'package:toby_tv/features/profile/presentation/widgets/profile_cinematic_artwork.dart';
+import 'package:toby_tv/features/profile/presentation/widgets/profile_avatar.dart';
 
 import '../discovery/discovery_test_repository.dart';
 
@@ -31,7 +34,100 @@ const user = AuthUser(
 );
 const profile = ViewingProfile(id: 'profile-1', name: 'Toby Viewer');
 
+CatalogueTitle _artworkTitle(
+  String id, {
+  CatalogueKind kind = CatalogueKind.movie,
+  String? backdrop,
+  String? poster,
+}) => CatalogueTitle(
+  id: id,
+  kind: kind,
+  title: id,
+  slug: id,
+  synopsis: 'Profile artwork fixture.',
+  releaseYear: 2026,
+  maturityRating: 'PG',
+  posterRef: poster,
+  backdropRef: backdrop,
+  genres: const [],
+);
+
 void main() {
+  test('profile artwork keeps the newest three usable Movie posters only', () {
+    final selected = selectProfileArtwork([
+      _artworkTitle(
+        'newest',
+        backdrop: 'https://images.example.test/newest.jpg',
+        poster: 'https://images.example.test/newest-poster.jpg',
+      ),
+      _artworkTitle('no-artwork'),
+      _artworkTitle(
+        'series',
+        kind: CatalogueKind.series,
+        poster: 'https://images.example.test/series.jpg',
+      ),
+      _artworkTitle('oldest', poster: 'https://images.example.test/oldest.jpg'),
+      _artworkTitle(
+        'pushed-out',
+        poster: 'https://images.example.test/out.jpg',
+      ),
+    ]);
+
+    expect(selected.map((item) => item.titleId), [
+      'newest',
+      'oldest',
+      'pushed-out',
+    ]);
+    expect(selected.first.artworkUri!.path, '/newest-poster.jpg');
+    expect(selected.first.isPortrait, isTrue);
+    expect(selected[1].artworkUri!.path, '/oldest.jpg');
+    expect(selected[1].isPortrait, isTrue);
+    expect(selected.last.isPortrait, isTrue);
+  });
+
+  testWidgets(
+    'profile entry requests its dedicated movie source while Home cache prewarms',
+    (tester) async {
+      final gate = Completer<void>();
+      final repository = FakeDiscoveryRepository(profileEntryGate: gate);
+      await tester.pumpWidget(
+        _harness(
+          _ProfileController(),
+          onSignOut: () {},
+          discoveryRepository: repository,
+        ),
+      );
+      await tester.pump();
+
+      expect(repository.homeCalls, 1);
+      expect(repository.profileEntryCalls, 1);
+      expect(find.byType(ProfileCinematicArtwork), findsNothing);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(repository.homeCalls, 1);
+      expect(repository.profileEntryCalls, 1);
+    },
+  );
+
+  testWidgets('profile entry uses the T only after a successful empty result', (
+    tester,
+  ) async {
+    final repository = FakeDiscoveryRepository(titles: const []);
+    await tester.pumpWidget(
+      _harness(
+        _ProfileController(),
+        onSignOut: () {},
+        discoveryRepository: repository,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(repository.homeCalls, 1);
+    expect(repository.profileEntryCalls, 1);
+    expect(find.byType(ProfileCinematicArtwork), findsOneWidget);
+  });
+
   testWidgets('profile entry transitions into the bottom-navigation shell', (
     tester,
   ) async {
@@ -54,10 +150,19 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Toby Viewer'), findsOneWidget);
+    final avatar = tester.widget<ProfileAvatar>(find.byType(ProfileAvatar));
+    expect(avatar.size, 68);
+    expect(avatar.borderColor, Colors.white.withValues(alpha: 0.16));
+    expect(avatar.shadowColor, Colors.black.withValues(alpha: 0.30));
+    expect(avatar.shadowBlurRadius, 14);
+    expect(avatar.shadowOffset, const Offset(0, 5));
     await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
     await tester.pump();
-    expect(find.byType(ProfileLoadingScreen), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 700));
+    expect(
+      find.byKey(const ValueKey('profile-loading-transition')),
+      findsNothing,
+    );
+    await tester.pump(const Duration(milliseconds: 160));
     expect(find.byType(ProfileAppShell), findsOneWidget);
     expect(find.text('Home'), findsWidgets);
     expect(find.text('More'), findsOneWidget);
@@ -88,15 +193,10 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.byKey(
-          const ValueKey('assets/images/auth/profile_education_cube.png'),
-        ),
+        find.byKey(const ValueKey('profile-entry-hero-fallback')),
         findsOneWidget,
       );
-      expect(
-        tester.getSize(find.byKey(const ValueKey('toby-wordmark'))).width,
-        104,
-      );
+      expect(find.byKey(const ValueKey('toby-wordmark')), findsNothing);
       expect(find.text('Who’s watching?'), findsNothing);
     },
   );
@@ -115,8 +215,11 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
 
-    expect(find.byType(ProfileLoadingScreen), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 700));
+    expect(
+      find.byKey(const ValueKey('profile-loading-transition')),
+      findsNothing,
+    );
+    await tester.pump(const Duration(milliseconds: 160));
     await tester.pumpAndSettle();
     expect(find.byType(ProfileAppShell), findsOneWidget);
     semantics.dispose();
@@ -133,8 +236,11 @@ void main() {
     tile.onTap!();
     tile.onTap!();
     await tester.pump();
-    expect(find.byType(ProfileLoadingScreen), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 700));
+    expect(
+      find.byKey(const ValueKey('profile-loading-transition')),
+      findsNothing,
+    );
+    await tester.pump(const Duration(milliseconds: 160));
     await tester.pumpAndSettle();
 
     expect(find.byType(ProfileAppShell), findsOneWidget);
@@ -142,7 +248,7 @@ void main() {
   });
 
   testWidgets(
-    'profile selection starts one Home request during the transition',
+    'profile selection reuses one prewarmed Home request without an intermediate screen',
     (tester) async {
       final gate = Completer<void>();
       final repository = FakeDiscoveryRepository(homeGate: gate);
@@ -155,12 +261,13 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
       await tester.pump();
 
-      expect(find.byType(ProfileLoadingScreen), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('profile-loading-transition')),
+        findsNothing,
+      );
       expect(repository.homeCalls, 1);
 
-      await tester.pump(
-        profileSelectionTransitionDuration + const Duration(milliseconds: 1),
-      );
+      await tester.pump(const Duration(milliseconds: 160));
       expect(find.byType(ProfileAppShell), findsOneWidget);
       expect(repository.homeCalls, 1);
 
@@ -210,7 +317,7 @@ void main() {
       );
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
-      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
       await tester.pumpAndSettle();
 
       expect(repository.myListRequestCalls, 1);
@@ -218,7 +325,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(repository.myListRequestCalls, 2);
-      expect(find.text('Your next favourites live here'), findsOneWidget);
+      expect(find.text('Your list is empty'), findsOneWidget);
     },
   );
 
@@ -229,7 +336,7 @@ void main() {
     await tester.pumpWidget(_harness(controller, onSignOut: () {}));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
-    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
 
     final navigation = find.byType(TobyBottomNavigation);
     expect(navigation, findsOneWidget);
@@ -409,7 +516,7 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
-    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
@@ -493,9 +600,12 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
         await tester.pump();
-        expect(find.byType(ProfileLoadingScreen), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('profile-loading-transition')),
+          findsNothing,
+        );
         expect(tester.takeException(), isNull);
-        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pump(const Duration(milliseconds: 160));
         await tester.pumpAndSettle();
         expect(find.byType(ProfileAppShell), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -522,6 +632,9 @@ Widget _harness(
       discoveryRepositoryProvider.overrideWithValue(
         discoveryRepository ?? FakeDiscoveryRepository(),
       ),
+      profileArtworkFileStoreProvider.overrideWithValue(
+        const _NoopProfileArtworkFiles(),
+      ),
     ],
     child: MaterialApp(
       theme: AppTheme.dark,
@@ -536,10 +649,20 @@ Widget _harness(
   );
 }
 
+class _NoopProfileArtworkFiles implements ProfileArtworkFileStore {
+  const _NoopProfileArtworkFiles();
+
+  @override
+  Future<String?> cache(String source, String cacheKey) async => null;
+
+  @override
+  Future<bool> exists(String path) async => false;
+}
+
 Future<void> _enterProfileShell(WidgetTester tester) async {
   await tester.pump();
   await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
-  await tester.pump(const Duration(milliseconds: 700));
+  await tester.pumpAndSettle();
   await tester.pumpAndSettle();
   expect(find.byType(ProfileAppShell), findsOneWidget);
 }

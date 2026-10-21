@@ -1,16 +1,19 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
-import '../../../design_system/components/branding/toby_wordmark.dart';
 import '../../../design_system/tokens/app_colors.dart';
+import '../../discovery/application/discovery_controller.dart';
+import '../application/profile_artwork_snapshot_store.dart';
 import '../domain/viewing_profile.dart';
 import 'widgets/profile_avatar.dart';
 import 'widgets/profile_cinematic_artwork.dart';
 
-class ProfileEntryScreen extends StatefulWidget {
+class ProfileEntryScreen extends ConsumerStatefulWidget {
   const ProfileEntryScreen({
     required this.profile,
     required this.onSelected,
@@ -21,12 +24,15 @@ class ProfileEntryScreen extends StatefulWidget {
   final VoidCallback onSelected;
 
   @override
-  State<ProfileEntryScreen> createState() => _ProfileEntryScreenState();
+  ConsumerState<ProfileEntryScreen> createState() => _ProfileEntryScreenState();
 }
 
-class _ProfileEntryScreenState extends State<ProfileEntryScreen>
+class _ProfileEntryScreenState extends ConsumerState<ProfileEntryScreen>
     with SingleTickerProviderStateMixin {
+  static const _nearBlack = Color(0xFF030507);
+
   late final AnimationController _entranceController;
+  var _palette = const ProfileArtworkPalette.nearBlack();
   var _hasStartedEntrance = false;
   var _hasKeyboardFocus = false;
 
@@ -57,140 +63,144 @@ class _ProfileEntryScreenState extends State<ProfileEntryScreen>
     super.dispose();
   }
 
+  void _updatePalette(ProfileArtworkPalette palette) {
+    if (!mounted || palette == _palette) return;
+    setState(() => _palette = palette);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final profileEntryMovies = ref.watch(profileEntryMoviesProvider);
+    final cachedArtwork = ref.watch(profileArtworkSnapshotProvider);
+    ref.listen(profileEntryMoviesProvider, (previous, next) {
+      final movies = next.asData?.value;
+      if (movies == null || identical(previous?.asData?.value, movies)) return;
+      unawaited(
+        ref
+            .read(profileArtworkSnapshotStoreProvider)
+            .cacheTitles(
+              movies,
+              onSnapshotUpdated: () =>
+                  ref.invalidate(profileArtworkSnapshotProvider),
+            ),
+      );
+    });
     return Scaffold(
-      backgroundColor: context.tobyColors.pageBackground,
-      body: SafeArea(
-        bottom: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth > 700;
-            final canvasWidth = math.min(constraints.maxWidth, 760.0);
-            final heroHeight = (constraints.maxHeight * (wide ? 0.64 : 0.62))
-                .clamp(350.0, 610.0);
-            final panelTop = heroHeight - 34;
-            final lowerContentHeight = MediaQuery.textScalerOf(
-              context,
-            ).scale(250);
-            final contentHeight = math.max(
-              constraints.maxHeight,
-              panelTop + lowerContentHeight.clamp(300.0, 430.0),
-            );
-            final artworkSize = math.min(
-              wide ? 390.0 : constraints.maxWidth * 0.76,
-              heroHeight * 0.64,
-            );
-            final avatarSize = (canvasWidth * 0.27).clamp(104.0, 138.0);
+      backgroundColor: _nearBlack,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final canvasWidth = math.min(constraints.maxWidth, 760.0);
+          // The profile belongs to the top of the coloured environment, not
+          // the bottom SafeArea. This keeps it visually attached to the dome.
+          // Keep a single profile at the same compact tile scale a multi-
+          // profile row uses. Content artwork remains the visual hero.
+          const avatarSize = 68.0;
+          const domeTopFraction = 0.73;
+          // The tile deliberately straddles the shallow dome: 28% of the
+          // avatar stays over the lower artwork, while 72% sits in the panel.
+          final profileTop =
+              constraints.maxHeight * domeTopFraction - avatarSize * 0.28;
+          final lowerContentHeight = MediaQuery.textScalerOf(
+            context,
+          ).scale(avatarSize + 122);
+          final contentHeight = math.max(
+            constraints.maxHeight,
+            profileTop +
+                lowerContentHeight +
+                MediaQuery.paddingOf(context).bottom,
+          );
 
-            return Center(
-              child: SizedBox(
-                width: canvasWidth,
-                child: SingleChildScrollView(
-                  child: SizedBox(
-                    key: const ValueKey('profile-entry-cinematic-layout'),
-                    height: contentHeight,
-                    child: AnimatedBuilder(
-                      animation: _entranceController,
-                      builder: (context, _) {
-                        final eased = Curves.easeOutCubic.transform(
-                          _entranceController.value,
-                        );
-                        return Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            const _CinematicBackdrop(),
-                            Positioned(
-                              top: 10,
-                              left: 0,
-                              right: 0,
-                              child: Opacity(
-                                opacity: eased,
-                                child: const Align(
-                                  alignment: Alignment.topCenter,
-                                  child: TobyWordmark(
-                                    width: 104,
-                                    alignment: Alignment.center,
-                                    color: Color(0xFF20AFFF),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              left: 0,
-                              right: 0,
-                              top: heroHeight * 0.1,
-                              height: heroHeight * 0.7,
-                              child: Opacity(
-                                opacity: eased,
-                                child: Transform.translate(
-                                  offset: Offset(0, 18 * (1 - eased)),
-                                  child: Transform.scale(
-                                    scale: 0.94 + (0.06 * eased),
-                                    child: Center(
-                                      child: ProfileCinematicArtwork(
-                                        size: artworkSize,
-                                        glowStrength: 1.15,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              left: 0,
-                              right: 0,
-                              top: panelTop,
-                              bottom: 0,
+          return Center(
+            child: SizedBox(
+              width: canvasWidth,
+              child: SingleChildScrollView(
+                child: SizedBox(
+                  key: const ValueKey('profile-entry-cinematic-layout'),
+                  height: contentHeight,
+                  child: AnimatedBuilder(
+                    animation: _entranceController,
+                    builder: (context, _) {
+                      final eased = Curves.easeOutCubic.transform(
+                        _entranceController.value,
+                      );
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          AnimatedContainer(
+                            key: const ValueKey('profile-entry-hero-fallback'),
+                            duration: const Duration(milliseconds: 1100),
+                            curve: Curves.easeInOutCubic,
+                            color: _palette.panelColor,
+                          ),
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            top: 0,
+                            bottom: 0,
+                            child: Opacity(
+                              opacity: eased,
                               child: Transform.translate(
-                                offset: Offset(0, 28 * (1 - eased)),
-                                child: ClipPath(
-                                  clipper: const _ProfilePanelClipper(),
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topCenter,
-                                        end: Alignment.bottomCenter,
-                                        colors: [
-                                          context.tobyColors.layeredSurface,
-                                          context.tobyColors.pageBackground,
-                                          context.tobyColors.pageBackground,
-                                        ],
-                                      ),
+                                offset: Offset(0, 12 * (1 - eased)),
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    ProfileArtworkStage(
+                                      titles:
+                                          profileEntryMovies.asData?.value ??
+                                          const [],
+                                      cachedSnapshots:
+                                          cachedArtwork.asData?.value ??
+                                          const [],
+                                      onPaletteChanged: _updatePalette,
+                                      onPaletteResolved: (value) {
+                                        unawaited(
+                                          ref
+                                              .read(
+                                                profileArtworkSnapshotStoreProvider,
+                                              )
+                                              .savePalette(
+                                                value.titleId,
+                                                ambientColor:
+                                                    value.palette.ambientColor,
+                                                panelColor:
+                                                    value.palette.panelColor,
+                                              ),
+                                        );
+                                      },
+                                      isLoading: profileEntryMovies.isLoading,
                                     ),
-                                  ),
+                                  ],
                                 ),
                               ),
                             ),
-                            Positioned(
-                              left: 24,
-                              right: 24,
-                              top: panelTop + 68,
-                              child: Opacity(
-                                opacity: eased,
-                                child: Center(
-                                  child: _ProfileEntryAction(
-                                    profile: widget.profile,
-                                    avatarSize: avatarSize,
-                                    focused: _hasKeyboardFocus,
-                                    onFocusChanged: (value) => setState(
-                                      () => _hasKeyboardFocus = value,
-                                    ),
-                                    onSelected: widget.onSelected,
-                                  ),
+                          ),
+                          Positioned(
+                            left: 24,
+                            right: 24,
+                            top: profileTop,
+                            child: Opacity(
+                              opacity: eased,
+                              child: Center(
+                                child: _ProfileEntryAction(
+                                  profile: widget.profile,
+                                  avatarSize: avatarSize,
+                                  focused: _hasKeyboardFocus,
+                                  onFocusChanged: (value) =>
+                                      setState(() => _hasKeyboardFocus = value),
+                                  onSelected: widget.onSelected,
                                 ),
                               ),
                             ),
-                          ],
-                        );
-                      },
-                    ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -257,9 +267,9 @@ class _ProfileEntryAction extends StatelessWidget {
             borderRadius: BorderRadius.circular(25),
             onTap: onSelected,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 180, minHeight: 48),
+              constraints: const BoxConstraints(minWidth: 120, minHeight: 48),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -268,10 +278,14 @@ class _ProfileEntryAction extends StatelessWidget {
                       name: profile.name,
                       avatarRef: profile.avatarKey,
                       size: avatarSize,
+                      borderColor: Colors.white.withValues(alpha: 0.16),
+                      shadowColor: Colors.black.withValues(alpha: 0.30),
+                      shadowBlurRadius: 14,
+                      shadowOffset: const Offset(0, 5),
                     ),
-                    const SizedBox(height: 15),
+                    const SizedBox(height: 8),
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 250),
+                      constraints: const BoxConstraints(maxWidth: 180),
                       child: Text(
                         profile.name,
                         maxLines: 2,
@@ -279,9 +293,9 @@ class _ProfileEntryAction extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: context.tobyColors.primaryText,
-                          fontSize: 18,
+                          fontSize: 14,
                           height: 1.2,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -294,43 +308,4 @@ class _ProfileEntryAction extends StatelessWidget {
       ),
     ),
   );
-}
-
-class _CinematicBackdrop extends StatelessWidget {
-  const _CinematicBackdrop();
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    key: const ValueKey('profile-entry-hero-fallback'),
-    decoration: BoxDecoration(
-      gradient: RadialGradient(
-        center: Alignment(0, -0.34),
-        radius: 0.94,
-        colors: [
-          Color.alphaBlend(
-            Theme.of(context).colorScheme.primary.withValues(alpha: 0.18),
-            context.tobyColors.pageBackground,
-          ),
-          context.tobyColors.pageBackground,
-          context.tobyColors.pageBackground,
-        ],
-        stops: const [0, 0.54, 1],
-      ),
-    ),
-  );
-}
-
-class _ProfilePanelClipper extends CustomClipper<Path> {
-  const _ProfilePanelClipper();
-
-  @override
-  Path getClip(Size size) => Path()
-    ..moveTo(0, 52)
-    ..quadraticBezierTo(size.width / 2, -8, size.width, 52)
-    ..lineTo(size.width, size.height)
-    ..lineTo(0, size.height)
-    ..close();
-
-  @override
-  bool shouldReclip(covariant _ProfilePanelClipper oldClipper) => false;
 }

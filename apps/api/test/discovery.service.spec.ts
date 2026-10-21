@@ -10,6 +10,7 @@ import type {
   HomeDiscovery,
   ListInput,
   MyListItem,
+  ProfileEntryMovie,
   SaveProgressInput,
   SearchInput,
 } from '../src/discovery/domain/discovery.models.js';
@@ -90,6 +91,18 @@ class MemoryDiscoveryRepository implements DiscoveryRepository {
       ),
       rails: [],
     };
+  }
+
+  async profileEntryMovies(): Promise<readonly ProfileEntryMovie[]> {
+    return this.titles
+      .filter(
+        (item) =>
+          this.available.has(item.id) &&
+          item.kind === 'MOVIE' &&
+          item.posterRef !== null,
+      )
+      .slice(0, 3)
+      .map((item) => ({ ...item, publishedAt: new Date('2026-10-01T00:00:00.000Z') }));
   }
 
   async search(input: SearchInput): Promise<DiscoveryPage<CatalogueSummary>> {
@@ -343,5 +356,24 @@ describe('DiscoveryService catalogue search', () => {
     expect(second.items).toHaveLength(1);
     expect(first.items[0]!.id).not.toBe(second.items[0]!.id);
     expect(second.nextCursor).toBeNull();
+  });
+});
+
+describe('DiscoveryService Profile Entry movies', () => {
+  it('returns only the repository’s viewer-safe, latest movie contract', async () => {
+    const posterMovie = { ...movie, posterRef: 'https://image.test/movie.jpg' };
+    const service = new DiscoveryService(
+      new MemoryDiscoveryRepository([posterMovie, series, unavailable]),
+    );
+
+    await expect(service.profileEntryMovies(viewerA)).resolves.toMatchObject({
+      items: [
+        {
+          id: posterMovie.id,
+          kind: 'MOVIE',
+          posterRef: posterMovie.posterRef,
+        },
+      ],
+    });
   });
 });

@@ -13,6 +13,7 @@ const testDiscoveryMovie = CatalogueTitle(
   releaseYear: 2008,
   maturityRating: 'G',
   runtimeMinutes: 10,
+  posterRef: 'https://image.example.test/bunny-poster.jpg',
   backdropRef: 'https://image.example.test/bunny.jpg',
   playbackAvailable: true,
   genres: [CatalogueGenre(name: 'Animation', slug: 'animation')],
@@ -33,6 +34,7 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
   FakeDiscoveryRepository({
     this.failHome = false,
     this.homeGate,
+    this.profileEntryGate,
     List<CatalogueTitle> titles = const [
       testDiscoveryMovie,
       testDiscoverySeries,
@@ -41,7 +43,9 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
 
   final List<CatalogueTitle> titles;
   bool failHome;
+  Object? homeError;
   Completer<void>? homeGate;
+  Completer<void>? profileEntryGate;
   bool failMyList = false;
   Completer<void>? myListGate;
   bool failMyListMutation = false;
@@ -53,6 +57,7 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
   final Set<String> savedIds = {};
   final List<ContinueWatchingItem> progressItems = [];
   int homeCalls = 0;
+  int profileEntryCalls = 0;
   int myListRequestCalls = 0;
   int addMyListCalls = 0;
   int removeMyListCalls = 0;
@@ -70,7 +75,7 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
   Future<HomeDiscovery> home() async {
     homeCalls++;
     await homeGate?.future;
-    if (failHome) throw StateError('offline');
+    if (failHome) throw homeError ?? StateError('offline');
     return HomeDiscovery(
       featured: titles.isEmpty ? null : titles.first,
       continueWatching: progressItems
@@ -91,6 +96,16 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
           ),
       ],
     );
+  }
+
+  @override
+  Future<List<CatalogueTitle>> profileEntryMovies() async {
+    profileEntryCalls++;
+    await profileEntryGate?.future;
+    return titles
+        .where((title) => title.kind == CatalogueKind.movie)
+        .take(3)
+        .toList(growable: false);
   }
 
   @override

@@ -9,11 +9,9 @@ import '../../../design_system/tokens/app_spacing.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../discovery/application/discovery_controller.dart';
 import '../../profile/application/viewing_profile_controller.dart';
+import '../../profile/application/profile_artwork_snapshot_store.dart';
 import '../../profile/presentation/profile_app_shell.dart';
 import '../../profile/presentation/profile_entry_screen.dart';
-import '../../profile/presentation/profile_loading_screen.dart';
-
-const profileSelectionTransitionDuration = Duration(milliseconds: 280);
 
 class FoundationScreen extends ConsumerStatefulWidget {
   const FoundationScreen({
@@ -31,33 +29,35 @@ class FoundationScreen extends ConsumerStatefulWidget {
 
 class _FoundationScreenState extends ConsumerState<FoundationScreen> {
   var _selected = false;
-  var _transitioning = false;
 
-  Future<void> _selectProfile() async {
-    if (_transitioning) return;
-    setState(() => _transitioning = true);
+  @override
+  void initState() {
+    super.initState();
+    // Load the durable poster snapshot while the profile/session state is
+    // resolving. It is intentionally not awaited and never blocks splash or
+    // authentication, but makes returning Profile Entry launches immediate.
+    unawaited(ref.read(profileArtworkSnapshotProvider.future));
+    // Warm the independent Home cache in the background. This neither drives
+    // Profile Entry artwork nor delays selection; it simply lets the direct
+    // shell handoff reuse one already-active Home request.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(ref.read(homeDiscoveryProvider.notifier).refreshQuietly());
+    });
+  }
 
-    // Clear every owner-scoped discovery view before starting the next Home
-    // generation. Home can load behind the short profile transition, while My
-    // List remains lazy until its destination is actually opened.
-    ref.invalidate(homeDiscoveryProvider);
+  void _selectProfile() {
+    if (_selected) return;
+
+    // Profile Entry has its own narrow movie-artwork contract. Home retains
+    // its already-warmed cache through the direct shell handoff.
     ref.invalidate(myListControllerProvider);
     ref.invalidate(myListMembershipProvider);
-    unawaited(
-      ref
-          .read(homeDiscoveryProvider.future)
-          .then<void>((_) {}, onError: (_, _) {}),
-    );
 
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    if (!reducedMotion) {
-      await Future<void>.delayed(profileSelectionTransitionDuration);
-    }
-    if (!mounted) return;
-    setState(() {
-      _selected = true;
-      _transitioning = false;
-    });
+    // The active ViewingProfile is already resolved at this point. Move
+    // straight to the shell; Home's durable cache can render independently
+    // instead of being hidden behind a fabricated profile-loading page.
+    setState(() => _selected = true);
   }
 
   @override
@@ -65,7 +65,7 @@ class _FoundationScreenState extends ConsumerState<FoundationScreen> {
     final profile = ref.watch(viewingProfileControllerProvider);
     return profile.when(
       loading: () =>
-          const ProfileLoadingScreen(message: 'Preparing your profile'),
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (error, _) => _ProfileFailure(
         onRetry: () =>
             ref.read(viewingProfileControllerProvider.notifier).retry(),
@@ -73,12 +73,7 @@ class _FoundationScreenState extends ConsumerState<FoundationScreen> {
       ),
       data: (value) {
         final reducedMotion = MediaQuery.disableAnimationsOf(context);
-        final child = _transitioning
-            ? ProfileLoadingScreen(
-                key: const ValueKey('profile-loading-transition'),
-                profile: value,
-              )
-            : !_selected
+        final child = !_selected
             ? ProfileEntryScreen(
                 key: const ValueKey('profile-entry-transition'),
                 profile: value,
@@ -93,7 +88,7 @@ class _FoundationScreenState extends ConsumerState<FoundationScreen> {
         return AnimatedSwitcher(
           duration: reducedMotion
               ? Duration.zero
-              : profileSelectionTransitionDuration,
+              : const Duration(milliseconds: 150),
           switchInCurve: Curves.easeOutCubic,
           switchOutCurve: Curves.easeInCubic,
           transitionBuilder: (child, animation) => FadeTransition(

@@ -122,7 +122,7 @@ void main() {
     expect(find.byType(FoundationScreen), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
-    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
     await tester.pumpAndSettle();
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();

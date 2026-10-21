@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
+import 'package:toby_tv/features/auth/domain/auth_models.dart';
 import 'package:toby_tv/features/comments/application/comment_controller.dart';
 import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dart';
 import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
@@ -18,6 +19,7 @@ import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 import 'package:toby_tv/features/notifications/application/notification_controller.dart';
 import 'package:toby_tv/features/notifications/data/notification_repository.dart';
 import 'package:toby_tv/features/notifications/domain/notification_models.dart';
+import 'package:toby_tv/features/product/application/local_preferences.dart';
 
 import '../catalogue/catalogue_test_repository.dart';
 import '../comments/comment_test_repository.dart';
@@ -51,6 +53,60 @@ void main() {
     gate.complete();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('discovery-home-scroll')), findsOneWidget);
+  });
+
+  testWidgets(
+    'Home reserves the offline state for a real connectivity failure',
+    (tester) async {
+      final gate = Completer<void>();
+      final repository = FakeDiscoveryRepository(homeGate: gate)
+        ..failHome = true
+        ..homeError = const AuthApiException(
+          code: 'NETWORK_OFFLINE',
+          message: 'Unable to reach TOBY TV.',
+        );
+      await tester.pumpWidget(
+        _app(
+          repository,
+          const HomeScreen(
+            profile: profile,
+            onShowMyList: _noop,
+            onShowContinueWatching: _noop,
+          ),
+        ),
+      );
+      await tester.pump();
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Home is offline'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Home does not call a server error offline', (tester) async {
+    final gate = Completer<void>();
+    final repository = FakeDiscoveryRepository(homeGate: gate)
+      ..failHome = true
+      ..homeError = const AuthApiException(
+        code: 'HTTP_500',
+        message: 'Service unavailable.',
+        statusCode: 500,
+      );
+    await tester.pumpWidget(
+      _app(
+        repository,
+        const HomeScreen(
+          profile: profile,
+          onShowMyList: _noop,
+          onShowContinueWatching: _noop,
+        ),
+      ),
+    );
+    await tester.pump();
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Home is temporarily unavailable'), findsOneWidget);
+    expect(find.text('Home is offline'), findsNothing);
   });
 
   testWidgets(
@@ -101,7 +157,10 @@ void main() {
 
       expect(find.byType(MovieDetailsScreen), findsOneWidget);
       expect(find.text('Big Buck Bunny'), findsWidgets);
-      expect(find.text('An open animated short.'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('movie-details-synopsis')),
+        findsOneWidget,
+      );
       expect(find.text('Checking availability…'), findsOneWidget);
       expect(catalogueRepository.movieCalls, 1);
       expect(discoveryRepository.homeCalls, 1);
@@ -204,7 +263,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('catalogue-hero-my-list')));
     await tester.pumpAndSettle();
     expect(repository.savedIds, contains(testDiscoveryMovie.id));
-    expect(find.text('In My List'), findsOneWidget);
+    expect(
+      find.byTooltip('Remove Big Buck Bunny from My List'),
+      findsOneWidget,
+    );
     await tester.scrollUntilVisible(
       find.text('Recently Added'),
       300,
@@ -226,7 +288,7 @@ void main() {
     await tester.pumpWidget(_app(repository, const SearchScreen()));
     await tester.pumpAndSettle();
 
-    expect(find.text('Find your next watch'), findsOneWidget);
+    expect(find.text('Search TOBY TV'), findsOneWidget);
     await captureUi(tester, 'search');
     await tester.enterText(
       find.byKey(const ValueKey('catalogue-search-field')),
@@ -265,8 +327,8 @@ void main() {
     expect(find.byKey(const ValueKey('my-list-grid')), findsOneWidget);
     await tester.tap(find.byTooltip('Remove Big Buck Bunny'));
     await tester.pumpAndSettle();
-    expect(find.text('Your next favourites live here'), findsOneWidget);
-    await tester.tap(find.text('Explore TOBY TV'));
+    expect(find.text('Your list is empty'), findsOneWidget);
+    await tester.tap(find.text('Browse titles'));
     expect(explored, isTrue);
   });
 
@@ -407,6 +469,7 @@ Widget _app(
     notificationRepositoryProvider.overrideWithValue(
       const _EmptyNotificationRepository(),
     ),
+    localPreferenceStoreProvider.overrideWithValue(_MemoryPreferences()),
     if (catalogueRepository != null)
       catalogueRepositoryProvider.overrideWithValue(catalogueRepository),
   ],
@@ -442,4 +505,27 @@ class _EmptyNotificationRepository implements NotificationRepository {
 
   @override
   Future<void> publishAnnouncement(String title, String message) async {}
+}
+
+class _MemoryPreferences implements LocalPreferenceStore {
+  final _strings = <String, String>{};
+
+  @override
+  Future<bool?> getBool(String key) async => null;
+
+  @override
+  Future<String?> getString(String key) async => _strings[key];
+
+  @override
+  Future<Set<String>> getStringSet(String key) async => const <String>{};
+
+  @override
+  Future<void> setBool(String key, bool value) async {}
+
+  @override
+  Future<void> setString(String key, String value) async =>
+      _strings[key] = value;
+
+  @override
+  Future<void> setStringSet(String key, Set<String> value) async {}
 }

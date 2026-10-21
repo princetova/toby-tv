@@ -288,9 +288,7 @@ class _AuthHeader extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: AppSpacing.small),
-                // The source PNG includes transparent padding; this renders a
-                // visible wordmark approximately 96 logical pixels wide.
-                const TobyWordmark(width: 128, color: Color(0xFF13A8FF)),
+                const TobyMonogram(size: 54),
               ],
             )
           : Row(
@@ -315,10 +313,7 @@ class _AuthHeader extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: context.tobyColors.outline),
                       ),
-                      child: const TobyWordmark(
-                        width: 92,
-                        alignment: Alignment.center,
-                      ),
+                      child: const TobyMonogram(size: 44),
                     ),
                   ),
                 ),

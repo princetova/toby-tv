@@ -98,6 +98,8 @@ void main() {
       expect(sink.writes.map((bytes) => bytes.length), [2, 3, 1]);
       expect(result.bytesReceived, 6);
       expect(captured.headers.containsKey('authorization'), isFalse);
+      expect(captured.followRedirects, isTrue);
+      expect(captured.maxRedirects, 8);
     },
   );
 
@@ -130,6 +132,14 @@ void main() {
                   (error) => error.message,
                   'message',
                   isNot(contains('token=')),
+                )
+                .having(
+                  (error) => error.detail,
+                  'detail',
+                  allOf(
+                    contains('HTTP ${entry.key}'),
+                    isNot(contains('token=')),
+                  ),
                 ),
           ),
         );
@@ -342,9 +352,16 @@ void main() {
     );
 
     final records = fixture.state.records;
-    expect(records.map((record) => record.episodeId), containsAll(['episode-1', 'episode-2']));
-    final first = records.singleWhere((record) => record.episodeId == 'episode-1');
-    final second = records.singleWhere((record) => record.episodeId == 'episode-2');
+    expect(
+      records.map((record) => record.episodeId),
+      containsAll(['episode-1', 'episode-2']),
+    );
+    final first = records.singleWhere(
+      (record) => record.episodeId == 'episode-1',
+    );
+    final second = records.singleWhere(
+      (record) => record.episodeId == 'episode-2',
+    );
     expect(first.id, isNot(second.id));
     await fixture.manager.delete(first.id);
     expect(fixture.state.records.single.id, second.id);
@@ -441,6 +458,24 @@ void main() {
       6,
     ]);
   });
+
+  test(
+    'native part sink applies back-pressure during large transfers',
+    () async {
+      final root = await Directory.systemTemp.createTemp('toby-download-test-');
+      addTearDown(() => root.delete(recursive: true));
+      final store = IoLocalDownloadStore(root: root);
+      final sink = await store.openPart('large-transfer');
+      final chunk = List<int>.filled(128 * 1024, 7);
+
+      await sink.add(chunk);
+      await sink.add(chunk);
+      expect(await store.partLength('large-transfer'), 2 * chunk.length);
+
+      await sink.close();
+      expect(await store.partLength('large-transfer'), 2 * chunk.length);
+    },
+  );
 
   test('bounded transient failures preserve partial bytes for Retry', () async {
     final transport = _AlwaysClosingTransport();
@@ -1030,6 +1065,10 @@ void main() {
     final restored = fixture.state.records.single;
     expect(restored.status, LocalDownloadStatus.failed);
     expect(restored.failureMessage, contains('interrupted'));
+    expect(
+      restored.failureDetail,
+      'The app closed before this transfer completed.',
+    );
     expect(restored.bytesReceived, 3);
     expect(await store.partLength(stale.id), 3);
 

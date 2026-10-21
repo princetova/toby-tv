@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import {
   MUX_INGESTION_GATEWAY,
@@ -32,6 +32,8 @@ export interface CreateDownloadSessionRequest {
 
 @Injectable()
 export class DownloadService {
+  private readonly logger = new Logger(DownloadService.name);
+
   constructor(
     @Inject(DOWNLOAD_REPOSITORY)
     private readonly repository: DownloadRepository,
@@ -72,6 +74,9 @@ export class DownloadService {
       );
       rendition = renditions.find((value) => value.resolution === resolution);
     } catch {
+      this.logger.warn(
+        `Download rendition lookup failed; requested=${resolution}.`,
+      );
       throw this.unavailable(503);
     }
 
@@ -81,8 +86,14 @@ export class DownloadService {
           content.muxAssetId,
           resolution,
         );
+        this.logger.log(
+          `Download rendition requested; requested=${resolution}; state=preparing.`,
+        );
         return this.preparing(input.quality, content.mediaVersion);
       } catch {
+        this.logger.warn(
+          `Download rendition creation did not complete; requested=${resolution}; refetching.`,
+        );
         rendition = await this.refetchAfterCreationRace(content, resolution);
       }
     }
@@ -124,6 +135,9 @@ export class DownloadService {
     rendition: MuxStaticRendition,
     now: Date,
   ): Promise<DownloadSession> {
+    this.logger.log(
+      `Download rendition resolved; requested=${quality}; state=${rendition.state}.`,
+    );
     switch (rendition.state) {
       case 'preparing':
         return this.preparing(quality, content.mediaVersion);

@@ -25,6 +25,7 @@ import type {
   HomeDiscovery,
   ListInput,
   MyListItem,
+  ProfileEntryMovie,
   SaveProgressInput,
   SearchInput,
 } from '../domain/discovery.models.js';
@@ -62,6 +63,12 @@ const titleSelect = {
   genres: {
     select: { genre: { select: { name: true, slug: true } } },
   },
+} satisfies Prisma.CatalogueTitleSelect;
+
+const profileEntryTitleSelect = {
+  ...titleSelect,
+  publishedAt: true,
+  createdAt: true,
 } satisfies Prisma.CatalogueTitleSelect;
 
 const episodeSelect = {
@@ -139,6 +146,38 @@ function publicationWindow(now: Date) {
     ],
   };
 }
+
+/**
+ * Only films with an actual poster source qualify for Profile Entry. The
+ * custom-artwork branch is important: custom posters override legacy
+ * `posterRef` values at read time.
+ */
+export function profileEntryMovieVisibility(
+  now: Date,
+): Prisma.CatalogueTitleWhereInput {
+  return {
+    kind: 'MOVIE',
+    AND: [
+      viewerTitleVisibility(now),
+      {
+        OR: [
+          { posterRef: { not: '' } },
+          {
+            customArtwork: {
+              some: { type: 'POSTER', publicRef: { not: '' } },
+            },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+export const profileEntryMovieOrder: Prisma.CatalogueTitleOrderByWithRelationInput[] = [
+  { publishedAt: 'desc' },
+  { createdAt: 'desc' },
+  { id: 'desc' },
+];
 
 function mapTitle(
   row: TitleRow,
@@ -231,6 +270,23 @@ function mapProgress(
   };
 }
 
+/**
+ * A Series is one continuing viewer journey on Home. Progress is still stored
+ * per episode (`episode:<id>`); this only chooses the most recently watched
+ * viewer-visible episode as the Series card target.
+ */
+export function collapseSeriesContinueWatching(
+  items: readonly ContinueWatchingItem[],
+): ContinueWatchingItem[] {
+  const seenSeries = new Set<string>();
+  return items.filter((item) => {
+    if (item.title.kind !== 'SERIES' || item.episode === null) return true;
+    if (seenSeries.has(item.title.id)) return false;
+    seenSeries.add(item.title.id);
+    return true;
+  });
+}
+
 @Injectable()
 export class PrismaDiscoveryRepository implements DiscoveryRepository {
   constructor(
@@ -283,7 +339,10 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
         this.prisma.watchProgress.findMany({
           where: this.continueWatchingWhere(profile.id, now),
           orderBy: [{ lastWatchedAt: 'desc' }, { id: 'asc' }],
-          take: 10,
+          // Multiple episode rows can represent one Series journey. Fetch a
+          // small deterministic overage before collapsing those rows so Home
+          // still has room for other recent movies or Series.
+          take: 31,
           select: progressSelect,
         }),
       ]);
@@ -304,11 +363,30 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
       featured: featured
         ? mapTitle(featured, this.muxSigner, this.config, now)
         : null,
-      continueWatching: progress.map((row) =>
-        mapProgress(row, this.muxSigner, this.config, now),
-      ),
+      continueWatching: collapseSeriesContinueWatching(
+        progress.map((row) => mapProgress(row, this.muxSigner, this.config, now)),
+      ).slice(0, 10),
       rails,
     };
+  }
+
+  async profileEntryMovies(now: Date): Promise<readonly ProfileEntryMovie[]> {
+    // Fetch an intentional overage. A legacy dynamic artwork reference can
+    // still fail to resolve (for example while signing is unavailable), and
+    // that must not make a Series or an unusable Movie fill the top three.
+    const rows = await this.prisma.catalogueTitle.findMany({
+      where: profileEntryMovieVisibility(now),
+      orderBy: profileEntryMovieOrder,
+      take: 12,
+      select: profileEntryTitleSelect,
+    });
+    return rows
+      .map((row) => ({
+        ...mapTitle(row, this.muxSigner, this.config, now),
+        publishedAt: row.publishedAt!,
+      }))
+      .filter((movie) => movie.posterRef !== null)
+      .slice(0, 3);
   }
 
   async search(
@@ -433,6 +511,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
   ): Promise<DiscoveryPage<ContinueWatchingItem>> {
     const profile = await this.findProfile(input.firebaseUid);
     if (!profile) return { items: [], hasMore: false };
+    const rawLimit = input.limit * 3 + 1;
     const rows = await this.prisma.watchProgress.findMany({
       where: {
         AND: [
@@ -451,16 +530,18 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
         ],
       },
       orderBy: [{ lastWatchedAt: 'desc' }, { id: 'asc' }],
-      take: input.limit + 1,
+      // A viewer may have progress for several episodes of one Series. Fetch
+      // a small deterministic overage so collapsing those rows still returns
+      // a useful page of distinct Series/movie journeys.
+      take: rawLimit,
       select: progressSelect,
     });
+    const items = collapseSeriesContinueWatching(
+      rows.map((row) => mapProgress(row, this.muxSigner, this.config, input.now)),
+    );
     return {
-      items: rows
-        .slice(0, input.limit)
-        .map((row) =>
-          mapProgress(row, this.muxSigner, this.config, input.now),
-        ),
-      hasMore: rows.length > input.limit,
+      items: items.slice(0, input.limit),
+      hasMore: items.length > input.limit || rows.length === rawLimit,
     };
   }
 

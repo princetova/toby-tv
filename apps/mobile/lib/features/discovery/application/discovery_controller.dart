@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,6 +7,7 @@ import '../../auth/application/auth_controller.dart';
 import '../../catalogue/domain/catalogue_models.dart';
 import '../data/discovery_repository.dart';
 import '../domain/discovery_models.dart';
+import 'home_discovery_cache.dart';
 
 final discoveryRepositoryProvider = Provider<DiscoveryRepository>(
   (ref) => HttpDiscoveryRepository(
@@ -17,30 +19,73 @@ final discoveryRepositoryProvider = Provider<DiscoveryRepository>(
 final homeDiscoveryProvider =
     AsyncNotifierProvider<HomeDiscoveryController, HomeDiscovery>(
       HomeDiscoveryController.new,
+      retry: (_, _) => null,
     );
+
+/// Kept distinct from Home: Profile Entry has a narrow server contract for
+/// the newest three eligible movies, rather than borrowing a mixed rail.
+final profileEntryMoviesProvider = FutureProvider<List<CatalogueTitle>>(
+  (ref) => ref.watch(discoveryRepositoryProvider).profileEntryMovies(),
+);
 
 const _homeContinueWatchingLimit = 10;
 
 class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
   late DiscoveryRepository _repository;
+  late HomeDiscoveryCache _cache;
   Future<HomeDiscovery>? _activeHomeRequest;
   final Map<String, Future<void>> _activeMyListMutations = {};
 
   @override
   Future<HomeDiscovery> build() async {
     _repository = ref.read(discoveryRepositoryProvider);
-    return _loadHome();
+    _cache = ref.read(homeDiscoveryCacheProvider);
+    final cached = await _cache.read();
+    if (cached != null) {
+      developer.log('cache hit=true', name: 'TOBY TV discovery');
+      // Return usable Home content first. The refresh intentionally continues
+      // in the background so a transient network timeout never replaces a
+      // returning viewer's catalogue with the full-screen error state.
+      unawaited(_refreshFromCached(cached));
+      return cached;
+    }
+    developer.log('cache hit=false', name: 'TOBY TV discovery');
+    try {
+      return await _loadAndPersistHome();
+    } catch (error) {
+      _logHomeFailure(error, cacheAvailable: false);
+      rethrow;
+    }
   }
 
-  Future<void> retry() async {
+  Future<void> retry() => _refresh();
+
+  /// Revalidates the shared discovery cache without replacing usable content
+  /// with an error state. Profile Entry uses this before Home has opened.
+  Future<void> refreshQuietly() => _refresh();
+
+  Future<void> _refresh() async {
     final previous = state.value;
     if (previous == null) state = const AsyncLoading();
     try {
-      state = AsyncData(await _loadHome());
+      state = AsyncData(await _loadAndPersistHome());
     } catch (error, stackTrace) {
+      _logHomeFailure(error, cacheAvailable: previous != null);
       state = previous == null
           ? AsyncError(error, stackTrace)
           : AsyncData(previous);
+    }
+  }
+
+  Future<void> _refreshFromCached(HomeDiscovery cached) async {
+    try {
+      final refreshed = await _loadAndPersistHome();
+      state = AsyncData(refreshed);
+    } catch (error) {
+      _logHomeFailure(error, cacheAvailable: true);
+      // A persisted Home snapshot remains the user-visible source of truth
+      // until a newer response has fully arrived.
+      state = AsyncData(cached);
     }
   }
 
@@ -101,6 +146,31 @@ class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
     });
     _activeHomeRequest = request;
     return request;
+  }
+
+  Future<HomeDiscovery> _loadAndPersistHome() async {
+    final home = await _loadHome();
+    unawaited(_persistHome(home));
+    return home;
+  }
+
+  Future<void> _persistHome(HomeDiscovery home) async {
+    try {
+      await _cache.write(home);
+    } on Object catch (error) {
+      developer.log(
+        'cache write failure=${error.runtimeType}',
+        name: 'TOBY TV discovery',
+      );
+    }
+  }
+
+  void _logHomeFailure(Object error, {required bool cacheAvailable}) {
+    developer.log(
+      'failure=${classifyDiscoveryFailure(error).name}; '
+      'cache available=$cacheAvailable',
+      name: 'TOBY TV discovery',
+    );
   }
 
   Future<void> toggleMyList(CatalogueTitle title) {

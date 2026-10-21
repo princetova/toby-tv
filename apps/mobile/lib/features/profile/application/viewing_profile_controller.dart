@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -66,8 +67,11 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
         message: 'Sign in to view your profile.',
       );
     }
+    _authLog('profile/session sync started');
     if (auth.isOffline) {
-      return _readCachedProfile(auth);
+      final profile = await _readCachedProfile(auth);
+      _authLog('profile/session sync success');
+      return profile;
     }
     final cached = await _offlineCache.read();
     if (auth.firebaseUid != null &&
@@ -79,17 +83,33 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
           if (ref.mounted) await refreshPresentation();
         }),
       );
+      _authLog('profile/session sync success');
       return cached!.profile!;
     }
     try {
       final profile = await _repository.get();
       await _cacheProfile(auth, profile);
+      _authLog('profile/session sync success');
       return profile;
     } on AuthApiException catch (error) {
       if (_isNetworkFailure(error)) {
-        return _readCachedProfile(auth);
+        try {
+          final profile = await _readCachedProfile(auth);
+          _authLog('profile/session sync success');
+          return profile;
+        } catch (cacheError) {
+          _authLog(
+            'failure phase=profile_session_sync; type=${_failureType(cacheError)}',
+          );
+          rethrow;
+        }
       }
-      if (error.code != 'VIEWING_PROFILE_NOT_FOUND') rethrow;
+      if (error.code != 'VIEWING_PROFILE_NOT_FOUND') {
+        _authLog(
+          'failure phase=profile_session_sync; type=${_failureType(error)}',
+        );
+        rethrow;
+      }
       final name = auth.user?.displayName.trim();
       if (name == null || name.isEmpty) {
         throw const AuthApiException(
@@ -100,16 +120,30 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
       try {
         final profile = await _repository.create(name: name);
         await _cacheProfile(auth, profile);
+        _authLog('profile/session sync success');
         return profile;
       } on AuthApiException catch (createError) {
         if (createError.code == 'VIEWING_PROFILE_ALREADY_EXISTS') {
           final profile = await _repository.get();
           await _cacheProfile(auth, profile);
+          _authLog('profile/session sync success');
           return profile;
         }
         if (_isNetworkFailure(createError)) {
-          return _readCachedProfile(auth);
+          try {
+            final profile = await _readCachedProfile(auth);
+            _authLog('profile/session sync success');
+            return profile;
+          } catch (cacheError) {
+            _authLog(
+              'failure phase=profile_session_sync; type=${_failureType(cacheError)}',
+            );
+            rethrow;
+          }
         }
+        _authLog(
+          'failure phase=profile_session_sync; type=${_failureType(createError)}',
+        );
         rethrow;
       }
     }
@@ -292,7 +326,28 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
 
   bool _isNetworkFailure(AuthApiException error) => const {
     'NETWORK_ERROR',
+    'NETWORK_CONNECTION',
     'NETWORK_TIMEOUT',
     'OFFLINE',
   }.contains(error.code);
+
+  String _failureType(Object error) {
+    if (error is! AuthApiException) return 'unexpected';
+    if (error.code == 'NETWORK_TIMEOUT') return 'timeout';
+    if (error.code == 'NETWORK_CONNECTION' || error.code == 'NETWORK_ERROR') {
+      return 'connection_failure';
+    }
+    if (error.code == 'INVALID_RESPONSE') return 'malformed_json';
+    return switch (error.statusCode) {
+      401 => 'unauthorized',
+      403 => 'forbidden',
+      429 => 'rate_limited',
+      final status? when status >= 500 => 'server_error',
+      _ => 'api_${error.code.toLowerCase()}',
+    };
+  }
+
+  void _authLog(String message) {
+    developer.log(message, name: 'TOBY TV auth');
+  }
 }

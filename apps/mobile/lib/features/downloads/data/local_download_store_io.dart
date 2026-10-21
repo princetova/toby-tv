@@ -225,15 +225,26 @@ class IoLocalDownloadStore implements LocalDownloadStore, LocalOrphanPartStore {
 }
 
 class _IoDownloadByteSink implements LocalDownloadByteSink {
+  static const _flushThresholdBytes = 256 * 1024;
+
   _IoDownloadByteSink(this._sink);
 
   final IOSink _sink;
   var _closed = false;
+  var _bufferedBytes = 0;
 
   @override
   Future<void> add(List<int> bytes) async {
     if (_closed) throw StateError('Download sink is closed.');
     _sink.add(bytes);
+    _bufferedBytes += bytes.length;
+    // IOSink.add is deliberately non-blocking. Bound the outstanding write
+    // buffer during a large Mux MP4 transfer so Android does not retain the
+    // entire response in memory before it reaches app-private storage.
+    if (_bufferedBytes >= _flushThresholdBytes) {
+      await _sink.flush();
+      _bufferedBytes = 0;
+    }
   }
 
   @override

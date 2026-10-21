@@ -34,11 +34,22 @@ class MyListScreen extends ConsumerWidget {
                   AppSpacing.screenHorizontal,
                   AppSpacing.medium,
                 ),
-                child: Text(
-                  'My List',
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'My List',
+                      style: Theme.of(context).textTheme.headlineMedium
+                          ?.copyWith(fontWeight: FontWeight.w900),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Your saved movies and series',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: context.tobyColors.subduedText,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Expanded(child: _body(context, ref, list)),
@@ -54,7 +65,7 @@ class MyListScreen extends ConsumerWidget {
     WidgetRef ref,
     AsyncValue<PagedDiscoveryState<MyListItem>> list,
   ) => list.when(
-    loading: () => const DiscoveryLoadingState(label: 'Loading My List'),
+    loading: () => const _MyListLoadingState(),
     error: (_, _) => DiscoveryMessageState(
       title: 'My List is offline',
       message: 'Your saved titles are safe. Check your connection and retry.',
@@ -68,7 +79,12 @@ class MyListScreen extends ConsumerWidget {
       }
       return LayoutBuilder(
         builder: (context, constraints) {
-          final columns = constraints.maxWidth >= 700 ? 5 : 3;
+          final columns = switch (constraints.maxWidth) {
+            >= 1180 => 6,
+            >= 900 => 5,
+            >= 620 => 4,
+            _ => 3,
+          };
           return GridView.builder(
             key: const ValueKey('my-list-grid'),
             padding: const EdgeInsets.fromLTRB(
@@ -190,7 +206,7 @@ class _MyListEmptyState extends StatelessWidget {
                       ),
                       const SizedBox(height: 24),
                       Text(
-                        'Your next favourites live here',
+                        'Your list is empty',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.w900,
@@ -198,7 +214,7 @@ class _MyListEmptyState extends StatelessWidget {
                       ),
                       const SizedBox(height: 9),
                       Text(
-                        'Save movies and series as you explore. They’ll be ready whenever you come back.',
+                        'Save movies and series to find them here.',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: context.tobyColors.subduedText,
@@ -209,7 +225,7 @@ class _MyListEmptyState extends StatelessWidget {
                       FilledButton.icon(
                         onPressed: onExplore,
                         icon: const Icon(Icons.explore_outlined),
-                        label: const Text('Explore TOBY TV'),
+                        label: const Text('Browse titles'),
                       ),
                     ],
                   ),
@@ -221,4 +237,42 @@ class _MyListEmptyState extends StatelessWidget {
       ),
     );
   }
+}
+
+class _MyListLoadingState extends StatelessWidget {
+  const _MyListLoadingState();
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final columns = switch (constraints.maxWidth) {
+        >= 1180 => 6,
+        >= 900 => 5,
+        >= 620 => 4,
+        _ => 3,
+      };
+      return GridView.builder(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.screenHorizontal,
+          0,
+          AppSpacing.screenHorizontal,
+          110,
+        ),
+        semanticChildCount: 0,
+        itemCount: columns * 2,
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          crossAxisSpacing: 9,
+          mainAxisSpacing: 12,
+          childAspectRatio: 0.56,
+        ),
+        itemBuilder: (_, _) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: context.tobyColors.elevatedSurface,
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      );
+    },
+  );
 }
