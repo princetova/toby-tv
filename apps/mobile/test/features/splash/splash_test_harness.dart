@@ -2,11 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/features/splash/presentation/splash_screen.dart';
 
-Widget splashHarness({VoidCallback? onCompleted, bool reducedMotion = false}) {
+Widget splashHarness({
+  VoidCallback? onCompleted,
+  bool reducedMotion = false,
+  bool disableTimeline = false,
+  Widget? testOnlyContent,
+}) {
   return MaterialApp(
     home: MediaQuery(
       data: MediaQueryData(disableAnimations: reducedMotion),
-      child: SplashScreen(onCompleted: onCompleted ?? () {}),
+      child: SplashScreen(
+        onCompleted: onCompleted ?? () {},
+        testOnlyDisableTimeline: disableTimeline,
+        testOnlyContent: testOnlyContent,
+      ),
     ),
   );
 }

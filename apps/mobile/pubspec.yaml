@@ -33,6 +33,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/toby_tv_monogram2.png
-    - assets/video/toby_cinematic_light_passage.mp4
     - assets/images/auth/
     - assets/images/onboarding/

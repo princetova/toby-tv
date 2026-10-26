@@ -1,68 +1,80 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:toby_tv/features/splash/presentation/widgets/toby_tv_strip_ident.dart';
 import 'package:toby_tv/features/splash/splash_timeline.dart';
 
 void main() {
-  test('metallic T cinematic ident stays concise', () {
+  test('Blue Aperture durations stay inside the release target', () {
     expect(
       SplashTimeline.studioIdentDuration,
-      const Duration(milliseconds: 4000),
+      const Duration(milliseconds: 3200),
     );
     expect(
       SplashTimeline.reducedMotionIdentDuration,
-      const Duration(milliseconds: 700),
+      const Duration(milliseconds: 750),
+    );
+    expect(
+      SplashTimeline.normalFailsafeDuration,
+      greaterThan(SplashTimeline.studioIdentDuration),
+    );
+    expect(
+      SplashTimeline.normalFailsafeDuration,
+      lessThanOrEqualTo(const Duration(seconds: 4)),
     );
   });
 
-  test('T overlaps filament birth, bundle, expansion, video, and handoff', () {
-    final birthMidpoint =
-        (SplashTimeline.logoHoldEnd + SplashTimeline.filamentBirthEnd) / 2;
-    final dissolveMidpoint =
-        (SplashTimeline.filamentBirthEnd + SplashTimeline.dissolveEnd) / 2;
-    final expansionMidpoint =
-        (SplashTimeline.centralBundleEnd + SplashTimeline.expansionEnd) / 2;
+  test('root timeline reaches every Blue Aperture phase in order', () {
+    expect(SplashTimeline.bladesAt(0), 0);
+    expect(SplashTimeline.bladesAt(SplashTimeline.bladesStart), 0);
+    expect(SplashTimeline.bladesAt(.18), inExclusiveRange(0, 1));
+    expect(SplashTimeline.bladesAt(SplashTimeline.bladesEnd), 1);
 
-    expect(SplashTimeline.logoEntranceAt(0), 0);
-    expect(SplashTimeline.logoEntranceAt(SplashTimeline.logoEntranceEnd), 1);
-    expect(SplashTimeline.filamentBirthAt(SplashTimeline.logoHoldEnd), 0);
+    expect(SplashTimeline.apertureIgnitionAt(SplashTimeline.apertureStart), 0);
+    expect(SplashTimeline.apertureWidthAt(.36), greaterThan(0));
+    expect(SplashTimeline.apertureOpacityAt(.44), greaterThan(0));
+    expect(SplashTimeline.apertureWidthAt(SplashTimeline.apertureEnd), 0);
+
     expect(
-      SplashTimeline.filamentBirthAt(birthMidpoint),
-      inExclusiveRange(0, 1),
+      SplashTimeline.wordmarkGlyphProgressAt(SplashTimeline.wordmarkStart, 0),
+      0,
     );
     expect(
-      SplashTimeline.dissolutionAt(SplashTimeline.filamentBirthEnd),
-      inExclusiveRange(0, 1),
+      SplashTimeline.wordmarkGlyphProgressAt(
+        SplashTimeline.wordmarkSettleEnd,
+        SplashTimeline.wordmarkGlyphCount - 1,
+      ),
+      1,
+    );
+
+    expect(SplashTimeline.signatureTravelAt(SplashTimeline.signatureStart), 0);
+    expect(
+      SplashTimeline.signatureTravelAt(SplashTimeline.signatureTravelEnd),
+      1,
     );
     expect(
-      SplashTimeline.dissolutionAt(dissolveMidpoint),
-      inExclusiveRange(0, 1),
-    );
-    expect(SplashTimeline.centralBundleAt(SplashTimeline.dissolveEnd), 0);
-    expect(SplashTimeline.expansionAt(SplashTimeline.centralBundleEnd), 0);
-    expect(
-      SplashTimeline.expansionAt(expansionMidpoint),
-      inExclusiveRange(0, 1),
+      SplashTimeline.signatureContractionAt(SplashTimeline.signatureEnd),
+      1,
     );
     expect(
-      SplashTimeline.videoOpacityAt(SplashTimeline.dissolveEnd),
-      inExclusiveRange(0, 1),
-    );
-    expect(
-      SplashTimeline.videoPrerollStart,
-      lessThan(SplashTimeline.dissolveEnd - 0.0125),
-    );
-    expect(
-      SplashTimeline.videoOpacityAt(SplashTimeline.videoFadeInEnd),
-      closeTo(1, 0.001),
+      SplashTimeline.finalHoldEnd - SplashTimeline.finalHoldStart,
+      closeTo(500 / SplashTimeline.studioIdentMilliseconds, .0001),
     );
     expect(SplashTimeline.handoffAt(SplashTimeline.handoffStart), 0);
     expect(SplashTimeline.handoffAt(1), 1);
   });
 
-  test(
-    'filament model stays dense enough to avoid a panel-like transition',
-    () {
-      expect(TobyTvStripIdent.filamentCount, inInclusiveRange(80, 120));
-    },
-  );
+  test('wordmark glyphs condense in an overlapping left-to-right wave', () {
+    expect(SplashTimeline.wordmarkGlyphCount, 6);
+    for (var index = 1; index < SplashTimeline.wordmarkGlyphCount; index++) {
+      expect(
+        SplashTimeline.wordmarkGlyphStartAt(index),
+        greaterThan(SplashTimeline.wordmarkGlyphStartAt(index - 1)),
+      );
+      expect(
+        SplashTimeline.wordmarkGlyphStartAt(index),
+        lessThan(
+          SplashTimeline.wordmarkGlyphStartAt(index - 1) +
+              SplashTimeline.wordmarkGlyphDuration,
+        ),
+      );
+    }
+  });
 }
