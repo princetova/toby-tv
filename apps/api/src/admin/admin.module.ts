@@ -25,6 +25,8 @@ import { MoodVibesModule } from '../mood-vibes/mood-vibes.module.js';
 import { AdminMoodVibesController } from './presentation/admin-mood-vibes.controller.js';
 import { AdminSeriesController } from './presentation/admin-series.controller.js';
 import { SeriesAdminService } from './application/series-admin.service.js';
+import { AdminUsersService } from './application/admin-users.service.js';
+import { AdminUsersController } from './presentation/admin-users.controller.js';
 
 @Module({
   imports: [AuthModule, MicroReviewsModule, MoodVibesModule],
@@ -38,6 +40,7 @@ import { SeriesAdminService } from './application/series-admin.service.js';
     AdminMicroReviewTagsController,
     AdminMoodVibesController,
     AdminSeriesController,
+    AdminUsersController,
   ],
   providers: [
     CommentReportsService,
@@ -46,6 +49,7 @@ import { SeriesAdminService } from './application/series-admin.service.js';
     MediaIngestionService,
     CaptionTrackService,
     SeriesAdminService,
+    AdminUsersService,
     AdminGuard,
     MuxWebhookVerifier,
     HttpMuxIngestionGateway,

@@ -14,6 +14,7 @@ import 'comment_reports_screen.dart';
 import '../../notifications/presentation/announcement_dialog.dart';
 import '../../micro_reviews/presentation/admin_micro_review_tags_screen.dart';
 import '../../mood_vibes/presentation/admin_mood_vibes_screen.dart';
+import 'admin_users_screen.dart';
 
 class AdminDashboardScreen extends ConsumerStatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -86,6 +87,14 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
               style: const TextStyle(fontWeight: FontWeight.w800),
             ),
             actions: [
+              IconButton(
+                key: const ValueKey('admin-users-entry'),
+                tooltip: 'Users and audience',
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const AdminUsersScreen()),
+                ),
+                icon: const Icon(Icons.groups_2_outlined),
+              ),
               if (dashboard.asData?.value.role == AdminRole.superAdmin)
                 IconButton(
                   key: const ValueKey('admin-publish-announcement'),

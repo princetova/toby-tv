@@ -3,11 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
 import 'package:toby_tv/features/admin/application/admin_controller.dart';
+import 'package:toby_tv/features/admin/application/admin_users_controller.dart';
 import 'package:toby_tv/features/admin/data/admin_repository.dart';
+import 'package:toby_tv/features/admin/data/admin_users_repository.dart';
 import 'package:toby_tv/features/admin/domain/admin_models.dart';
+import 'package:toby_tv/features/admin/domain/admin_users_models.dart';
 import 'package:toby_tv/features/admin/presentation/admin_create_title_screen.dart';
 import 'package:toby_tv/features/admin/presentation/admin_dashboard_screen.dart';
 import 'package:toby_tv/features/admin/presentation/admin_title_editor_screen.dart';
+import 'package:toby_tv/features/admin/presentation/admin_users_screen.dart';
 import 'package:toby_tv/features/profile/presentation/more_sheet.dart';
 import 'package:toby_tv/features/mood_vibes/application/mood_vibe_controller.dart';
 import 'package:toby_tv/features/mood_vibes/data/mood_vibe_repository.dart';
@@ -228,6 +232,19 @@ void main() {
     expect(find.byType(AdminMoodVibesScreen), findsOneWidget);
     expect(find.text('Rainy Night'), findsOneWidget);
   });
+
+  testWidgets('administrator can open the privacy-safe audience directory', (
+    tester,
+  ) async {
+    await _pumpDashboard(tester);
+
+    await tester.tap(find.byKey(const ValueKey('admin-users-entry')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AdminUsersScreen), findsOneWidget);
+    expect(find.text('Registered accounts'), findsOneWidget);
+    expect(find.text('Audience Tester'), findsOneWidget);
+  });
 }
 
 Future<void> _pumpDashboard(
@@ -241,6 +258,9 @@ Future<void> _pumpDashboard(
         adminRepositoryProvider.overrideWithValue(
           repository ?? _FakeAdminRepository(),
         ),
+        adminUsersRepositoryProvider.overrideWithValue(
+          _DashboardAdminUsersRepository(),
+        ),
         moodVibeRepositoryProvider.overrideWithValue(
           _DashboardMoodVibeRepository(),
         ),
@@ -253,6 +273,29 @@ Future<void> _pumpDashboard(
     ),
   );
   await tester.pumpAndSettle();
+}
+
+class _DashboardAdminUsersRepository implements AdminUsersRepository {
+  @override
+  Future<AdminUsersSummary> summary() async =>
+      const AdminUsersSummary(registeredAccounts: 1, viewingProfiles: 1);
+
+  @override
+  Future<AdminUsersPage> users({
+    String? query,
+    String? cursor,
+    int limit = 20,
+  }) async => AdminUsersPage(
+    items: [
+      AdminUserProfile(
+        id: 'audience-profile',
+        profileName: 'Audience Tester',
+        createdAt: DateTime.utc(2026, 10, 26),
+        status: 'ACTIVE',
+      ),
+    ],
+    nextCursor: null,
+  );
 }
 
 class _DashboardMoodVibeRepository implements MoodVibeRepository {
