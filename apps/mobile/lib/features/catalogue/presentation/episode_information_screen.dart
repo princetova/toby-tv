@@ -383,7 +383,7 @@ class _EpisodeActions extends StatelessWidget {
   final String seriesId;
   final ContinueWatchingItem? progress;
   final EpisodeShareAction shareAction;
-  final VoidCallback onPlay;
+  final Future<void> Function() onPlay;
 
   @override
   Widget build(BuildContext context) {
@@ -410,12 +410,7 @@ class _EpisodeActions extends StatelessWidget {
           const SizedBox(height: AppSpacing.compact),
         ],
         if (episode.playbackAvailable)
-          TobyPrimaryButton(
-            key: const ValueKey('episode-details-play'),
-            label: resume ? 'Resume' : 'Play',
-            fullWidth: true,
-            onPressed: onPlay,
-          )
+          _EpisodePlayAction(resume: resume, onPlay: onPlay)
         else if (episode.isAvailable)
           Text(
             'This episode is still processing.',
@@ -471,6 +466,38 @@ class _EpisodeActions extends StatelessWidget {
   }
 }
 
+class _EpisodePlayAction extends StatefulWidget {
+  const _EpisodePlayAction({required this.resume, required this.onPlay});
+
+  final bool resume;
+  final Future<void> Function() onPlay;
+
+  @override
+  State<_EpisodePlayAction> createState() => _EpisodePlayActionState();
+}
+
+class _EpisodePlayActionState extends State<_EpisodePlayAction> {
+  bool _opening = false;
+
+  Future<void> _open() async {
+    if (_opening) return;
+    setState(() => _opening = true);
+    try {
+      await widget.onPlay();
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => TobyPrimaryButton(
+    key: const ValueKey('episode-details-play'),
+    label: widget.resume ? 'Resume' : 'Play',
+    fullWidth: true,
+    onPressed: _opening ? null : _open,
+  );
+}
+
 class _EpisodeProgress extends StatelessWidget {
   const _EpisodeProgress({required this.progress});
   final ContinueWatchingItem progress;
@@ -513,7 +540,7 @@ class _EpisodeCompletion extends StatelessWidget {
   );
 }
 
-class _EpisodeNavigation extends StatelessWidget {
+class _EpisodeNavigation extends StatefulWidget {
   const _EpisodeNavigation({
     required this.target,
     required this.navigator,
@@ -527,8 +554,31 @@ class _EpisodeNavigation extends StatelessWidget {
   final EpisodeShareAction shareAction;
 
   @override
+  State<_EpisodeNavigation> createState() => _EpisodeNavigationState();
+}
+
+class _EpisodeNavigationState extends State<_EpisodeNavigation> {
+  late Future<EpisodePlaybackNeighbors> _neighbors;
+
+  @override
+  void initState() {
+    super.initState();
+    _neighbors = widget.navigator.neighborsFor(widget.target);
+  }
+
+  @override
+  void didUpdateWidget(covariant _EpisodeNavigation oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.target.seriesId != widget.target.seriesId ||
+        oldWidget.target.seriesSlug != widget.target.seriesSlug ||
+        oldWidget.target.episode.id != widget.target.episode.id) {
+      _neighbors = widget.navigator.neighborsFor(widget.target);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) => FutureBuilder<EpisodePlaybackNeighbors>(
-    future: navigator.neighborsFor(target),
+    future: _neighbors,
     builder: (context, snapshot) {
       final neighbors = snapshot.data;
       if (neighbors == null ||
@@ -579,8 +629,8 @@ class _EpisodeNavigation extends StatelessWidget {
           seriesSlug: next.seriesSlug,
           seasonNumber: next.episode.seasonNumber,
           episodeNumber: next.episode.episodeNumber,
-          driverFactory: driverFactory,
-          shareAction: shareAction,
+          driverFactory: widget.driverFactory,
+          shareAction: widget.shareAction,
         ),
       ),
     );

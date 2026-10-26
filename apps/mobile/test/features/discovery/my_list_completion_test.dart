@@ -270,6 +270,7 @@ Widget _app(
 }) => ProviderScope(
   key: UniqueKey(),
   overrides: [
+    homeDiscoveryOwnerProvider.overrideWithValue('test-account'),
     discoveryRepositoryProvider.overrideWithValue(repository),
     if (catalogue != null)
       catalogueRepositoryProvider.overrideWithValue(catalogue),

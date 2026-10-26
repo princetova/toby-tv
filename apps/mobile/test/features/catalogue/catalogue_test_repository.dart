@@ -91,6 +91,7 @@ const atlasEpisodes = [
     synopsis: 'The crew discovers an impossible map.',
     runtimeMinutes: 45,
     isAvailable: true,
+    playbackAvailable: true,
   ),
   CatalogueEpisode(
     id: 'episode-2',
@@ -100,6 +101,7 @@ const atlasEpisodes = [
     synopsis: 'A horizon appears inside the archive.',
     runtimeMinutes: 46,
     isAvailable: true,
+    playbackAvailable: true,
   ),
   CatalogueEpisode(
     id: 'episode-3',
@@ -109,6 +111,7 @@ const atlasEpisodes = [
     synopsis: 'A field of signals changes the station.',
     runtimeMinutes: 47,
     isAvailable: true,
+    playbackAvailable: true,
   ),
 ];
 
@@ -126,6 +129,7 @@ class FakeCatalogueRepository implements CatalogueRepository {
     this.seasonsGate,
     this.episodesGate,
     this.episodeGate,
+    this.episodeItems = atlasEpisodes,
   });
 
   final List<CatalogueTitle> items;
@@ -140,6 +144,7 @@ class FakeCatalogueRepository implements CatalogueRepository {
   Completer<void>? seasonsGate;
   Completer<void>? episodesGate;
   Completer<void>? episodeGate;
+  final List<CatalogueEpisode> episodeItems;
   int browseCalls = 0;
   int movieCalls = 0;
   int seriesCalls = 0;
@@ -215,7 +220,7 @@ class FakeCatalogueRepository implements CatalogueRepository {
     );
     await episodesGate?.future;
     if (failEpisodes) throw StateError('offline');
-    return atlasEpisodes
+    return episodeItems
         .where((episode) => episode.seasonNumber == seasonNumber)
         .toList();
   }
@@ -233,7 +238,7 @@ class FakeCatalogueRepository implements CatalogueRepository {
     );
     await episodeGate?.future;
     if (failEpisode) throw StateError('offline');
-    return atlasEpisodes.firstWhere(
+    return episodeItems.firstWhere(
       (episode) =>
           episode.seasonNumber == seasonNumber &&
           episode.episodeNumber == episodeNumber,

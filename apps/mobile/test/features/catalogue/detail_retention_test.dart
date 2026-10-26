@@ -8,8 +8,10 @@ import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart
 import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dart';
 import 'package:toby_tv/features/catalogue/presentation/series_details_screen.dart';
 import 'package:toby_tv/features/comments/application/comment_controller.dart';
+import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 
 import '../comments/comment_test_repository.dart';
+import '../discovery/discovery_test_repository.dart';
 import 'catalogue_test_repository.dart';
 
 void main() {
@@ -198,6 +200,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('open-series')));
     await tester.pumpAndSettle();
     expect(repository.episodeListCalls, {1: 1});
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -520));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('season-selector')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('season-option-2')));
@@ -212,7 +216,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('open-series')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));
-    expect(find.textContaining('Season 2:'), findsOneWidget);
+    expect(find.text('Season 2'), findsOneWidget);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -520));
     await tester.pumpAndSettle();
     expect(find.text('1. Signal Garden'), findsOneWidget);
@@ -265,6 +269,8 @@ Widget _app(FakeCatalogueRepository repository) => ProviderScope(
   overrides: [
     catalogueRepositoryProvider.overrideWithValue(repository),
     commentRepositoryProvider.overrideWithValue(FakeCommentRepository()),
+    homeDiscoveryOwnerProvider.overrideWithValue('test-account'),
+    discoveryRepositoryProvider.overrideWithValue(FakeDiscoveryRepository()),
   ],
   child: MaterialApp(theme: AppTheme.dark, home: const _DetailsLauncher()),
 );

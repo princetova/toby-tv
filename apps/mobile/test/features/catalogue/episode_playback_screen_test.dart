@@ -10,6 +10,7 @@ import 'package:toby_tv/features/catalogue/presentation/movie_player_screen.dart
 import 'package:toby_tv/features/comments/application/comment_controller.dart';
 import 'package:toby_tv/features/comments/domain/comment_models.dart';
 import 'package:toby_tv/features/comments/presentation/movie_comments_section.dart';
+import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 import 'package:toby_tv/features/playback/application/playback_session_controller.dart';
 import 'package:toby_tv/features/playback/data/playback_session_repository.dart';
 import 'package:toby_tv/features/playback/domain/playback_diagnostics.dart';
@@ -19,6 +20,7 @@ import 'package:toby_tv/features/share_cards/domain/movie_share_card_models.dart
 
 import 'catalogue_test_repository.dart';
 import '../comments/comment_test_repository.dart';
+import '../discovery/discovery_test_repository.dart';
 
 const _seriesId = 'series-id';
 const _episodeId = 'episode-id';
@@ -50,6 +52,31 @@ void main() {
       expect(driver.initializeCalls, 1);
     },
   );
+
+  testWidgets('rapid episode Play taps launch one playback route', (
+    tester,
+  ) async {
+    final playback = _RecordingPlaybackRepository();
+    await _pumpEpisode(
+      tester,
+      episode: _playableEpisode,
+      playback: playback,
+      driver: _EpisodeDriver(),
+    );
+    final playButton = tester.widget<FilledButton>(
+      find.descendant(
+        of: find.byKey(const ValueKey('episode-details-play')),
+        matching: find.byType(FilledButton),
+      ),
+    );
+
+    playButton.onPressed!();
+    playButton.onPressed!();
+    await _pumpPlayer(tester);
+
+    expect(playback.calls, [(_seriesId, _episodeId)]);
+    expect(find.byType(MoviePlayerScreen), findsOneWidget);
+  });
 
   testWidgets('an episode without ready media does not expose Play', (
     tester,
@@ -155,6 +182,30 @@ void main() {
     expect(shared?.episode.id, _episodeId);
     expect(shared?.episode.title, 'Dream');
   });
+
+  testWidgets('episode neighbor lookup is retained across parent rebuilds', (
+    tester,
+  ) async {
+    final catalogue = _EpisodeRepository(_playableEpisode);
+    await _pumpEpisode(
+      tester,
+      episode: _playableEpisode,
+      playback: _RecordingPlaybackRepository(),
+      driver: _EpisodeDriver(),
+      catalogue: catalogue,
+    );
+    expect(catalogue.seasonsCalls, 1);
+    expect(catalogue.episodeListCalls, {1: 1, 2: 1});
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(EpisodeInformationScreen)),
+    );
+    container.invalidate(seriesDetailsProvider('blue-lock'));
+    await tester.pumpAndSettle();
+
+    expect(catalogue.seasonsCalls, 1);
+    expect(catalogue.episodeListCalls, {1: 1, 2: 1});
+  });
 }
 
 Future<void> _pumpPlayer(WidgetTester tester) async {
@@ -181,6 +232,7 @@ Future<void> _pumpEpisode(
   required _EpisodeDriver driver,
   FakeCommentRepository? comments,
   EpisodeShareAction? shareAction,
+  _EpisodeRepository? catalogue,
 }) async {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -199,7 +251,12 @@ Future<void> _pumpEpisode(
     ProviderScope(
       overrides: [
         catalogueRepositoryProvider.overrideWithValue(
-          _EpisodeRepository(episode),
+          catalogue ?? _EpisodeRepository(episode),
+        ),
+        // Playback progress reconciliation uses DiscoveryRepository. Keep this
+        // widget test independent from the platform Firebase default app.
+        discoveryRepositoryProvider.overrideWithValue(
+          FakeDiscoveryRepository(),
         ),
         playbackSessionRepositoryProvider.overrideWithValue(playback),
         if (comments != null)

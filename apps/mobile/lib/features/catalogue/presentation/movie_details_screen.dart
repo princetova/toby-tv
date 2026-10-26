@@ -129,15 +129,10 @@ class MovieDetailsScreen extends ConsumerWidget {
     required bool refreshFailed,
   }) {
     final playbackAvailable = authoritative && value.playbackAvailable;
-    final playAction = TobyPrimaryButton(
-      key: const ValueKey('movie-details-play'),
-      label: !authoritative
-          ? 'Checking availability…'
-          : playbackAvailable
-          ? 'Play'
-          : 'Playback unavailable',
-      fullWidth: true,
-      onPressed: !playbackAvailable
+    final playAction = _MoviePlayAction(
+      authoritative: authoritative,
+      playbackAvailable: playbackAvailable,
+      onPlay: !playbackAvailable
           ? null
           : () => Navigator.of(context).push<void>(
               MaterialPageRoute(
@@ -205,38 +200,12 @@ class MovieDetailsScreen extends ConsumerWidget {
       child: CatalogueDetailLayout(
         title: value,
         ambientPalette: ambientPalette,
-        action: LayoutBuilder(
-          builder: (context, constraints) {
-            if (constraints.maxWidth >= 600) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: playAction),
-                  const SizedBox(width: 12),
-                  Expanded(child: downloadAction),
-                  const SizedBox(width: 12),
-                  Expanded(child: shareButton),
-                  if (myListEnabled) ...[
-                    const SizedBox(width: 12),
-                    Expanded(child: MyListActionButton(title: value)),
-                  ],
-                ],
-              );
-            }
-            return Column(
-              children: [
-                playAction,
-                const SizedBox(height: 12),
-                downloadAction,
-                const SizedBox(height: 12),
-                shareButton,
-                if (myListEnabled) ...[
-                  const SizedBox(height: 12),
-                  MyListActionButton(title: value),
-                ],
-              ],
-            );
-          },
+        cinematicMovie: true,
+        action: _MovieActionCluster(
+          playAction: playAction,
+          downloadAction: downloadAction,
+          shareAction: shareButton,
+          myListAction: myListEnabled ? MyListActionButton(title: value) : null,
         ),
         children: [
           if (!authoritative || refreshing || refreshFailed)
@@ -251,6 +220,90 @@ class MovieDetailsScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _MoviePlayAction extends StatefulWidget {
+  const _MoviePlayAction({
+    required this.authoritative,
+    required this.playbackAvailable,
+    required this.onPlay,
+  });
+
+  final bool authoritative;
+  final bool playbackAvailable;
+  final Future<void> Function()? onPlay;
+
+  @override
+  State<_MoviePlayAction> createState() => _MoviePlayActionState();
+}
+
+class _MoviePlayActionState extends State<_MoviePlayAction> {
+  bool _opening = false;
+
+  Future<void> _open() async {
+    final onPlay = widget.onPlay;
+    if (_opening || onPlay == null) return;
+    setState(() => _opening = true);
+    try {
+      await onPlay();
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => TobyPrimaryButton(
+    key: const ValueKey('movie-details-play'),
+    label: !widget.authoritative
+        ? 'Checking availability…'
+        : widget.playbackAvailable
+        ? 'Play'
+        : 'Playback unavailable',
+    fullWidth: true,
+    onPressed: widget.onPlay == null || _opening ? null : _open,
+  );
+}
+
+class _MovieActionCluster extends StatelessWidget {
+  const _MovieActionCluster({
+    required this.playAction,
+    required this.downloadAction,
+    required this.shareAction,
+    this.myListAction,
+  });
+
+  final Widget playAction;
+  final Widget downloadAction;
+  final Widget shareAction;
+  final Widget? myListAction;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final wide = constraints.maxWidth >= 620;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: wide ? 280 : double.infinity, child: playAction),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(width: wide ? 190 : 170, child: downloadAction),
+              shareAction,
+              if (myListAction != null)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 148),
+                  child: myListAction!,
+                ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
 }
 
 class _DetailsRefreshStatus extends StatelessWidget {
@@ -304,6 +357,7 @@ class ContentDownloadAction extends ConsumerStatefulWidget {
     this.runtimeMinutes,
     this.artworkRef,
     this.keyPrefix = 'movie',
+    super.key,
   });
 
   final String titleId;
