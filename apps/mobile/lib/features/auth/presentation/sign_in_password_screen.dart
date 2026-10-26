@@ -40,6 +40,7 @@ class _SignInPasswordScreenState extends ConsumerState<SignInPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _passwordController = TextEditingController();
   var _hidePassword = true;
+  var _submitting = false;
   late final AuthController _authController;
   late int _signInContextId;
 
@@ -92,26 +93,32 @@ class _SignInPasswordScreenState extends ConsumerState<SignInPasswordScreen> {
   }
 
   Future<void> _signIn() async {
+    if (_submitting) return;
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }
-    final outcome = await _authController.login(
-      email: widget.email,
-      password: _passwordController.text,
-      contextId: _signInContextId,
-    );
-    if (!mounted) return;
-    switch (outcome) {
-      case LoginOutcome.authenticated:
-        widget.onSignedIn();
-      case LoginOutcome.verificationRequired:
-        widget.onVerificationRequired(widget.email);
-      case LoginOutcome.accountSetupRequired:
-        widget.onAccountSetupRequired(widget.email);
-      case LoginOutcome.superseded:
-      case LoginOutcome.failed:
-        break;
+    setState(() => _submitting = true);
+    try {
+      final outcome = await _authController.login(
+        email: widget.email,
+        password: _passwordController.text,
+        contextId: _signInContextId,
+      );
+      if (!mounted) return;
+      switch (outcome) {
+        case LoginOutcome.authenticated:
+          widget.onSignedIn();
+        case LoginOutcome.verificationRequired:
+          widget.onVerificationRequired(widget.email);
+        case LoginOutcome.accountSetupRequired:
+          widget.onAccountSetupRequired(widget.email);
+        case LoginOutcome.superseded:
+        case LoginOutcome.failed:
+          break;
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
@@ -122,6 +129,7 @@ class _SignInPasswordScreenState extends ConsumerState<SignInPasswordScreen> {
       widget.email,
       _signInContextId,
     );
+    final isBusy = _submitting || auth.isLoading;
     return AuthScaffold(
       title: 'Enter your password',
       subtitle: '',
@@ -139,13 +147,14 @@ class _SignInPasswordScreenState extends ConsumerState<SignInPasswordScreen> {
             AuthIdentityRow(
               email: widget.email,
               onChange: _changeEmail,
-              enabled: !auth.isLoading,
+              enabled: !isBusy,
             ),
             const SizedBox(height: AppSpacing.large),
             AuthTextField(
               key: const ValueKey('sign-in-password'),
               controller: _passwordController,
               label: 'Password',
+              enabled: !isBusy,
               obscureText: _hidePassword,
               textInputAction: TextInputAction.done,
               autofillHints: const [AutofillHints.password],
@@ -153,13 +162,13 @@ class _SignInPasswordScreenState extends ConsumerState<SignInPasswordScreen> {
                   (value?.isEmpty ?? true) ? 'Enter your password.' : null,
               onToggleObscure: () =>
                   setState(() => _hidePassword = !_hidePassword),
-              onFieldSubmitted: (_) => _signIn(),
+              onFieldSubmitted: isBusy ? null : (_) => _signIn(),
             ),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
                 key: const ValueKey('forgot-password'),
-                onPressed: auth.isLoading ? null : widget.onForgotPassword,
+                onPressed: isBusy ? null : widget.onForgotPassword,
                 style: TextButton.styleFrom(
                   foregroundColor: Theme.of(context).colorScheme.primary,
                 ),
@@ -174,10 +183,10 @@ class _SignInPasswordScreenState extends ConsumerState<SignInPasswordScreen> {
             ),
             const SizedBox(height: AppSpacing.small),
             TobyPrimaryButton(
-              label: auth.isLoading ? 'Signing in…' : 'Sign In',
+              label: isBusy ? 'Signing in…' : 'Sign In',
               fullWidth: true,
               treatment: TobyPrimaryButtonTreatment.flat,
-              isLoading: auth.isLoading,
+              isLoading: isBusy,
               onPressed: _signIn,
             ),
             const SizedBox(height: 32),

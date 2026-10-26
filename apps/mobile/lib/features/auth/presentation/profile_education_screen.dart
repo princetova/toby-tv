@@ -55,51 +55,57 @@ class ProfileEducationScreen extends StatelessWidget {
                           double.infinity,
                         ),
                       ),
-                      child: IntrinsicHeight(
-                        child: Column(
-                          children: [
-                            const TobyWordmark(
-                              width: 128,
-                              alignment: Alignment.center,
-                              color: Color(0xFF13A8FF),
-                            ),
-                            SizedBox(height: compact ? 18 : 34),
-                            ProfileCinematicArtwork(
-                              size: compact ? 235 : 310,
-                              glowStrength: 0.85,
-                            ),
-                            SizedBox(height: compact ? 18 : 46),
-                            Text(
-                              'HOW YOUR PROFILE WORKS',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: colors.secondaryText,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.2,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Column(
+                            children: [
+                              const TobyWordmark(
+                                width: 128,
+                                alignment: Alignment.center,
+                                color: Color(0xFF13A8FF),
                               ),
-                            ),
-                            const SizedBox(height: 26),
-                            Text(
-                              'Your profile keeps track of what you watch and where you left off',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: colors.primaryText,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w700,
-                                height: 1.45,
+                              SizedBox(height: compact ? 18 : 34),
+                              ProfileCinematicArtwork(
+                                size: compact ? 235 : 310,
+                                glowStrength: 0.85,
                               ),
+                              SizedBox(height: compact ? 18 : 46),
+                              Text(
+                                'HOW YOUR PROFILE WORKS',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: colors.secondaryText,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                              const SizedBox(height: 26),
+                              Text(
+                                'Your profile keeps track of what you watch and where you left off',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: colors.primaryText,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              top: AppSpacing.large,
                             ),
-                            const Spacer(),
-                            const SizedBox(height: AppSpacing.large),
-                            TobyPrimaryButton(
+                            child: TobyPrimaryButton(
                               label: 'Continue',
                               fullWidth: true,
                               treatment: TobyPrimaryButtonTreatment.flat,
                               onPressed: onContinue,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

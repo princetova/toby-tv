@@ -11,6 +11,7 @@ import 'package:toby_tv/features/catalogue/presentation/catalogue_browse_screen.
 import 'package:toby_tv/features/catalogue/presentation/catalogue_home_selector.dart';
 import 'package:toby_tv/features/catalogue/presentation/categories_overlay.dart';
 import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
+import 'package:toby_tv/features/discovery/presentation/home_screen.dart';
 import 'package:toby_tv/features/foundation/presentation/foundation_screen.dart';
 import 'package:toby_tv/features/profile/application/viewing_profile_controller.dart';
 import 'package:toby_tv/features/profile/application/profile_artwork_file_store.dart';
@@ -164,6 +165,10 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 160));
     expect(find.byType(ProfileAppShell), findsOneWidget);
+    expect(
+      tester.widget<HomeScreen>(find.byType(HomeScreen)).profile.id,
+      'profile-1',
+    );
     expect(find.text('Home'), findsWidgets);
     expect(find.text('More'), findsOneWidget);
   });
@@ -245,6 +250,25 @@ void main() {
 
     expect(find.byType(ProfileAppShell), findsOneWidget);
     expect(find.byType(TobyBottomNavigation), findsOneWidget);
+  });
+
+  testWidgets('system Back from Home never reopens Profile Entry', (
+    tester,
+  ) async {
+    final controller = _ProfileController();
+    await tester.pumpWidget(_harness(controller, onSignOut: () {}));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ProfileAppShell), findsOneWidget);
+    expect(find.byType(ProfileEntryScreen), findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ProfileAppShell), findsOneWidget);
+    expect(find.byType(ProfileEntryScreen), findsNothing);
   });
 
   testWidgets(
@@ -443,14 +467,8 @@ void main() {
       await _selectShellCategory(tester, CatalogueHomeCategory.scienceFiction);
 
       expect(find.byType(TobyBottomNavigation), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('catalogue-feature-shell-science')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('catalogue-feature-shell-drama')),
-        findsNothing,
-      );
+      expect(find.text('Science Journey'), findsOneWidget);
+      expect(find.text('Drama Journey'), findsNothing);
 
       await tester.tap(_bottomDestination('Search'));
       await tester.pumpAndSettle();
@@ -580,9 +598,11 @@ void main() {
   for (final testCase in [
     (const Size(393, 852), 1.0),
     (const Size(430, 932), 1.0),
+    (const Size(320, 568), 1.0),
     (const Size(320, 640), 1.0),
     (const Size(768, 1024), 1.0),
     (const Size(393, 852), 2.0),
+    (const Size(320, 568), 2.0),
   ]) {
     testWidgets(
       '${testCase.$1} at ${testCase.$2}x keeps profile entry responsive',

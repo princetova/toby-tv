@@ -296,6 +296,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             );
           }
           return FoundationScreen(
+            key: ValueKey('foundation-${authState.firebaseUid ?? user.id}'),
             user: user,
             onSignOut: () {
               unawaited(ref.read(authControllerProvider.notifier).signOut());

@@ -252,10 +252,7 @@ void main() {
         statusCode: 401,
       );
       await f.controller.refreshPresentation();
-      expect(
-        f.container.read(viewingProfileControllerProvider).hasError,
-        isTrue,
-      );
+      expect(f.authController.state.requireValue.isAuthenticated, isFalse);
     },
   );
 
@@ -525,6 +522,8 @@ class _Auth extends AuthController {
 
   @override
   Future<AuthState> build() async => initial;
+  @override
+  Future<void> signOut() async => setAuth(const AuthState.unauthenticated());
   void setAuth(AuthState value) => state = AsyncData(value);
 }
 

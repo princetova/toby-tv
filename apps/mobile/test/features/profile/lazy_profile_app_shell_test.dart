@@ -18,6 +18,7 @@ import 'package:toby_tv/features/downloads/domain/local_download.dart';
 import 'package:toby_tv/features/notifications/application/notification_controller.dart';
 import 'package:toby_tv/features/notifications/data/notification_repository.dart';
 import 'package:toby_tv/features/notifications/domain/notification_models.dart';
+import 'package:toby_tv/features/product/application/local_preferences.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 import 'package:toby_tv/features/profile/presentation/downloads_screen.dart';
 import 'package:toby_tv/features/profile/presentation/more_sheet.dart';
@@ -329,6 +330,7 @@ Widget _app({
 }) => ProviderScope(
   overrides: [
     discoveryRepositoryProvider.overrideWithValue(repository),
+    localPreferenceStoreProvider.overrideWithValue(_MemoryPreferences()),
     catalogueControllerProvider.overrideWith(_EmptyCatalogueController.new),
     localDownloadStoreProvider.overrideWithValue(store),
     adminAccessSessionProvider.overrideWithValue((
@@ -445,4 +447,30 @@ class _CountingNotificationRepository implements NotificationRepository {
 
   @override
   Future<void> publishAnnouncement(String title, String message) async {}
+}
+
+class _MemoryPreferences implements LocalPreferenceStore {
+  final values = <String, Object>{};
+
+  @override
+  Future<bool?> getBool(String key) async => values[key] as bool?;
+
+  @override
+  Future<String?> getString(String key) async => values[key] as String?;
+
+  @override
+  Future<Set<String>> getStringSet(String key) async {
+    final value = values[key];
+    return value is Set<String> ? {...value} : <String>{};
+  }
+
+  @override
+  Future<void> setBool(String key, bool value) async => values[key] = value;
+
+  @override
+  Future<void> setString(String key, String value) async => values[key] = value;
+
+  @override
+  Future<void> setStringSet(String key, Set<String> value) async =>
+      values[key] = {...value};
 }

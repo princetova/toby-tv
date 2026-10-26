@@ -31,6 +31,15 @@ class _FoundationScreenState extends ConsumerState<FoundationScreen> {
   var _selected = false;
 
   @override
+  void didUpdateWidget(covariant FoundationScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.id != widget.user.id) {
+      // Never carry a previous account's profile selection into a new owner.
+      _selected = false;
+    }
+  }
+
+  @override
   void initState() {
     super.initState();
     // Load the durable poster snapshot while the profile/session state is

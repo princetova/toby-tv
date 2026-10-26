@@ -34,6 +34,7 @@ class _PasswordRecoveryFlowState extends ConsumerState<PasswordRecoveryFlow> {
   }
 
   Future<void> _sendResetEmail() async {
+    if (_loading) return;
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _loading = true);

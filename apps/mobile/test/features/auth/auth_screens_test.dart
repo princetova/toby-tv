@@ -102,6 +102,28 @@ void main() {
     expect(continuedEmail, 'viewer@example.com');
   });
 
+  testWidgets('Sign In Email rejects an invalid address', (tester) async {
+    final controller = _FakeAuthController();
+    String? continuedEmail;
+    await tester.pumpWidget(
+      _harness(
+        controller,
+        SignInEmailScreen(
+          onBack: () {},
+          onContinue: (email) => continuedEmail = email,
+          onCreateAccount: () {},
+        ),
+      ),
+    );
+
+    await _enter(tester, 'sign-in-email', 'not-an-email');
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+
+    expect(find.text('Enter a valid email address.'), findsOneWidget);
+    expect(continuedEmail, isNull);
+  });
+
   testWidgets('Sign In Password uses Firebase login and visibility control', (
     tester,
   ) async {
@@ -137,6 +159,74 @@ void main() {
     expect(controller.loginEmail, 'viewer@example.com');
     expect(signedIn, isTrue);
   });
+
+  testWidgets('Sign In Password requires a password before submitting', (
+    tester,
+  ) async {
+    final controller = _FakeAuthController();
+    await tester.pumpWidget(
+      _harness(
+        controller,
+        SignInPasswordScreen(
+          email: 'viewer@example.com',
+          onSignedIn: () {},
+          onVerificationRequired: (_) {},
+          onAccountSetupRequired: (_) {},
+          onChangeEmail: () {},
+          onForgotPassword: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('Sign In'));
+    await tester.pump();
+
+    expect(find.text('Enter your password.'), findsOneWidget);
+    expect(controller.loginEmail, isNull);
+  });
+
+  testWidgets(
+    'Sign In Password blocks duplicate submits and recovers from failure',
+    (tester) async {
+      final controller = _ControlledLoginController();
+      await tester.pumpWidget(
+        _harness(
+          controller,
+          SignInPasswordScreen(
+            email: 'viewer@example.com',
+            onSignedIn: () {},
+            onVerificationRequired: (_) {},
+            onAccountSetupRequired: (_) {},
+            onChangeEmail: () {},
+            onForgotPassword: () {},
+          ),
+        ),
+      );
+      await tester.pump();
+      await _enter(tester, 'sign-in-password', 'a long memorable passphrase');
+
+      await tester.tap(find.text('Sign In'));
+      await tester.tap(find.text('Sign In'));
+      await tester.pump();
+
+      expect(controller.loginRequests, 1);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+
+      controller.completeWithConnectionFailure();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('TOBY TV could not be reached. Try again shortly.'),
+        findsOneWidget,
+      );
+      expect(find.text('Sign In'), findsOneWidget);
+    },
+  );
 }
 
 Widget _harness(AuthController controller, Widget child) => ProviderScope(
@@ -198,4 +288,33 @@ class _PendingVerificationController extends _FakeAuthController {
 
   @override
   Future<bool> resendVerification() => resendResult.future;
+}
+
+class _ControlledLoginController extends _FakeAuthController {
+  final _result = Completer<LoginOutcome>();
+  var loginRequests = 0;
+  Object? visibleError;
+
+  @override
+  Future<LoginOutcome> login({
+    required String email,
+    required String password,
+    int? contextId,
+  }) async {
+    loginRequests++;
+    final outcome = await _result.future;
+    if (outcome == LoginOutcome.failed) {
+      visibleError = const AuthApiException(
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'TOBY TV could not be reached. Try again shortly.',
+      );
+      state = AsyncError(visibleError!, StackTrace.current);
+    }
+    return outcome;
+  }
+
+  @override
+  Object? signInErrorFor(String email, int contextId) => visibleError;
+
+  void completeWithConnectionFailure() => _result.complete(LoginOutcome.failed);
 }

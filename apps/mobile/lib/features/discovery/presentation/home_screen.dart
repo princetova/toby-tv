@@ -288,11 +288,14 @@ class _HomeContent extends ConsumerWidget {
                     children: [
                       const TobyHomeBrand(),
                       const SizedBox(width: 9),
-                      Text(
-                        'Home',
-                        style: Theme.of(context).textTheme.titleLarge,
+                      Expanded(
+                        child: Text(
+                          'Home',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
                       ),
-                      const Spacer(),
                       ...actions,
                     ],
                   ),

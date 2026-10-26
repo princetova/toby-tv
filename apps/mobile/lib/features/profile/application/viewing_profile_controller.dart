@@ -30,17 +30,21 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
   late OfflineSessionCache _offlineCache;
   Future<void>? _refreshing;
   Future<ViewingProfile>? _avatarMutation;
+  AuthState? _observedAuthOwner;
   var _generation = 0;
 
   @override
   Future<ViewingProfile> build() async {
     _repository = ref.read(viewingProfileRepositoryProvider);
     _offlineCache = ref.read(offlineSessionCacheProvider);
+    _observedAuthOwner ??= ref.read(authControllerProvider).value;
     ref.onDispose(() => _generation++);
-    ref.listen(authControllerProvider, (previous, next) {
-      final before = previous?.value;
+    ref.listen(authControllerProvider, (_, next) {
       final after = next.value;
-      if (before == null || after == null) return;
+      if (after == null) return;
+      final before = _observedAuthOwner;
+      _observedAuthOwner = after;
+      if (before == null) return;
       if (!_sameOwner(before, after)) {
         _generation++;
         ref.invalidateSelf();
@@ -61,6 +65,7 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
       }
     });
     final auth = await ref.read(authControllerProvider.future);
+    _observedAuthOwner = auth;
     if (auth.user == null) {
       throw const AuthApiException(
         code: 'AUTH_REQUIRED',
@@ -92,6 +97,11 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
       _authLog('profile/session sync success');
       return profile;
     } on AuthApiException catch (error) {
+      if (error.statusCode == 401) {
+        _authLog('failure phase=profile_session_sync; type=unauthorized');
+        await ref.read(authControllerProvider.notifier).signOut();
+        rethrow;
+      }
       if (_isNetworkFailure(error)) {
         try {
           final profile = await _readCachedProfile(auth);
@@ -277,6 +287,11 @@ class ViewingProfileController extends AsyncNotifier<ViewingProfile> {
       }
     } on AuthApiException catch (error, stack) {
       if (!ref.mounted || generation != _generation) return;
+      if (error.statusCode == 401) {
+        _authLog('failure phase=profile_session_sync; type=unauthorized');
+        await ref.read(authControllerProvider.notifier).signOut();
+        return;
+      }
       // Connectivity failures do not invalidate an existing offline identity.
       // Explicit server rejection must not indefinitely preserve stale identity.
       if (!state.hasValue || const [401, 403, 404].contains(error.statusCode)) {
