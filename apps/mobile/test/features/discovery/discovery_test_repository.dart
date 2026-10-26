@@ -67,7 +67,9 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
   final Map<String, int> searchCallsByKey = {};
   final Map<String, Completer<void>> searchGates = {};
   final Set<String> failingSearchKeys = {};
+  final Map<String, Object> searchErrorsByKey = {};
   final Map<String, List<CatalogueTitle>> searchResultsByKey = {};
+  final Map<String, String> searchNextCursorByKey = {};
   int saveCalls = 0;
   Duration? lastSavedPosition;
 
@@ -120,6 +122,8 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
     final key = searchKey(query, kind: kind, cursor: cursor);
     searchCallsByKey.update(key, (count) => count + 1, ifAbsent: () => 1);
     await searchGates[key]?.future;
+    final error = searchErrorsByKey[key];
+    if (error != null) throw error;
     if (failingSearchKeys.contains(key)) throw StateError('offline');
     final matching =
         searchResultsByKey[key] ??
@@ -134,7 +138,10 @@ class FakeDiscoveryRepository implements DiscoveryRepository {
                   item.genres.any((candidate) => candidate.slug == genre),
             )
             .toList();
-    return DiscoveryPage(items: matching.take(limit).toList());
+    return DiscoveryPage(
+      items: matching.take(limit).toList(),
+      nextCursor: searchNextCursorByKey[key],
+    );
   }
 
   String searchKey(String query, {CatalogueKind? kind, String? cursor}) =>

@@ -380,7 +380,100 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
-    expect(find.text('No matching titles'), findsOneWidget);
+    expect(find.text('No matches for “missing title”'), findsOneWidget);
+  });
+
+  testWidgets('Search opens Movie and preserves its query after back', (
+    tester,
+  ) async {
+    final repository = FakeDiscoveryRepository(
+      titles: const [testDiscoveryMovie],
+    );
+    await tester.pumpWidget(
+      _app(
+        repository,
+        const SearchScreen(),
+        catalogueRepository: FakeCatalogueRepository(
+          items: const [bigBuckBunny],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('catalogue-search-field'));
+    await tester.enterText(field, 'Big Buck');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('discovery-title-big-buck-bunny')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MovieDetailsScreen), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, 'Big Buck');
+    expect(find.text('Big Buck Bunny'), findsOneWidget);
+  });
+
+  testWidgets('Search opens Series details with the correct slug', (
+    tester,
+  ) async {
+    final repository = FakeDiscoveryRepository(
+      titles: const [testDiscoverySeries],
+    );
+    final catalogue = FakeCatalogueRepository(items: const [atlasStation]);
+    await tester.pumpWidget(
+      _app(repository, const SearchScreen(), catalogueRepository: catalogue),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('catalogue-search-field')),
+      'Atlas',
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('discovery-title-atlas-station')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SeriesDetailsScreen), findsOneWidget);
+    expect(catalogue.seriesCalls, 1);
+  });
+
+  testWidgets('rapid Search result taps push only one details route', (
+    tester,
+  ) async {
+    final observer = _CountingNavigatorObserver();
+    await tester.pumpWidget(
+      _app(
+        FakeDiscoveryRepository(titles: const [testDiscoveryMovie]),
+        const SearchScreen(),
+        catalogueRepository: FakeCatalogueRepository(
+          items: const [bigBuckBunny],
+        ),
+        navigatorObservers: [observer],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('catalogue-search-field')),
+      'Big Buck',
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    final initialPushes = observer.pushCount;
+    final result = find.byKey(const ValueKey('discovery-title-big-buck-bunny'));
+
+    final onTap = tester.widget<InkWell>(result).onTap!;
+    onTap();
+    onTap();
+    await tester.pumpAndSettle();
+
+    expect(observer.pushCount, initialPushes + 1);
+    expect(find.byType(MovieDetailsScreen), findsOneWidget);
   });
 
   testWidgets('My List supports empty navigation and remove', (tester) async {
@@ -531,6 +624,7 @@ Widget _app(
   Widget home, {
   double textScale = 1,
   FakeCatalogueRepository? catalogueRepository,
+  List<NavigatorObserver> navigatorObservers = const [],
 }) => ProviderScope(
   overrides: [
     homeDiscoveryOwnerProvider.overrideWithValue('test-account'),
@@ -545,6 +639,7 @@ Widget _app(
   ],
   child: MaterialApp(
     theme: AppTheme.dark,
+    navigatorObservers: navigatorObservers,
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(
         context,
@@ -556,6 +651,16 @@ Widget _app(
 );
 
 void _noop() {}
+
+class _CountingNavigatorObserver extends NavigatorObserver {
+  int pushCount = 0;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    pushCount++;
+    super.didPush(route, previousRoute);
+  }
+}
 
 class _EmptyNotificationRepository implements NotificationRepository {
   const _EmptyNotificationRepository();

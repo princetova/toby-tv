@@ -171,14 +171,23 @@ class HttpDiscoveryRepository implements DiscoveryRepository {
       Uri(path: 'catalogue/search', queryParameters: parameters).toString(),
       bearerToken: await _token,
     );
-    return DiscoveryPage(
-      items: (response['items'] as List<dynamic>? ?? const [])
+    final rawItems = response['items'];
+    final rawCursor = response['nextCursor'];
+    if (rawItems is! List<dynamic> ||
+        (rawCursor != null && rawCursor is! String)) {
+      throw const FormatException('Invalid catalogue search response.');
+    }
+    late final List<CatalogueTitle> items;
+    try {
+      items = rawItems
           .map(
             (value) => CatalogueTitle.fromJson(value as Map<String, dynamic>),
           )
-          .toList(growable: false),
-      nextCursor: response['nextCursor'] as String?,
-    );
+          .toList(growable: false);
+    } on Object {
+      throw const FormatException('Invalid catalogue search response.');
+    }
+    return DiscoveryPage(items: items, nextCursor: rawCursor as String?);
   }
 
   @override

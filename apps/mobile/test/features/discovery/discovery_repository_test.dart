@@ -107,6 +107,55 @@ void main() {
     expect(firebase.forceRefreshValues, [false, true]);
   });
 
+  test('Search rejects a malformed catalogue payload safely', () async {
+    final repository = HttpDiscoveryRepository(
+      AuthApiClient(
+        client: MockClient((request) async {
+          expect(request.url.path, '/api/v1/catalogue/search');
+          return http.Response(
+            jsonEncode({'items': 'not-a-list', 'nextCursor': null}),
+            200,
+          );
+        }),
+        baseUri: Uri.parse('https://example.test/api/v1/'),
+      ),
+      _FakeFirebaseGateway(),
+    );
+
+    await expectLater(
+      repository.search(query: 'story'),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
+  test(
+    'Search rejects a malformed title without leaking cast failures',
+    () async {
+      final repository = HttpDiscoveryRepository(
+        AuthApiClient(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'items': [
+                  {'id': 42},
+                ],
+                'nextCursor': null,
+              }),
+              200,
+            ),
+          ),
+          baseUri: Uri.parse('https://example.test/api/v1/'),
+        ),
+        _FakeFirebaseGateway(),
+      );
+
+      await expectLater(
+        repository.search(query: 'story'),
+        throwsA(isA<FormatException>()),
+      );
+    },
+  );
+
   test('Add to My List returns the server-confirmed canonical item', () async {
     final firebase = _FakeFirebaseGateway();
     var requests = 0;

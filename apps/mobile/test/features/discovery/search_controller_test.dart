@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
+import 'package:toby_tv/features/auth/domain/auth_models.dart';
 import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
 import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 import 'package:toby_tv/features/discovery/presentation/search_screen.dart';
@@ -200,6 +201,37 @@ void main() {
   });
 
   test(
+    'load-more failure preserves results and exposes a bounded retry',
+    () async {
+      final repository = FakeDiscoveryRepository();
+      final firstKey = repository.searchKey('story');
+      final nextKey = repository.searchKey('story', cursor: 'next-page');
+      repository.searchResultsByKey[firstKey] = const [testDiscoveryMovie];
+      repository.searchNextCursorByKey[firstKey] = 'next-page';
+      repository.searchResultsByKey[nextKey] = const [testDiscoverySeries];
+      repository.searchErrorsByKey[nextKey] = TimeoutException('timed out');
+      final container = _container(repository);
+      addTearDown(container.dispose);
+      await container.read(catalogueSearchProvider.future);
+      final controller = container.read(catalogueSearchProvider.notifier);
+      await controller.search('story');
+
+      await controller.loadMore();
+
+      final failed = container.read(catalogueSearchProvider).requireValue;
+      expect(failed.items, const [testDiscoveryMovie]);
+      expect(failed.nextCursor, 'next-page');
+      expect(failed.hasLoadMoreError, isTrue);
+
+      repository.searchErrorsByKey.remove(nextKey);
+      await controller.loadMore();
+      final recovered = container.read(catalogueSearchProvider).requireValue;
+      expect(recovered.items, const [testDiscoveryMovie, testDiscoverySeries]);
+      expect(recovered.hasLoadMoreError, isFalse);
+    },
+  );
+
+  test(
     'different filter keys use separate requests and latest filter wins',
     () async {
       final repository = FakeDiscoveryRepository();
@@ -277,6 +309,148 @@ void main() {
     expect(find.text('Big Buck Bunny'), findsNothing);
   });
 
+  testWidgets('clearing text cancels a pending debounced search', (
+    tester,
+  ) async {
+    final repository = FakeDiscoveryRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [discoveryRepositoryProvider.overrideWithValue(repository)],
+        child: MaterialApp(theme: AppTheme.dark, home: const SearchScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final field = find.byKey(const ValueKey('catalogue-search-field'));
+    await tester.enterText(field, 'Big Buck');
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(const ValueKey('catalogue-search-clear')));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(repository.searchCalls, 0);
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    expect(find.text('Start with a story'), findsOneWidget);
+  });
+
+  testWidgets('keyboard submission cancels the pending debounce', (
+    tester,
+  ) async {
+    final repository = FakeDiscoveryRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [discoveryRepositoryProvider.overrideWithValue(repository)],
+        child: MaterialApp(theme: AppTheme.dark, home: const SearchScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('catalogue-search-field')),
+      'Big Buck',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(repository.searchCalls, 1);
+    expect(find.text('Big Buck Bunny'), findsOneWidget);
+  });
+
+  for (final scenario in <({Object error, String title})>[
+    (
+      error: TimeoutException('search timed out'),
+      title: 'Search is taking longer than usual',
+    ),
+    (
+      error: const AuthApiException(
+        code: 'UNAUTHORIZED',
+        message: 'Authentication is required.',
+        statusCode: 401,
+      ),
+      title: 'Search needs your sign-in',
+    ),
+    (
+      error: const AuthApiException(
+        code: 'HTTP_503',
+        message: 'Service unavailable.',
+        statusCode: 503,
+      ),
+      title: 'Search is temporarily unavailable',
+    ),
+    (
+      error: const FormatException('invalid payload'),
+      title: 'Search could not be loaded',
+    ),
+  ]) {
+    testWidgets('Search safely classifies ${scenario.title}', (tester) async {
+      final repository = FakeDiscoveryRepository();
+      repository.searchErrorsByKey[repository.searchKey('failure')] =
+          scenario.error;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            discoveryRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: MaterialApp(theme: AppTheme.dark, home: const SearchScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('catalogue-search-field')),
+        'failure',
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      expect(find.text(scenario.title), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.textContaining('TimeoutException'), findsNothing);
+      expect(find.textContaining('HTTP_503'), findsNothing);
+    });
+  }
+
+  for (final viewport in <({Size size, double scale})>[
+    (size: const Size(320, 568), scale: 1),
+    (size: const Size(393, 852), scale: 2),
+  ]) {
+    testWidgets(
+      'Search remains usable at ${viewport.size} and ${viewport.scale}x text',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = viewport.size;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              discoveryRepositoryProvider.overrideWithValue(
+                FakeDiscoveryRepository(),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.dark,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(viewport.scale)),
+                child: child!,
+              ),
+              home: const SearchScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('catalogue-search-field')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'result transitions retain focused search chrome without duplicate calls',
     (tester) async {
@@ -306,9 +480,7 @@ void main() {
       final focusNode = tester
           .widget<EditableText>(find.byType(EditableText))
           .focusNode;
-      final headerBefore = tester.widget<Text>(
-        find.text('Find your next watch'),
-      );
+      final headerBefore = tester.widget<Text>(find.text('Search TOBY TV'));
       expect(focusNode.hasFocus, isTrue);
       expect(repository.searchCallsByKey[key], 1);
 
@@ -325,7 +497,7 @@ void main() {
       );
       expect(
         identical(
-          tester.widget<Text>(find.text('Find your next watch')),
+          tester.widget<Text>(find.text('Search TOBY TV')),
           headerBefore,
         ),
         isTrue,

@@ -274,7 +274,8 @@ class SearchState {
     this.nextCursor,
     this.isLoadingMore = false,
     this.isRefreshing = false,
-    this.hasRefreshError = false,
+    this.refreshError,
+    this.loadMoreError,
   });
 
   const SearchState.initial()
@@ -284,7 +285,8 @@ class SearchState {
       nextCursor = null,
       isLoadingMore = false,
       isRefreshing = false,
-      hasRefreshError = false;
+      refreshError = null,
+      loadMoreError = null;
 
   final String query;
   final CatalogueKind? kind;
@@ -292,7 +294,10 @@ class SearchState {
   final String? nextCursor;
   final bool isLoadingMore;
   final bool isRefreshing;
-  final bool hasRefreshError;
+  final Object? refreshError;
+  final Object? loadMoreError;
+  bool get hasRefreshError => refreshError != null;
+  bool get hasLoadMoreError => loadMoreError != null;
 
   SearchState copyWith({
     List<CatalogueTitle>? items,
@@ -300,7 +305,10 @@ class SearchState {
     bool clearCursor = false,
     bool? isLoadingMore,
     bool? isRefreshing,
-    bool? hasRefreshError,
+    Object? refreshError,
+    bool clearRefreshError = false,
+    Object? loadMoreError,
+    bool clearLoadMoreError = false,
   }) => SearchState(
     query: query,
     kind: kind,
@@ -308,7 +316,10 @@ class SearchState {
     nextCursor: clearCursor ? null : nextCursor ?? this.nextCursor,
     isLoadingMore: isLoadingMore ?? this.isLoadingMore,
     isRefreshing: isRefreshing ?? this.isRefreshing,
-    hasRefreshError: hasRefreshError ?? this.hasRefreshError,
+    refreshError: clearRefreshError ? null : refreshError ?? this.refreshError,
+    loadMoreError: clearLoadMoreError
+        ? null
+        : loadMoreError ?? this.loadMoreError,
   );
 }
 
@@ -394,7 +405,9 @@ class CatalogueSearchController extends AsyncNotifier<SearchState> {
       return;
     }
     final generation = _generation;
-    state = AsyncData(current.copyWith(isLoadingMore: true));
+    state = AsyncData(
+      current.copyWith(isLoadingMore: true, clearLoadMoreError: true),
+    );
     try {
       final page = await _repository.search(
         query: current.query,
@@ -408,12 +421,14 @@ class CatalogueSearchController extends AsyncNotifier<SearchState> {
           nextCursor: page.nextCursor,
           clearCursor: page.nextCursor == null,
           isLoadingMore: false,
+          clearLoadMoreError: true,
         ),
       );
-    } catch (_) {
+    } catch (error) {
       if (generation != _generation) return;
-      state = AsyncData(current.copyWith(isLoadingMore: false));
-      rethrow;
+      state = AsyncData(
+        current.copyWith(isLoadingMore: false, loadMoreError: error),
+      );
     }
   }
 
@@ -462,7 +477,7 @@ class CatalogueSearchController extends AsyncNotifier<SearchState> {
                 query: query,
                 kind: kind,
                 items: fallback.items,
-                hasRefreshError: true,
+                refreshError: error,
               ),
             );
     }
