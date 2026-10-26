@@ -16,6 +16,17 @@ final discoveryRepositoryProvider = Provider<DiscoveryRepository>(
   ),
 );
 
+/// Separates persisted and in-memory Home discovery state between accounts.
+///
+/// TOBY TV currently has one viewing profile per account, so the authenticated
+/// account identity is the authoritative owner boundary for Home's personalized
+/// Continue Watching and My List data.
+final homeDiscoveryOwnerProvider = Provider<String?>((ref) {
+  final auth = ref.watch(authControllerProvider.select((state) => state.value));
+  if (auth?.isAuthenticated != true) return null;
+  return auth!.firebaseUid ?? auth.user?.id;
+});
+
 final homeDiscoveryProvider =
     AsyncNotifierProvider<HomeDiscoveryController, HomeDiscovery>(
       HomeDiscoveryController.new,
@@ -34,24 +45,26 @@ class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
   late DiscoveryRepository _repository;
   late HomeDiscoveryCache _cache;
   Future<HomeDiscovery>? _activeHomeRequest;
+  String? _activeHomeRequestOwner;
   final Map<String, Future<void>> _activeMyListMutations = {};
 
   @override
   Future<HomeDiscovery> build() async {
+    final ownerKey = ref.watch(homeDiscoveryOwnerProvider);
     _repository = ref.read(discoveryRepositoryProvider);
     _cache = ref.read(homeDiscoveryCacheProvider);
-    final cached = await _cache.read();
+    final cached = await _cache.read(ownerKey: ownerKey);
     if (cached != null) {
       developer.log('cache hit=true', name: 'TOBY TV discovery');
       // Return usable Home content first. The refresh intentionally continues
       // in the background so a transient network timeout never replaces a
       // returning viewer's catalogue with the full-screen error state.
-      unawaited(_refreshFromCached(cached));
+      unawaited(_refreshFromCached(cached, ownerKey: ownerKey));
       return cached;
     }
     developer.log('cache hit=false', name: 'TOBY TV discovery');
     try {
-      return await _loadAndPersistHome();
+      return await _loadAndPersistHome(ownerKey: ownerKey);
     } catch (error) {
       _logHomeFailure(error, cacheAvailable: false);
       rethrow;
@@ -65,11 +78,15 @@ class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
   Future<void> refreshQuietly() => _refresh();
 
   Future<void> _refresh() async {
+    final ownerKey = ref.read(homeDiscoveryOwnerProvider);
     final previous = state.value;
     if (previous == null) state = const AsyncLoading();
     try {
-      state = AsyncData(await _loadAndPersistHome());
+      final refreshed = await _loadAndPersistHome(ownerKey: ownerKey);
+      if (!_isCurrentOwner(ownerKey)) return;
+      state = AsyncData(refreshed);
     } catch (error, stackTrace) {
+      if (!_isCurrentOwner(ownerKey)) return;
       _logHomeFailure(error, cacheAvailable: previous != null);
       state = previous == null
           ? AsyncError(error, stackTrace)
@@ -77,11 +94,16 @@ class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
     }
   }
 
-  Future<void> _refreshFromCached(HomeDiscovery cached) async {
+  Future<void> _refreshFromCached(
+    HomeDiscovery cached, {
+    required String? ownerKey,
+  }) async {
     try {
-      final refreshed = await _loadAndPersistHome();
+      final refreshed = await _loadAndPersistHome(ownerKey: ownerKey);
+      if (!_isCurrentOwner(ownerKey)) return;
       state = AsyncData(refreshed);
     } catch (error) {
+      if (!_isCurrentOwner(ownerKey)) return;
       _logHomeFailure(error, cacheAvailable: true);
       // A persisted Home snapshot remains the user-visible source of truth
       // until a newer response has fully arrived.
@@ -134,29 +156,34 @@ class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
     );
   }
 
-  Future<HomeDiscovery> _loadHome() {
+  Future<HomeDiscovery> _loadHome({required String? ownerKey}) {
     final active = _activeHomeRequest;
-    if (active != null) return active;
+    if (active != null && _activeHomeRequestOwner == ownerKey) return active;
 
     late final Future<HomeDiscovery> request;
     request = _repository.home().whenComplete(() {
       if (identical(_activeHomeRequest, request)) {
         _activeHomeRequest = null;
+        _activeHomeRequestOwner = null;
       }
     });
     _activeHomeRequest = request;
+    _activeHomeRequestOwner = ownerKey;
     return request;
   }
 
-  Future<HomeDiscovery> _loadAndPersistHome() async {
-    final home = await _loadHome();
-    unawaited(_persistHome(home));
+  Future<HomeDiscovery> _loadAndPersistHome({required String? ownerKey}) async {
+    final home = await _loadHome(ownerKey: ownerKey);
+    unawaited(_persistHome(home, ownerKey: ownerKey));
     return home;
   }
 
-  Future<void> _persistHome(HomeDiscovery home) async {
+  Future<void> _persistHome(
+    HomeDiscovery home, {
+    required String? ownerKey,
+  }) async {
     try {
-      await _cache.write(home);
+      await _cache.write(home, ownerKey: ownerKey);
     } on Object catch (error) {
       developer.log(
         'cache write failure=${error.runtimeType}',
@@ -164,6 +191,9 @@ class HomeDiscoveryController extends AsyncNotifier<HomeDiscovery> {
       );
     }
   }
+
+  bool _isCurrentOwner(String? ownerKey) =>
+      ref.read(homeDiscoveryOwnerProvider) == ownerKey;
 
   void _logHomeFailure(Object error, {required bool cacheAvailable}) {
     developer.log(

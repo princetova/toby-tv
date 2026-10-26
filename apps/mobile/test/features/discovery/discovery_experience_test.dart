@@ -8,6 +8,7 @@ import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart
 import 'package:toby_tv/features/auth/domain/auth_models.dart';
 import 'package:toby_tv/features/comments/application/comment_controller.dart';
 import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dart';
+import 'package:toby_tv/features/catalogue/presentation/series_details_screen.dart';
 import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 import 'package:toby_tv/features/discovery/application/playback_progress_coordinator.dart';
 import 'package:toby_tv/features/discovery/domain/discovery_models.dart';
@@ -109,6 +110,27 @@ void main() {
     expect(find.text('Home is offline'), findsNothing);
   });
 
+  testWidgets('Home renders an explicit empty catalogue state', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        FakeDiscoveryRepository(titles: const []),
+        const HomeScreen(
+          profile: profile,
+          onShowMyList: _noop,
+          onShowContinueWatching: _noop,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Your home is ready for stories'), findsOneWidget);
+    expect(
+      find.text('Published movies and series will appear here.'),
+      findsOneWidget,
+    );
+    expect(find.text('Refresh'), findsOneWidget);
+  });
+
   testWidgets(
     'loaded Home survives Movie Details navigation without another Home request',
     (tester) async {
@@ -182,6 +204,52 @@ void main() {
       expect(catalogueRepository.movieCalls, 1);
     },
   );
+
+  testWidgets('Home Series cards open Series Details', (tester) async {
+    final discoveryRepository = FakeDiscoveryRepository(
+      titles: const [testDiscoverySeries],
+    );
+    final catalogueRepository = FakeCatalogueRepository(
+      items: const [testDiscoverySeries],
+    );
+    await tester.pumpWidget(
+      _app(
+        discoveryRepository,
+        const HomeScreen(
+          profile: profile,
+          onShowMyList: _noop,
+          onShowContinueWatching: _noop,
+        ),
+        catalogueRepository: catalogueRepository,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Recently Added'),
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('discovery-home-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('catalogue-home-title-atlas-station')),
+    );
+    tester
+        .widget<InkWell>(
+          find.byKey(const ValueKey('catalogue-home-title-atlas-station')),
+        )
+        .onTap!();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(SeriesDetailsScreen), findsOneWidget);
+    expect(catalogueRepository.seriesCalls, 1);
+    expect(discoveryRepository.homeCalls, 1);
+  });
 
   testWidgets(
     'concurrent background refreshes share one request and preserve prior data on failure',
@@ -391,6 +459,7 @@ void main() {
   });
 
   for (final testCase in [
+    (const Size(320, 568), 1.0),
     (const Size(393, 852), 1.0),
     (const Size(430, 932), 1.0),
     (const Size(393, 852), 2.0),
@@ -464,6 +533,7 @@ Widget _app(
   FakeCatalogueRepository? catalogueRepository,
 }) => ProviderScope(
   overrides: [
+    homeDiscoveryOwnerProvider.overrideWithValue('test-account'),
     discoveryRepositoryProvider.overrideWithValue(repository),
     commentRepositoryProvider.overrideWithValue(FakeCommentRepository()),
     notificationRepositoryProvider.overrideWithValue(

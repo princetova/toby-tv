@@ -11,13 +11,14 @@ import '../domain/discovery_models.dart';
 class HomeDiscoveryCache {
   HomeDiscoveryCache(this._preferences);
 
-  static const _key = 'home_discovery_snapshot.v1';
+  static const _legacyKey = 'home_discovery_snapshot.v1';
+  static const _ownerKeyPrefix = 'home_discovery_snapshot.v2';
 
   final LocalPreferenceStore _preferences;
 
-  Future<HomeDiscovery?> read() async {
+  Future<HomeDiscovery?> read({String? ownerKey}) async {
     try {
-      final raw = await _preferences.getString(_key);
+      final raw = await _preferences.getString(_keyFor(ownerKey));
       if (raw == null || raw.isEmpty) return null;
       final json = jsonDecode(raw);
       return json is Map<String, dynamic> ? HomeDiscovery.fromJson(json) : null;
@@ -26,8 +27,17 @@ class HomeDiscoveryCache {
     }
   }
 
-  Future<void> write(HomeDiscovery home) =>
-      _preferences.setString(_key, jsonEncode(_homeJson(home)));
+  Future<void> write(HomeDiscovery home, {String? ownerKey}) =>
+      _preferences.setString(_keyFor(ownerKey), jsonEncode(_homeJson(home)));
+
+  String _keyFor(String? ownerKey) {
+    final normalized = ownerKey?.trim();
+    if (normalized == null || normalized.isEmpty) return _legacyKey;
+    final encoded = base64UrlEncode(
+      utf8.encode(normalized),
+    ).replaceAll('=', '');
+    return '$_ownerKeyPrefix.$encoded';
+  }
 
   Map<String, dynamic> _homeJson(HomeDiscovery home) => {
     if (home.featured != null) 'featured': _titleJson(home.featured!),
