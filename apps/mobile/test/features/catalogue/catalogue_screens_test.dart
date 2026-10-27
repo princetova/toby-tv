@@ -244,6 +244,79 @@ void main() {
     expect(find.text('104 min'), findsOneWidget);
   });
 
+  testWidgets('Browse loads the next page and exposes a bounded retry', (
+    tester,
+  ) async {
+    final repository = FakeCatalogueRepository(failLoadMoreOnce: true);
+    await _pumpHome(tester, repository);
+    await tester.pump();
+
+    expect(find.text('Atlas Station'), findsNothing);
+    tester
+        .widget<OutlinedButton>(
+          find.byKey(const ValueKey('catalogue-load-more')),
+        )
+        .onPressed!();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Retry loading titles'), findsOneWidget);
+    expect(find.text('Lumen Drift'), findsOneWidget);
+
+    tester
+        .widget<OutlinedButton>(
+          find.byKey(const ValueKey('catalogue-load-more')),
+        )
+        .onPressed!();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Atlas Station'), findsOneWidget);
+    expect(repository.browseCalls, 3);
+  });
+
+  testWidgets('Series filter continues paging until a matching title exists', (
+    tester,
+  ) async {
+    final repository = FakeCatalogueRepository();
+    await _pumpHome(tester, repository);
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('catalogue-series-pill')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Series'), findsWidgets);
+    expect(find.text('Atlas Station'), findsOneWidget);
+    expect(find.text('Lumen Drift'), findsNothing);
+    expect(repository.browseCalls, 2);
+  });
+
+  testWidgets('rapid Browse title taps push only one details route', (
+    tester,
+  ) async {
+    final observer = _CountingNavigatorObserver();
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(),
+      const CatalogueBrowseScreen(profile: profile),
+      navigatorObservers: [observer],
+    );
+    await tester.pump();
+
+    final titleCard = find
+        .ancestor(of: find.text('Lumen Drift'), matching: find.byType(InkWell))
+        .first;
+    final onTap = tester.widget<InkWell>(titleCard).onTap!;
+    onTap();
+    onTap();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(observer.pushCount, 2);
+    expect(find.byType(MovieDetailsScreen), findsOneWidget);
+  });
+
   testWidgets(
     'Movie Details renders preliminary metadata then applies authoritative details',
     (tester) async {

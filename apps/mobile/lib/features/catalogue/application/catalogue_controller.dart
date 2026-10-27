@@ -98,7 +98,7 @@ class CatalogueController extends AsyncNotifier<CatalogueState> {
       );
       state = AsyncData(
         current.copyWith(
-          items: [...current.items, ...page.items],
+          items: _mergeUniqueTitles(current.items, page.items),
           genres: page.genres,
           nextCursor: page.nextCursor,
           clearCursor: page.nextCursor == null,
@@ -123,6 +123,17 @@ class CatalogueController extends AsyncNotifier<CatalogueState> {
       nextCursor: page.nextCursor,
     );
   }
+}
+
+List<CatalogueTitle> _mergeUniqueTitles(
+  List<CatalogueTitle> current,
+  List<CatalogueTitle> incoming,
+) {
+  final ids = current.map((title) => title.id).toSet();
+  return List.unmodifiable([
+    ...current,
+    ...incoming.where((title) => ids.add(title.id)),
+  ]);
 }
 
 final catalogueDetailRetentionDurationProvider = Provider<Duration>(

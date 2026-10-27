@@ -27,22 +27,6 @@ enum CatalogueHomeCategory {
 }
 
 abstract final class CatalogueHomeSelector {
-  static const railTitles = [
-    'Because you liked…',
-    'Continue watching',
-    'Your Next Watch',
-    'My List',
-    'Only on Toby TV',
-    'Perfect popcorn movies',
-    'TV Shows set in New York City',
-    'Emmy-winning TV Comedies',
-    'US Reality TV',
-    'Comedy Movies about Friendship',
-    'Because you added…to your list',
-    'Because you watched…',
-    'Today’s Top Picks for You',
-  ];
-
   static List<CatalogueTitle> forCategory(
     List<CatalogueTitle> titles,
     CatalogueHomeCategory category,
@@ -62,16 +46,6 @@ abstract final class CatalogueHomeSelector {
     // requested genre, render the category as empty rather than substituting
     // unrelated titles from elsewhere in the catalogue.
     return matching;
-  }
-
-  static List<CatalogueTitle> forRail(
-    List<CatalogueTitle> titles,
-    int railIndex,
-  ) {
-    // These editorial/personalized rails must never be populated by rotating
-    // arbitrary catalogue titles. They stay empty until server-backed
-    // discovery/recommendation data is wired into the Home experience.
-    return const [];
   }
 
   static const _genreSlugs = <CatalogueHomeCategory, Set<String>>{

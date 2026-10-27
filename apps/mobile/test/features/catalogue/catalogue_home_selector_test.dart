@@ -27,17 +27,6 @@ void main() {
     );
   });
 
-  test('editorial rails stay empty until real discovery data is available', () {
-    expect(
-      CatalogueHomeSelector.forRail([lumenDrift, quietCircuit], 0),
-      isEmpty,
-    );
-    expect(
-      CatalogueHomeSelector.forRail([lumenDrift, quietCircuit], 12),
-      isEmpty,
-    );
-  });
-
   test('title type and genres—not artwork—determine catalogue membership', () {
     const johnWick = CatalogueTitle(
       id: 'john-wick-id',

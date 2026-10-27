@@ -50,6 +50,24 @@ void main() {
     expect(repository.browseCalls, 2);
   });
 
+  test('pagination keeps the first occurrence of duplicate titles', () async {
+    final repository = FakeCatalogueRepository(duplicateSecondPage: true);
+    final container = ProviderContainer(
+      overrides: [catalogueRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(catalogueControllerProvider.future);
+    await container.read(catalogueControllerProvider.notifier).loadMore();
+
+    final state = container.read(catalogueControllerProvider).requireValue;
+    expect(state.items.map((title) => title.id), [
+      'movie-1',
+      'movie-2',
+      'series-1',
+    ]);
+  });
+
   test('identical concurrent movie detail reads share one request', () async {
     final gate = Completer<void>();
     final repository = FakeCatalogueRepository(

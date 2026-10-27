@@ -19,7 +19,7 @@ class TobyHomeBrand extends StatelessWidget {
         key: const ValueKey('toby-home-monogram'),
         dimension: 38,
         child: Image.asset(
-          'assets/branding/toby_tv_monogram.png',
+          'assets/branding/toby_tv_monogram2.png',
           alignment: Alignment.center,
           fit: BoxFit.contain,
           filterQuality: FilterQuality.medium,

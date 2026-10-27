@@ -119,6 +119,8 @@ class FakeCatalogueRepository implements CatalogueRepository {
   FakeCatalogueRepository({
     this.items = const [lumenDrift, quietCircuit, atlasStation],
     this.failBrowseOnce = false,
+    this.failLoadMoreOnce = false,
+    this.duplicateSecondPage = false,
     this.failMovie = false,
     this.failSeries = false,
     this.failSeasons = false,
@@ -134,6 +136,8 @@ class FakeCatalogueRepository implements CatalogueRepository {
 
   final List<CatalogueTitle> items;
   bool failBrowseOnce;
+  bool failLoadMoreOnce;
+  final bool duplicateSecondPage;
   bool failMovie;
   bool failSeries;
   bool failSeasons;
@@ -164,6 +168,10 @@ class FakeCatalogueRepository implements CatalogueRepository {
       failBrowseOnce = false;
       throw StateError('offline');
     }
+    if (cursor != null && failLoadMoreOnce) {
+      failLoadMoreOnce = false;
+      throw StateError('offline');
+    }
     final filtered = items
         .where((item) => kind == null || item.kind == kind)
         .where(
@@ -173,6 +181,9 @@ class FakeCatalogueRepository implements CatalogueRepository {
         .toList();
     final start = cursor == null ? 0 : 2;
     final pageItems = filtered.skip(start).take(2).toList();
+    if (cursor != null && duplicateSecondPage && filtered.isNotEmpty) {
+      pageItems.insert(0, filtered.first);
+    }
     return CataloguePage(
       items: pageItems,
       genres: const [drama, scienceFiction],
