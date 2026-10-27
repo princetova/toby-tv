@@ -20,12 +20,15 @@ class ComingSoonState {
   final Set<String> reminders;
 }
 
-final comingSoonProvider =
-    AsyncNotifierProvider<ComingSoonController, ComingSoonState>(
+final comingSoonProvider = AsyncNotifierProvider.autoDispose
+    .family<ComingSoonController, ComingSoonState, String>(
       ComingSoonController.new,
     );
 
 class ComingSoonController extends AsyncNotifier<ComingSoonState> {
+  ComingSoonController(this.ownerKey);
+
+  final String ownerKey;
   late ComingSoonRepository _repository;
   final Map<String, Future<void>> _activeMutations = {};
 

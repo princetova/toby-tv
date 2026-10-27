@@ -195,7 +195,9 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell>
         );
       case MoreAction.comingSoon:
         await Navigator.of(context).push<void>(
-          MaterialPageRoute(builder: (_) => const ComingSoonScreen()),
+          MaterialPageRoute(
+            builder: (_) => ComingSoonScreen(ownerKey: widget.user.id),
+          ),
         );
       case MoreAction.appSettings:
         await Navigator.of(context).push<void>(

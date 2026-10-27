@@ -25,6 +25,8 @@ class NotificationsScreen extends ConsumerStatefulWidget {
 }
 
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
+  var _openingNotification = false;
+
   @override
   void initState() {
     super.initState();
@@ -54,7 +56,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              Expanded(child: Text(state.error!)),
+              const Expanded(
+                child: Text(
+                  'We couldn’t load your notifications. Check your connection and retry.',
+                ),
+              ),
               TextButton(
                 onPressed: controller.refresh,
                 child: const Text('Retry'),
@@ -66,11 +72,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         const Padding(
           key: ValueKey('notifications-empty'),
           padding: EdgeInsets.all(32),
-          child: Text(
-            'You have no notifications yet.',
-            textAlign: TextAlign.center,
-          ),
+          child: Text('You’re all caught up.', textAlign: TextAlign.center),
         ),
+      if (state.loading && state.items.isEmpty)
+        const _NotificationLoadingState(),
     ];
     final trailing = <Widget>[
       if (state.loadingMore) const Center(child: CircularProgressIndicator()),
@@ -107,17 +112,21 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
             itemCount: leading.length + state.items.length + trailing.length,
             itemBuilder: (context, index) {
-              if (index < leading.length) return leading[index];
+              if (index < leading.length) {
+                return _readingWidth(leading[index]);
+              }
               final itemIndex = index - leading.length;
               if (itemIndex < state.items.length) {
                 final item = state.items[itemIndex];
-                return _NotificationTile(
-                  key: ValueKey(item.id),
-                  item: item,
-                  onTap: () => _open(item),
+                return _readingWidth(
+                  _NotificationTile(
+                    key: ValueKey(item.id),
+                    item: item,
+                    onTap: () => unawaited(_open(item)),
+                  ),
                 );
               }
-              return trailing[itemIndex - state.items.length];
+              return _readingWidth(trailing[itemIndex - state.items.length]);
             },
           ),
         ),
@@ -125,7 +134,16 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     );
   }
 
-  void _open(TobyNotification item) {
+  Widget _readingWidth(Widget child) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 760),
+      child: child,
+    ),
+  );
+
+  Future<void> _open(TobyNotification item) async {
+    if (_openingNotification) return;
     if (!item.read) {
       unawaited(
         ref
@@ -179,7 +197,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         ),
       _ => null,
     };
-    if (route != null) Navigator.of(context).push<void>(route);
+    if (route == null || !mounted) return;
+    _openingNotification = true;
+    try {
+      await Navigator.of(context).push<void>(route);
+    } finally {
+      _openingNotification = false;
+    }
   }
 }
 
@@ -222,7 +246,7 @@ class _NotificationTile extends StatelessWidget {
           ),
           leading: system
               ? Image.asset(
-                  'assets/branding/toby_tv_monogram.png',
+                  'assets/branding/toby_tv_monogram2.png',
                   width: 40,
                   height: 40,
                   fit: BoxFit.contain,
@@ -283,6 +307,25 @@ class _NotificationTile extends StatelessWidget {
       ),
     );
   }
+}
+
+class _NotificationLoadingState extends StatelessWidget {
+  const _NotificationLoadingState();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: List.generate(
+      5,
+      (index) => Container(
+        height: 68,
+        margin: EdgeInsets.only(bottom: index == 4 ? 0 : 1),
+        decoration: BoxDecoration(
+          color: context.tobyColors.layeredSurface,
+          borderRadius: BorderRadius.circular(10),
+        ),
+      ),
+    ),
+  );
 }
 
 String _relativeTime(DateTime value) {

@@ -54,7 +54,11 @@ void main() {
       expect(find.textContaining(quality.label), findsOneWidget);
       expect(find.text('Available offline'), findsOneWidget);
 
-      await tester.tap(find.text('Play'));
+      final playButton = tester.widget<TextButton>(
+        find.widgetWithText(TextButton, 'Play'),
+      );
+      playButton.onPressed!();
+      playButton.onPressed!();
       for (var index = 0; index < 12; index++) {
         await tester.pump(const Duration(milliseconds: 40));
       }

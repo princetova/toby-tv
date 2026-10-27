@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,7 +39,8 @@ class _MemoryPreferences implements LocalPreferenceStore {
 }
 
 class _ComingSoonRepository implements ComingSoonRepository {
-  _ComingSoonRepository({this.titles = _defaultTitles});
+  _ComingSoonRepository({List<UpcomingTitle> titles = _defaultTitles})
+    : titles = [...titles];
 
   static const _defaultTitles = [
     UpcomingTitle(
@@ -56,13 +59,21 @@ class _ComingSoonRepository implements ComingSoonRepository {
 
   final List<UpcomingTitle> titles;
   var reminderCalls = <(String titleId, bool enabled)>[];
+  Completer<void>? reminderGate;
+  var failReminder = false;
+  var loadCalls = 0;
 
   @override
-  Future<List<UpcomingTitle>> load() async => titles;
+  Future<List<UpcomingTitle>> load() async {
+    loadCalls += 1;
+    return titles;
+  }
 
   @override
   Future<bool> setReminder(String titleId, bool enabled) async {
     reminderCalls.add((titleId, enabled));
+    await reminderGate?.future;
+    if (failReminder) throw StateError('network failed');
     return enabled;
   }
 }
@@ -92,14 +103,24 @@ void main() {
   testWidgets('Coming Soon saves a reminder to the viewer account', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final upcoming = _ComingSoonRepository();
-    await tester.pumpWidget(_app(const ComingSoonScreen(), upcoming: upcoming));
+    await tester.pumpWidget(
+      _app(const ComingSoonScreen(ownerKey: 'account-a'), upcoming: upcoming),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Demo Premiere'), findsOneWidget);
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(upcoming.reminderCalls, [('demo', true)]);
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(upcoming.reminderCalls, [('demo', true), ('demo', false)]);
   });
 
   testWidgets(
@@ -135,7 +156,7 @@ void main() {
       );
 
       await tester.pumpWidget(
-        _app(const ComingSoonScreen(), upcoming: upcoming),
+        _app(const ComingSoonScreen(ownerKey: 'account-a'), upcoming: upcoming),
       );
       await tester.pump();
 
@@ -149,6 +170,103 @@ void main() {
       );
     },
   );
+
+  testWidgets('Coming Soon deduplicates a rapid reminder mutation', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final gate = Completer<void>();
+    final upcoming = _ComingSoonRepository()..reminderGate = gate;
+    await tester.pumpWidget(
+      _app(const ComingSoonScreen(ownerKey: 'account-a'), upcoming: upcoming),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(Switch));
+    expect(upcoming.reminderCalls, [('demo', true)]);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+  });
+
+  testWidgets(
+    'Coming Soon rolls back a failed reminder and exposes retry copy',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final upcoming = _ComingSoonRepository()..failReminder = true;
+      await tester.pumpWidget(
+        _app(const ComingSoonScreen(ownerKey: 'account-a'), upcoming: upcoming),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(Switch));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(
+        find.text('The reminder could not be updated. Try again.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('Coming Soon reminder state is isolated by account owner', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final upcoming = _ComingSoonRepository();
+    await tester.pumpWidget(
+      _app(const ComingSoonScreen(ownerKey: 'account-a'), upcoming: upcoming),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+
+    await tester.pumpWidget(
+      _app(const ComingSoonScreen(ownerKey: 'account-b'), upcoming: upcoming),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(upcoming.loadCalls, 2);
+  });
+
+  testWidgets('Coming Soon refresh removes a title that became available', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final upcoming = _ComingSoonRepository();
+    await tester.pumpWidget(
+      _app(const ComingSoonScreen(ownerKey: 'account-a'), upcoming: upcoming),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Demo Premiere'), findsOneWidget);
+
+    upcoming.titles.clear();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ComingSoonScreen)),
+    );
+    await container.read(comingSoonProvider('account-a').notifier).retry();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Demo Premiere'), findsNothing);
+    expect(find.text('Nothing announced yet'), findsOneWidget);
+  });
 
   testWidgets(
     'App Settings persists preferences and keeps sign out functional',

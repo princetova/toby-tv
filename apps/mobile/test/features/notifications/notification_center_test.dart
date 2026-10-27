@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/features/chat_requests/application/chat_request_controller.dart';
+import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
+import 'package:toby_tv/features/catalogue/data/catalogue_repository.dart';
 import 'package:toby_tv/features/notifications/application/notification_controller.dart';
 import 'package:toby_tv/features/notifications/data/notification_repository.dart';
 import 'package:toby_tv/features/notifications/domain/notification_models.dart';
@@ -17,6 +19,8 @@ import 'package:toby_tv/features/profile/presentation/widgets/profile_avatar.dar
 import '../chat_requests/chat_request_test_repository.dart';
 import '../messaging/message_test_repository.dart';
 import 'package:toby_tv/features/notifications/presentation/announcement_dialog.dart';
+
+import '../catalogue/catalogue_test_repository.dart';
 
 const _ownerA = 'profile-a';
 const _ownerB = 'profile-b';
@@ -217,7 +221,7 @@ void main() {
     expect(find.text('TOBY TV'), findsOneWidget);
     expect(find.text('A new movie is available.'), findsOneWidget);
     expect(
-      find.image(const AssetImage('assets/branding/toby_tv_monogram.png')),
+      find.image(const AssetImage('assets/branding/toby_tv_monogram2.png')),
       findsOneWidget,
     );
   });
@@ -251,7 +255,7 @@ void main() {
       expect(find.text('The Crown is now available'), findsOneWidget);
       expect(find.textContaining('You asked us to remind you'), findsOneWidget);
       expect(
-        find.image(const AssetImage('assets/branding/toby_tv_monogram.png')),
+        find.image(const AssetImage('assets/branding/toby_tv_monogram2.png')),
         findsOneWidget,
       );
       final container = ProviderScope.containerOf(
@@ -272,7 +276,7 @@ void main() {
           TobyNotificationType.titleReleased,
           const NotificationAction(
             kind: NotificationActionKind.movieDetails,
-            titleSlug: 'the-movie',
+            titleSlug: 'lumen-drift',
           ),
           MovieDetailsScreen,
         ),
@@ -280,11 +284,12 @@ void main() {
           TobyNotificationType.titleReleased,
           const NotificationAction(
             kind: NotificationActionKind.seriesDetails,
-            titleSlug: 'the-series',
+            titleSlug: 'atlas-station',
           ),
           SeriesDetailsScreen,
         ),
       ]) {
+        final navigatorObserver = _RecordingNavigatorObserver();
         final repository = FakeNotificationRepository()
           ..pages = {
             null: NotificationPage(
@@ -299,15 +304,67 @@ void main() {
             ),
           };
         await tester.pumpWidget(
-          _app(repository, const NotificationsScreen(profileId: _ownerA)),
+          _app(
+            repository,
+            const NotificationsScreen(profileId: _ownerA),
+            catalogue: FakeCatalogueRepository(),
+            navigatorObservers: [navigatorObserver],
+          ),
         );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Released'));
-        await tester.pump();
-        expect(find.byType(expected), findsOneWidget);
+        final route = navigatorObserver.pushed.last as MaterialPageRoute<void>;
+        final destination = route.builder(
+          tester.element(find.byType(NotificationsScreen)),
+        );
+        expect(destination.runtimeType, expected);
+        Navigator.of(tester.element(find.byType(NotificationsScreen))).pop();
+        await tester.pumpAndSettle();
       }
     },
   );
+
+  testWidgets('rapid notification taps push only one destination route', (
+    tester,
+  ) async {
+    final navigatorObserver = _RecordingNavigatorObserver();
+    final repository = FakeNotificationRepository()
+      ..pages = {
+        null: NotificationPage(
+          items: [
+            notice(
+              'release',
+              type: TobyNotificationType.titleReleased,
+              title: 'Released',
+              action: const NotificationAction(
+                kind: NotificationActionKind.movieDetails,
+                titleSlug: 'lumen-drift',
+              ),
+            ),
+          ],
+        ),
+      };
+    await tester.pumpWidget(
+      _app(
+        repository,
+        const NotificationsScreen(profileId: _ownerA),
+        catalogue: FakeCatalogueRepository(),
+        navigatorObservers: [navigatorObserver],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final pushesBeforeTap = navigatorObserver.pushed.length;
+
+    final tile = tester.widget<ListTile>(
+      find.widgetWithText(ListTile, 'Released'),
+    );
+    tile.onTap!();
+    tile.onTap!();
+    await tester.pump();
+
+    expect(navigatorObserver.pushed, hasLength(pushesBeforeTap + 1));
+    expect(repository.markReadCalls, 1);
+  });
 
   testWidgets('member notifications use unboxed rows and borderless avatars', (
     tester,
@@ -531,11 +588,33 @@ ProviderContainer _container(FakeNotificationRepository repository) =>
       overrides: [notificationRepositoryProvider.overrideWithValue(repository)],
     )..listen(notificationCenterProvider(_ownerA), (_, _) {});
 
-Widget _app(FakeNotificationRepository repository, Widget child) =>
-    ProviderScope(
-      overrides: [notificationRepositoryProvider.overrideWithValue(repository)],
-      child: MaterialApp(home: Scaffold(body: child)),
-    );
+Widget _app(
+  FakeNotificationRepository repository,
+  Widget child, {
+  CatalogueRepository? catalogue,
+  List<NavigatorObserver>? navigatorObservers,
+}) => ProviderScope(
+  key: UniqueKey(),
+  overrides: [
+    notificationRepositoryProvider.overrideWithValue(repository),
+    if (catalogue != null)
+      catalogueRepositoryProvider.overrideWithValue(catalogue),
+  ],
+  child: MaterialApp(
+    navigatorObservers: navigatorObservers ?? const [],
+    home: Scaffold(body: child),
+  ),
+);
+
+class _RecordingNavigatorObserver extends NavigatorObserver {
+  final pushed = <Route<dynamic>>[];
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    pushed.add(route);
+    super.didPush(route, previousRoute);
+  }
+}
 
 TobyNotification notice(
   String id, {
