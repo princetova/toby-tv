@@ -497,6 +497,15 @@ void main() {
         ),
         findsOneWidget,
       );
+      final poster = find.byKey(
+        const ValueKey('catalogue-details-poster-ratio'),
+      );
+      expect(poster, findsOneWidget);
+      expect(
+        tester.widget<AspectRatio>(poster).aspectRatio,
+        CatalogueArtworkVariant.poster.aspectRatio,
+      );
+      expect(tester.getSize(poster), const Size(190, 285));
       expect(find.byKey(const ValueKey('movie-details-play')), findsOneWidget);
       expect(
         find.byKey(const ValueKey('movie-download-action')),
@@ -534,6 +543,47 @@ void main() {
     expect(find.byKey(const ValueKey('movie-details-play')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Movie Details supports narrow 200 percent text and long metadata',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      const title = CatalogueTitle(
+        id: 'long-detail-movie',
+        kind: CatalogueKind.movie,
+        title: 'The Long Journey Beyond the Last Visible Horizon',
+        slug: 'long-detail-movie',
+        synopsis:
+            'A patient crew follows a fading transmission across an unmapped region while the mission changes around them.',
+        releaseYear: 2026,
+        maturityRating: 'TV-14',
+        runtimeMinutes: 147,
+        playbackAvailable: true,
+        genres: [
+          CatalogueGenre(
+            name: 'Science Fiction Drama',
+            slug: 'science-fiction',
+          ),
+          CatalogueGenre(name: 'Character Adventure', slug: 'adventure'),
+        ],
+      );
+
+      await _pumpScreen(
+        tester,
+        FakeCatalogueRepository(items: const [title]),
+        const MovieDetailsScreen(slug: 'long-detail-movie'),
+        textScale: 2,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(title.title), findsOneWidget);
+      expect(find.byKey(const ValueKey('movie-details-play')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('rapid Movie Play taps push only one player route', (
     tester,
@@ -937,6 +987,29 @@ void main() {
 
     expect(find.byKey(const ValueKey('series-details-play')), findsOneWidget);
     expect(find.byKey(const ValueKey('season-selector')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('series and episode rows support narrow 200 percent text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(),
+      const SeriesDetailsScreen(slug: 'atlas-station'),
+      textScale: 2,
+    );
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -520));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('series-details-play')), findsOneWidget);
+    expect(find.text('1. The Unsent Map'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
