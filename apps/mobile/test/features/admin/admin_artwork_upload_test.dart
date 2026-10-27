@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:toby_tv/features/admin/data/admin_artwork_upload.dart';
+import 'package:toby_tv/features/admin/domain/admin_models.dart';
 
 void main() {
   test('uploads bytes with only the required CORS header', () async {
@@ -116,6 +117,134 @@ void main() {
       ),
     );
   });
+
+  test(
+    'retries a transient upload without requiring a new file selection',
+    () async {
+      final upload = _SequenceUploader([
+        const AdminArtworkUploadFailure.networkOrCors(),
+        null,
+      ]);
+      var sessions = 0;
+      final artwork = PickedAdminArtwork(
+        name: 'poster.png',
+        bytes: Uint8List.fromList([1, 2, 3]),
+        mimeType: 'image/png',
+      );
+
+      final completed = await uploadArtworkWithRetry(
+        artwork: artwork,
+        createSession: () async {
+          sessions++;
+          return _session();
+        },
+        uploadClient: upload,
+        onProgress: (_) {},
+        delay: (_) async {},
+      );
+
+      expect(sessions, 1);
+      expect(upload.artwork, everyElement(same(artwork)));
+      expect(completed.storageKey, 'catalogue/title/poster.png');
+    },
+  );
+
+  test('refreshes a near-expiry session before retrying', () async {
+    final upload = _SequenceUploader([
+      const AdminArtworkUploadFailure.timedOut(),
+      null,
+    ]);
+    var sessions = 0;
+
+    final completed = await uploadArtworkWithRetry(
+      artwork: PickedAdminArtwork(
+        name: 'backdrop.png',
+        bytes: Uint8List.fromList([1]),
+        mimeType: 'image/png',
+      ),
+      createSession: () async {
+        sessions++;
+        return _session(
+          expiresAt: DateTime.now().add(
+            sessions == 1
+                ? const Duration(seconds: 30)
+                : const Duration(minutes: 5),
+          ),
+          storageKey: 'catalogue/title/backdrop-$sessions.png',
+        );
+      },
+      uploadClient: upload,
+      onProgress: (_) {},
+      delay: (_) async {},
+    );
+
+    expect(sessions, 2);
+    expect(completed.storageKey, 'catalogue/title/backdrop-2.png');
+  });
+
+  test('does not retry a storage HTTP rejection', () async {
+    final upload = _SequenceUploader([
+      const AdminArtworkUploadFailure.rejected(403),
+    ]);
+    var sessions = 0;
+
+    await expectLater(
+      uploadArtworkWithRetry(
+        artwork: PickedAdminArtwork(
+          name: 'poster.png',
+          bytes: Uint8List.fromList([1]),
+          mimeType: 'image/png',
+        ),
+        createSession: () async {
+          sessions++;
+          return _session();
+        },
+        uploadClient: upload,
+        onProgress: (_) {},
+        delay: (_) async {},
+      ),
+      throwsA(
+        isA<AdminArtworkUploadFailure>().having(
+          (error) => error.statusCode,
+          'statusCode',
+          403,
+        ),
+      ),
+    );
+    expect(sessions, 1);
+    expect(upload.calls, 1);
+  });
+}
+
+AdminArtworkUploadSession _session({
+  DateTime? expiresAt,
+  String storageKey = 'catalogue/title/poster.png',
+}) => AdminArtworkUploadSession(
+  storageKey: storageKey,
+  uploadUrl: Uri.parse('https://storage.example.test/temporary'),
+  expiresAt: expiresAt ?? DateTime.now().add(const Duration(minutes: 5)),
+  requiredHeaders: const {'content-type': 'image/png'},
+);
+
+class _SequenceUploader implements AdminArtworkUploadClient {
+  _SequenceUploader(this._outcomes);
+
+  final List<AdminArtworkUploadFailure?> _outcomes;
+  final artwork = <PickedAdminArtwork>[];
+  var calls = 0;
+
+  @override
+  Future<void> upload({
+    required PickedAdminArtwork artwork,
+    required Uri uploadUrl,
+    required Map<String, String> headers,
+    required void Function(double progress) onProgress,
+  }) async {
+    this.artwork.add(artwork);
+    final outcome = _outcomes[calls++];
+    if (outcome != null) throw outcome;
+    onProgress(1);
+  }
 }
 
 class _AcknowledgingClient extends http.BaseClient {

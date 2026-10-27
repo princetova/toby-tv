@@ -9,6 +9,10 @@ class ArtworkUploadTransportNetworkException implements Exception {
   const ArtworkUploadTransportNetworkException();
 }
 
+class ArtworkUploadTransportTimeoutException implements Exception {
+  const ArtworkUploadTransportTimeoutException();
+}
+
 /// Sends the browser PUT without attempting to set Content-Length.
 ///
 /// `package:http`'s BrowserClient derives a Content-Length header from its
@@ -20,6 +24,8 @@ Future<int> putArtworkBytes({
   required Uri uploadUrl,
   required Map<String, String> headers,
   required http.Client client,
+  required Duration timeout,
+  required void Function(double progress) onProgress,
 }) {
   final request = XMLHttpRequest();
   final result = Completer<int>();
@@ -38,9 +44,32 @@ Future<int> putArtworkBytes({
       result.completeError(const ArtworkUploadTransportNetworkException());
     }
   });
+  request.addEventListener(
+    'abort',
+    ((Event _) {
+      if (!result.isCompleted) {
+        result.completeError(const ArtworkUploadTransportNetworkException());
+      }
+    }).toJS,
+  );
+  request.upload.addEventListener(
+    'progress',
+    ((ProgressEvent event) {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress((event.loaded / event.total).clamp(0, 0.99).toDouble());
+      }
+    }).toJS,
+  );
+  request.ontimeout = ((Event _) {
+    if (!result.isCompleted) {
+      request.abort();
+      result.completeError(const ArtworkUploadTransportTimeoutException());
+    }
+  }).toJS;
 
   try {
     request.open('PUT', uploadUrl.toString());
+    request.timeout = timeout.inMilliseconds;
     headers.forEach((name, value) {
       request.setRequestHeader(name, value);
     });
@@ -53,4 +82,3 @@ Future<int> putArtworkBytes({
 
   return result.future;
 }
-

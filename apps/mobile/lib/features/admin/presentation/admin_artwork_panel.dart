@@ -32,8 +32,37 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
   // would continue rendering the old immutable title snapshot after success.
   final Map<AdminArtworkType, AdminCatalogueArtwork> _completedArtwork = {};
   final Map<AdminArtworkType, double> _progress = {};
+  final Map<AdminArtworkType, int> _retryAttempts = {};
   final Set<AdminArtworkType> _busy = {};
+  final Set<AdminArtworkType> _removedArtwork = {};
   final Map<AdminArtworkType, String> _errors = {};
+
+  @override
+  void didUpdateWidget(covariant AdminArtworkPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.title.id != widget.title.id) {
+      _selected.clear();
+      _completedArtwork.clear();
+      _progress.clear();
+      _retryAttempts.clear();
+      _busy.clear();
+      _removedArtwork.clear();
+      _errors.clear();
+      return;
+    }
+    for (final type in AdminArtworkType.values) {
+      final serverArtwork = widget.title.artworkFor(type);
+      final completed = _completedArtwork[type];
+      if (completed != null &&
+          serverArtwork?.id == completed.id &&
+          serverArtwork?.version == completed.version) {
+        _completedArtwork.remove(type);
+      }
+      if (_removedArtwork.contains(type) && serverArtwork == null) {
+        _removedArtwork.remove(type);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Container(
@@ -77,7 +106,9 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
   );
 
   Widget _artworkCard(AdminArtworkType type) {
-    final existing = _completedArtwork[type] ?? widget.title.artworkFor(type);
+    final existing = _removedArtwork.contains(type)
+        ? null
+        : _completedArtwork[type] ?? widget.title.artworkFor(type);
     final selected = _selected[type];
     final busy = _busy.contains(type);
     final progress = _progress[type];
@@ -149,6 +180,14 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
                 const SizedBox(height: 4),
                 Text('Uploading ${(progress * 100).round()}%'),
               ],
+              if (_retryAttempts[type] case final retryAttempt?) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Upload interrupted. Retrying (attempt $retryAttempt of $artworkUploadMaxAttempts)…',
+                  key: ValueKey('artwork-retrying-${type.name}'),
+                  style: TextStyle(color: context.tobyColors.secondaryText),
+                ),
+              ],
               if (error != null) ...[
                 const SizedBox(height: 10),
                 Text(
@@ -207,6 +246,8 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
         bytes,
         key: ValueKey('local-preview-${type.name}'),
         fit: BoxFit.cover,
+        cacheWidth: type == AdminArtworkType.poster ? 720 : 1280,
+        cacheHeight: type == AdminArtworkType.poster ? 1080 : 720,
         errorBuilder: (_, _, _) => _fallback(type),
       );
     }
@@ -233,12 +274,24 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
   );
 
   Future<void> _choose(AdminArtworkType type) async {
-    final picked = await ref.read(adminArtworkPickerProvider).pickArtwork();
+    PickedAdminArtwork? picked;
+    try {
+      picked = await ref.read(adminArtworkPickerProvider).pickArtwork();
+    } on AdminArtworkUploadFailure catch (error, stackTrace) {
+      _reportUploadFailure(error.diagnosticCode, stackTrace);
+      if (mounted) {
+        setState(() {
+          _errors[type] = _uploadFailureMessage(error.diagnosticCode);
+        });
+      }
+      return;
+    }
     if (picked == null || !mounted) return;
     setState(() {
       _selected[type] = picked;
       _errors.remove(type);
       _progress.remove(type);
+      _retryAttempts.remove(type);
     });
   }
 
@@ -246,6 +299,7 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
     AdminArtworkType type,
     PickedAdminArtwork artwork,
   ) async {
+    if (_busy.contains(type)) return;
     setState(() {
       _busy.add(type);
       _errors.remove(type);
@@ -255,25 +309,32 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
     try {
       final repository = ref.read(adminRepositoryProvider);
 
-      final session = await repository.createArtworkUploadSession(
-        widget.title.id,
-        type,
-        artwork.mimeType,
-        artwork.size,
+      final session = await uploadArtworkWithRetry(
+        artwork: artwork,
+        createSession: () => repository.createArtworkUploadSession(
+          widget.title.id,
+          type,
+          artwork.mimeType,
+          artwork.size,
+        ),
+        uploadClient: ref.read(adminArtworkUploadClientProvider),
+        onProgress: (value) {
+          if (mounted) setState(() => _progress[type] = value);
+        },
+        onRetry: (attempt) {
+          if (kDebugMode) {
+            debugPrint(
+              'Admin artwork upload retry [${type.name}] attempt $attempt',
+            );
+          }
+          if (mounted) {
+            setState(() {
+              _retryAttempts[type] = attempt;
+              _progress[type] = 0;
+            });
+          }
+        },
       );
-
-      await ref
-          .read(adminArtworkUploadClientProvider)
-          .upload(
-            artwork: artwork,
-            uploadUrl: session.uploadUrl,
-            headers: session.requiredHeaders,
-            onProgress: (value) {
-              if (mounted) {
-                setState(() => _progress[type] = value);
-              }
-            },
-          );
 
       final completedArtwork = await repository.completeArtworkUpload(
         widget.title.id,
@@ -285,7 +346,10 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
       // response was generated after the object was inspected and persisted,
       // so its versioned publicRef is safe to render immediately.
       if (mounted) {
-        setState(() => _completedArtwork[type] = completedArtwork);
+        setState(() {
+          _removedArtwork.remove(type);
+          _completedArtwork[type] = completedArtwork;
+        });
       }
     } on AdminArtworkUploadFailure catch (error, stackTrace) {
       _reportUploadFailure(error.diagnosticCode, stackTrace);
@@ -293,6 +357,7 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
         setState(() {
           _errors[type] = _uploadFailureMessage(error.diagnosticCode);
           _progress.remove(type);
+          _retryAttempts.remove(type);
         });
       }
       return;
@@ -305,6 +370,7 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
         setState(() {
           _errors[type] = _apiFailureMessage(error.code);
           _progress.remove(type);
+          _retryAttempts.remove(type);
         });
       }
       return;
@@ -315,6 +381,7 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
           _errors[type] =
               'The artwork could not be uploaded. Check the file and try again.';
           _progress.remove(type);
+          _retryAttempts.remove(type);
         });
       }
       return;
@@ -329,6 +396,7 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
     setState(() {
       _selected.remove(type);
       _progress.remove(type);
+      _retryAttempts.remove(type);
       _errors.remove(type);
     });
 
@@ -349,8 +417,10 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
 
   String _uploadFailureMessage(String code) => switch (code) {
     'network-or-cors' =>
-      'Artwork storage could not be reached. Check your connection and try again.',
+      'Artwork upload was interrupted by the network. Try again.',
     'timed-out' => 'Artwork upload timed out. Try the upload again.',
+    'file-too-large' => 'Choose an image smaller than 10 MB.',
+    'invalid-file' => 'Choose a valid JPG, PNG, or WebP image.',
     _ when code.startsWith('storage-http-') =>
       'Artwork storage rejected the upload. Check the file and try again.',
     _ => 'The artwork could not be uploaded. Check the file and try again.',
@@ -361,6 +431,10 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
       'Artwork storage is not configured yet. Contact an administrator.',
     'ARTWORK_UPLOAD_NOT_FOUND' =>
       'Artwork storage could not confirm the upload. Try again.',
+    'ARTWORK_UPLOAD_EXPIRED' =>
+      'This artwork upload expired. Choose the image and try again.',
+    'ARTWORK_UPLOAD_SUPERSEDED' =>
+      'A newer artwork selection replaced this upload. Choose the latest image and try again.',
     'INVALID_ARTWORK_FILE' =>
       'The uploaded file is not a supported image. Choose a JPG, PNG, or WebP file.',
     _ => 'The artwork could not be uploaded. Check the file and try again.',
@@ -393,7 +467,11 @@ class _AdminArtworkPanelState extends ConsumerState<AdminArtworkPanel> {
           .read(adminRepositoryProvider)
           .removeArtwork(widget.title.id, type);
       if (mounted) {
-        setState(() => _completedArtwork.remove(type));
+        setState(() {
+          _completedArtwork.remove(type);
+          _removedArtwork.add(type);
+          _errors.remove(type);
+        });
       }
       widget.onChanged();
     } catch (_) {

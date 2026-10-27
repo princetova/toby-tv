@@ -406,6 +406,7 @@ model CatalogueTitle {
   rightsEvidence        RightsEvidence[]
   mediaIngestionJobs    MediaIngestionJob[]
   customArtwork         CatalogueArtwork[]
+  artworkUploads        CatalogueArtworkUpload[]
   comments              Comment[]
   notifications         Notification[]
   microReviewSelections MovieMicroReviewSelection[]
@@ -432,6 +433,7 @@ model Administrator {
   auditEvents            AdminAuditEvent[]
   createdIngestionJobs   MediaIngestionJob[] @relation("MediaIngestionCreatedBy")
   uploadedArtwork        CatalogueArtwork[]  @relation("CatalogueArtworkUploadedBy")
+  createdArtworkUploads  CatalogueArtworkUpload[] @relation("CatalogueArtworkUploadCreatedBy")
   createdCaptionTracks   CaptionTrack[]      @relation("CaptionTrackCreatedBy")
 
   @@index([active, role])
@@ -458,6 +460,26 @@ model CatalogueArtwork {
   @@unique([titleId, type])
   @@index([uploadedById, uploadedAt(sort: Desc)])
   @@map("catalogue_artwork")
+}
+
+model CatalogueArtworkUpload {
+  id            String               @id @default(uuid()) @db.Uuid
+  titleId       String               @map("title_id") @db.Uuid
+  type          CatalogueArtworkType
+  storageKey    String               @unique @map("storage_key") @db.VarChar(500)
+  mimeType      String               @map("mime_type") @db.VarChar(50)
+  fileSizeBytes Int                  @map("file_size_bytes")
+  createdById   String               @map("created_by_id") @db.Uuid
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt     DateTime             @map("expires_at") @db.Timestamptz(3)
+  completedAt   DateTime?            @map("completed_at") @db.Timestamptz(3)
+  invalidatedAt DateTime?            @map("invalidated_at") @db.Timestamptz(3)
+  title         CatalogueTitle       @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  createdBy     Administrator        @relation("CatalogueArtworkUploadCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([titleId, type, createdAt(sort: Desc)])
+  @@index([expiresAt])
+  @@map("catalogue_artwork_uploads")
 }
 
 model RightsEvidence {

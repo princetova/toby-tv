@@ -38,17 +38,44 @@ export class ArtworkService {
     const mimeType = this.mimeType(input.mimeType);
     this.validateSize(input.fileSizeBytes);
     await this.assertTitle(titleId);
+    const uploadId = randomUUID();
     const extension = extensionFor(mimeType);
-    const storageKey = `catalogue/${titleId}/${type.toLowerCase()}/${randomUUID()}.${extension}`;
+    const storageKey = `catalogue/${titleId}/${type.toLowerCase()}/${uploadId}.${extension}`;
     const expiresAt = new Date(
       Date.now() + this.config.artworkStorage.uploadTokenTtlSeconds * 1000,
     );
-    return this.storage.createUploadAuthorization({
+    const authorization = await this.storage.createUploadAuthorization({
       storageKey,
       mimeType,
       fileSizeBytes: input.fileSizeBytes,
       expiresAt,
     });
+    await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, titleId, type);
+      const invalidatedAt = new Date();
+      await tx.catalogueArtworkUpload.updateMany({
+        where: {
+          titleId,
+          type,
+          completedAt: null,
+          invalidatedAt: null,
+        },
+        data: { invalidatedAt },
+      });
+      await tx.catalogueArtworkUpload.create({
+        data: {
+          id: uploadId,
+          titleId,
+          type,
+          storageKey,
+          mimeType,
+          fileSizeBytes: input.fileSizeBytes,
+          expiresAt,
+          createdById: actor.id,
+        },
+      });
+    });
+    return authorization;
   }
 
   async completeUpload(
@@ -60,10 +87,20 @@ export class ArtworkService {
     this.require(actor);
     await this.assertTitle(titleId);
     this.validateStorageKey(titleId, type, storageKey);
+    const session = await this.prisma.catalogueArtworkUpload.findUnique({
+      where: { storageKey },
+      select: uploadSelect,
+    });
+    this.assertUsableSession(session, titleId, type);
     const object = await this.storage.inspect(storageKey);
     this.validateSize(object.fileSizeBytes);
     const inspected = inspectImage(object.bytes);
-    if (!inspected || inspected.mimeType !== object.contentType) {
+    if (
+      !inspected ||
+      inspected.mimeType !== object.contentType ||
+      object.contentType !== session.mimeType ||
+      object.fileSizeBytes !== session.fileSizeBytes
+    ) {
       throw new ApiHttpException(
         'INVALID_ARTWORK_FILE',
         'The uploaded file is not a valid supported image.',
@@ -72,10 +109,22 @@ export class ArtworkService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, titleId, type);
+      const claimed = await tx.catalogueArtworkUpload.findUnique({
+        where: { storageKey },
+        select: uploadSelect,
+      });
+      this.assertUsableSession(claimed, titleId, type, { allowCompleted: true });
       const current = await tx.catalogueArtwork.findUnique({
         where: { titleId_type: { titleId, type } },
-        select: { version: true },
+        select: { ...artworkSelect, storageKey: true },
       });
+      if (claimed.completedAt) {
+        if (current?.storageKey === storageKey) {
+          return this.safeArtwork(current);
+        }
+        throw this.supersededUpload();
+      }
       const version = (current?.version ?? 0) + 1;
       const publicRef = this.storage.publicReference(storageKey, version);
       const artwork = await tx.catalogueArtwork.upsert({
@@ -112,6 +161,20 @@ export class ArtworkService {
         `CATALOGUE_${type}_${current ? 'REPLACED' : 'UPLOADED'}`,
         { type, width: inspected.width, height: inspected.height, version },
       );
+      await tx.catalogueArtworkUpload.update({
+        where: { id: claimed.id },
+        data: { completedAt: new Date() },
+      });
+      await tx.catalogueArtworkUpload.updateMany({
+        where: {
+          titleId,
+          type,
+          id: { not: claimed.id },
+          completedAt: null,
+          invalidatedAt: null,
+        },
+        data: { invalidatedAt: new Date() },
+      });
       return artwork;
     });
   }
@@ -124,6 +187,16 @@ export class ArtworkService {
     this.require(actor);
     await this.assertTitle(titleId);
     return this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, titleId, type);
+      await tx.catalogueArtworkUpload.updateMany({
+        where: {
+          titleId,
+          type,
+          completedAt: null,
+          invalidatedAt: null,
+        },
+        data: { invalidatedAt: new Date() },
+      });
       const existing = await tx.catalogueArtwork.findUnique({
         where: { titleId_type: { titleId, type } },
         select: { id: true, version: true },
@@ -205,6 +278,68 @@ export class ArtworkService {
     }
   }
 
+  private assertUsableSession(
+    session: {
+      id: string;
+      titleId: string;
+      type: CatalogueArtworkType;
+      mimeType: string;
+      fileSizeBytes: number;
+      expiresAt: Date;
+      completedAt: Date | null;
+      invalidatedAt: Date | null;
+    } | null,
+    titleId: string,
+    type: CatalogueArtworkType,
+    options: { allowCompleted?: boolean } = {},
+  ): asserts session is NonNullable<typeof session> {
+    if (!session || session.titleId !== titleId || session.type !== type) {
+      throw new ApiHttpException(
+        'INVALID_ARTWORK_REFERENCE',
+        'The artwork upload reference is invalid.',
+        400,
+      );
+    }
+    if (session.invalidatedAt) throw this.supersededUpload();
+    if (session.completedAt && !options.allowCompleted) {
+      return;
+    }
+    if (!session.completedAt && session.expiresAt.getTime() <= Date.now()) {
+      throw new ApiHttpException(
+        'ARTWORK_UPLOAD_EXPIRED',
+        'The artwork upload expired. Choose the image and try again.',
+        409,
+      );
+    }
+  }
+
+  private supersededUpload(): ApiHttpException {
+    return new ApiHttpException(
+      'ARTWORK_UPLOAD_SUPERSEDED',
+      'A newer artwork upload has replaced this one.',
+      409,
+    );
+  }
+
+  private lock(
+    tx: Prisma.TransactionClient,
+    titleId: string,
+    type: CatalogueArtworkType,
+  ) {
+    return tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`artwork:${titleId}:${type}`}, 0))`,
+    );
+  }
+
+  private safeArtwork(
+    artwork: Prisma.CatalogueArtworkGetPayload<{
+      select: typeof artworkSelect;
+    }> & { storageKey: string },
+  ) {
+    const { storageKey: _, ...safe } = artwork;
+    return safe;
+  }
+
   private audit(
     tx: Prisma.TransactionClient,
     actor: AdminIdentity,
@@ -235,6 +370,17 @@ const artworkSelect = {
   version: true,
   uploadedAt: true,
 } satisfies Prisma.CatalogueArtworkSelect;
+
+const uploadSelect = {
+  id: true,
+  titleId: true,
+  type: true,
+  mimeType: true,
+  fileSizeBytes: true,
+  expiresAt: true,
+  completedAt: true,
+  invalidatedAt: true,
+} satisfies Prisma.CatalogueArtworkUploadSelect;
 
 function extensionFor(mimeType: ArtworkMimeType): string {
   if (mimeType === 'image/jpeg') return 'jpg';

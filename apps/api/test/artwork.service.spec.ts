@@ -27,6 +27,7 @@ class FakeStorage implements ArtworkStorage {
   contentType = 'image/png';
   fileSizeBytes = 24;
   bytes = png(1000, 1500);
+  inspectCalls = 0;
 
   async createUploadAuthorization(input: {
     storageKey: string;
@@ -44,6 +45,7 @@ class FakeStorage implements ArtworkStorage {
   }
 
   async inspect(storageKey: string) {
+    this.inspectCalls += 1;
     return {
       storageKey,
       contentType: this.contentType,
@@ -61,7 +63,7 @@ describe('custom catalogue artwork', () => {
   it.each(['CONTENT_ADMIN', 'SUPER_ADMIN'] as const)(
     'allows %s to create short-lived upload authorization',
     async (role) => {
-      const { service, storage } = setup();
+      const { service, storage, tx } = setup();
       const result = await service.createUploadSession(
         { ...actor, role },
         titleId,
@@ -74,6 +76,24 @@ describe('custom catalogue artwork', () => {
       );
       expect(JSON.stringify(result)).not.toContain('storage-secret');
       expect(storage.authorization).toBeDefined();
+      expect(storage.authorization?.storageKey).toContain(
+        `/${typeName('POSTER')}/`,
+      );
+      expect(tx.catalogueArtworkUpload.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ titleId, type: 'POSTER' }),
+        }),
+      );
+      expect(tx.catalogueArtworkUpload.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            titleId,
+            type: 'POSTER',
+            mimeType: 'image/png',
+            fileSizeBytes: 24,
+          }),
+        }),
+      );
     },
   );
 
@@ -88,6 +108,27 @@ describe('custom catalogue artwork', () => {
       ),
     ).rejects.toMatchObject({ status: 403 });
     expect(storage.authorization).toBeUndefined();
+  });
+
+  it('rejects rights reviewers for completion and removal', async () => {
+    const { service, tx } = setup();
+    const key = keyFor('POSTER');
+    await expect(
+      service.completeUpload(
+        { ...actor, role: 'RIGHTS_REVIEWER' },
+        titleId,
+        'POSTER',
+        key,
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      service.remove(
+        { ...actor, role: 'RIGHTS_REVIEWER' },
+        titleId,
+        'POSTER',
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(tx.catalogueArtwork.upsert).not.toHaveBeenCalled();
   });
 
   it('rejects missing titles, unsupported MIME types, and excessive files', async () => {
@@ -116,7 +157,7 @@ describe('custom catalogue artwork', () => {
 
   it('verifies real image bytes, persists metadata only, and audits upload', async () => {
     const { service, tx } = setup();
-    const key = `catalogue/${titleId}/poster/40000000-0000-4000-8000-000000000001.png`;
+    const key = keyFor('POSTER');
     const result = await service.completeUpload(actor, titleId, 'POSTER', key);
 
     expect(result).toMatchObject({ type: 'POSTER', width: 1000, height: 1500 });
@@ -142,7 +183,7 @@ describe('custom catalogue artwork', () => {
 
   it('records replacement versions and removes only the database reference', async () => {
     const { service, tx } = setup({ currentVersion: 2 });
-    const key = `catalogue/${titleId}/backdrop/40000000-0000-4000-8000-000000000001.png`;
+    const key = keyFor('BACKDROP');
     await service.completeUpload(actor, titleId, 'BACKDROP', key);
     expect(tx.catalogueArtwork.upsert).toHaveBeenCalledWith(
       expect.objectContaining({ update: expect.objectContaining({ version: 3 }) }),
@@ -169,17 +210,98 @@ describe('custom catalogue artwork', () => {
   it('rejects malformed uploads even when metadata claims an image', async () => {
     const setupResult = setup();
     setupResult.storage.bytes = new Uint8Array([77, 90, 0, 0]);
-    const key = `catalogue/${titleId}/poster/40000000-0000-4000-8000-000000000001.png`;
+    const key = keyFor('POSTER');
     await expect(
       setupResult.service.completeUpload(actor, titleId, 'POSTER', key),
     ).rejects.toMatchObject({ status: 422 });
     expect(setupResult.tx.catalogueArtwork.upsert).not.toHaveBeenCalled();
   });
+
+  it('rejects a superseded completion before it can overwrite artwork', async () => {
+    const result = setup({ invalidatedAt: new Date() });
+    await expect(
+      result.service.completeUpload(actor, titleId, 'POSTER', keyFor('POSTER')),
+    ).rejects.toMatchObject({ code: 'ARTWORK_UPLOAD_SUPERSEDED', status: 409 });
+    expect(result.storage.inspectCalls).toBe(0);
+    expect(result.tx.catalogueArtwork.upsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects an expired completion before storage inspection', async () => {
+    const result = setup({ expiresAt: new Date(Date.now() - 1000) });
+    await expect(
+      result.service.completeUpload(actor, titleId, 'POSTER', keyFor('POSTER')),
+    ).rejects.toMatchObject({ code: 'ARTWORK_UPLOAD_EXPIRED', status: 409 });
+    expect(result.storage.inspectCalls).toBe(0);
+  });
+
+  it('treats repeated completion as idempotent', async () => {
+    const key = keyFor('POSTER');
+    const result = setup({
+      completedAt: new Date(),
+      currentVersion: 3,
+      currentStorageKey: key,
+    });
+
+    const artwork = await result.service.completeUpload(
+      actor,
+      titleId,
+      'POSTER',
+      key,
+    );
+
+    expect(artwork).toMatchObject({ version: 3, type: 'POSTER' });
+    expect(artwork).not.toHaveProperty('storageKey');
+    expect(result.tx.catalogueArtwork.upsert).not.toHaveBeenCalled();
+    expect(result.tx.adminAuditEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('requires the uploaded object to match the authorized size and MIME type', async () => {
+    const result = setup();
+    result.storage.fileSizeBytes = 25;
+    await expect(
+      result.service.completeUpload(actor, titleId, 'POSTER', keyFor('POSTER')),
+    ).rejects.toMatchObject({ code: 'INVALID_ARTWORK_FILE', status: 422 });
+    expect(result.tx.catalogueArtwork.upsert).not.toHaveBeenCalled();
+  });
+
+  it('does not allow a poster session to complete the backdrop slot', async () => {
+    const result = setup({ sessionType: 'POSTER' });
+    await expect(
+      result.service.completeUpload(
+        actor,
+        titleId,
+        'BACKDROP',
+        keyFor('BACKDROP'),
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_ARTWORK_REFERENCE', status: 400 });
+    expect(result.storage.inspectCalls).toBe(0);
+  });
 });
 
-function setup(options: { titleExists?: boolean; currentVersion?: number } = {}) {
+function setup(options: {
+  titleExists?: boolean;
+  currentVersion?: number;
+  currentStorageKey?: string;
+  completedAt?: Date;
+  invalidatedAt?: Date;
+  expiresAt?: Date;
+  sessionType?: 'POSTER' | 'BACKDROP';
+} = {}) {
+  const currentType = options.sessionType ?? 'POSTER';
+  const currentStorageKey = options.currentStorageKey ?? keyFor(currentType);
   const current = options.currentVersion
-    ? { id: 'artwork', version: options.currentVersion }
+    ? {
+        id: 'artwork',
+        type: currentType,
+        publicRef: 'https://cdn.example.test/artwork?v=3',
+        mimeType: 'image/png',
+        width: 1000,
+        height: 1500,
+        fileSizeBytes: 24,
+        version: options.currentVersion,
+        uploadedAt: new Date(),
+        storageKey: currentStorageKey,
+      }
     : null;
   const result = {
     id: 'artwork',
@@ -193,10 +315,21 @@ function setup(options: { titleExists?: boolean; currentVersion?: number } = {})
     uploadedAt: new Date(),
   };
   const tx = {
+    $executeRaw: vi.fn().mockResolvedValue(1),
     catalogueArtwork: {
       findUnique: vi.fn().mockResolvedValue(current),
       upsert: vi.fn().mockResolvedValue(result),
       delete: vi.fn().mockResolvedValue({ id: 'artwork' }),
+    },
+    catalogueArtworkUpload: {
+      create: vi.fn().mockResolvedValue({ id: 'upload-id' }),
+      findUnique: vi
+        .fn()
+        .mockImplementation(({ where }: { where: { storageKey: string } }) =>
+          Promise.resolve(uploadSession(where.storageKey, options)),
+        ),
+      update: vi.fn().mockResolvedValue({ id: 'upload-id' }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     adminAuditEvent: { create: vi.fn().mockResolvedValue({ id: 'audit' }) },
   };
@@ -205,6 +338,13 @@ function setup(options: { titleExists?: boolean; currentVersion?: number } = {})
       findUnique: vi
         .fn()
         .mockResolvedValue(options.titleExists === false ? null : { id: titleId }),
+    },
+    catalogueArtworkUpload: {
+      findUnique: vi
+        .fn()
+        .mockImplementation(({ where }: { where: { storageKey: string } }) =>
+          Promise.resolve(uploadSession(where.storageKey, options)),
+        ),
     },
     $transaction: <T>(callback: (value: typeof tx) => Promise<T>) => callback(tx),
   };
@@ -218,6 +358,37 @@ function setup(options: { titleExists?: boolean; currentVersion?: number } = {})
     storage,
     tx,
   };
+}
+
+function uploadSession(
+  storageKey: string,
+  options: {
+    completedAt?: Date;
+    invalidatedAt?: Date;
+    expiresAt?: Date;
+    sessionType?: 'POSTER' | 'BACKDROP';
+  },
+) {
+  return {
+    id: '40000000-0000-4000-8000-000000000001',
+    titleId,
+    type:
+      options.sessionType ??
+      (storageKey.includes('/backdrop/') ? 'BACKDROP' : 'POSTER'),
+    mimeType: 'image/png',
+    fileSizeBytes: 24,
+    expiresAt: options.expiresAt ?? new Date(Date.now() + 300000),
+    completedAt: options.completedAt ?? null,
+    invalidatedAt: options.invalidatedAt ?? null,
+  } as const;
+}
+
+function keyFor(type: 'POSTER' | 'BACKDROP'): string {
+  return `catalogue/${titleId}/${typeName(type)}/40000000-0000-4000-8000-000000000001.png`;
+}
+
+function typeName(type: 'POSTER' | 'BACKDROP'): string {
+  return type.toLowerCase();
 }
 
 function png(width: number, height: number): Uint8Array {

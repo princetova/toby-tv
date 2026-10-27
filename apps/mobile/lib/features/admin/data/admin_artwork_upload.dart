@@ -5,6 +5,12 @@ import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 
 import 'admin_artwork_upload_transport.dart';
+import '../domain/admin_models.dart';
+
+const artworkUploadTimeout = Duration(minutes: 4);
+const artworkUploadSessionRefreshMargin = Duration(seconds: 90);
+const artworkUploadMaxAttempts = 3;
+const adminArtworkMaxFileSizeBytes = 10 * 1024 * 1024;
 
 class PickedAdminArtwork {
   const PickedAdminArtwork({
@@ -34,24 +40,42 @@ class FilePickerAdminArtworkPicker implements AdminArtworkPicker {
     if (file == null) return null;
 
     try {
+      final mimeType = _mimeType(file.extension);
+      if (mimeType == null) {
+        throw const AdminArtworkUploadFailure.invalidFile();
+      }
+      final size = await file.length();
+      if (size <= 0) {
+        throw const AdminArtworkUploadFailure.invalidFile();
+      }
+      if (size > adminArtworkMaxFileSizeBytes) {
+        throw const AdminArtworkUploadFailure.fileTooLarge();
+      }
       final bytes = await file.readAsBytes();
+      if (bytes.isEmpty || bytes.length > adminArtworkMaxFileSizeBytes) {
+        throw bytes.length > adminArtworkMaxFileSizeBytes
+            ? const AdminArtworkUploadFailure.fileTooLarge()
+            : const AdminArtworkUploadFailure.invalidFile();
+      }
 
       return PickedAdminArtwork(
         name: file.name,
         bytes: bytes,
-        mimeType: _mimeType(file.extension),
+        mimeType: mimeType,
       );
+    } on AdminArtworkUploadFailure {
+      rethrow;
     } catch (_) {
       throw const AdminArtworkUploadFailure();
     }
   }
 
-  static String _mimeType(String? extension) =>
+  static String? _mimeType(String? extension) =>
       switch (extension?.toLowerCase()) {
         'jpg' || 'jpeg' => 'image/jpeg',
         'png' => 'image/png',
         'webp' => 'image/webp',
-        _ => 'application/octet-stream',
+        _ => null,
       };
 }
 
@@ -87,7 +111,9 @@ class HttpAdminArtworkUploadClient implements AdminArtworkUploadClient {
         uploadUrl: uploadUrl,
         headers: headers,
         client: _client,
-      ).timeout(const Duration(minutes: 2));
+        timeout: artworkUploadTimeout,
+        onProgress: onProgress,
+      ).timeout(artworkUploadTimeout + const Duration(seconds: 10));
       if (statusCode < 200 || statusCode >= 300) {
         throw AdminArtworkUploadFailure.rejected(statusCode);
       }
@@ -95,6 +121,8 @@ class HttpAdminArtworkUploadClient implements AdminArtworkUploadClient {
     } on AdminArtworkUploadFailure {
       rethrow;
     } on TimeoutException {
+      throw const AdminArtworkUploadFailure.timedOut();
+    } on ArtworkUploadTransportTimeoutException {
       throw const AdminArtworkUploadFailure.timedOut();
     } on http.ClientException {
       // Browser CORS and offline failures intentionally surface the same way:
@@ -108,6 +136,50 @@ class HttpAdminArtworkUploadClient implements AdminArtworkUploadClient {
   }
 }
 
+/// Retries only interruptions where R2 never returned an HTTP response. The
+/// selected artwork bytes remain in memory; a new session is requested only
+/// when the existing presigned URL is too close to expiry to be trustworthy.
+Future<AdminArtworkUploadSession> uploadArtworkWithRetry({
+  required PickedAdminArtwork artwork,
+  required Future<AdminArtworkUploadSession> Function() createSession,
+  required AdminArtworkUploadClient uploadClient,
+  required void Function(double progress) onProgress,
+  void Function(int attempt)? onRetry,
+  Future<void> Function(Duration delay)? delay,
+  DateTime Function()? now,
+}) async {
+  final clock = now ?? DateTime.now;
+  final wait = delay ?? Future<void>.delayed;
+  AdminArtworkUploadSession? session;
+  AdminArtworkUploadFailure? lastFailure;
+
+  for (var attempt = 1; attempt <= artworkUploadMaxAttempts; attempt++) {
+    if (session == null ||
+        !session.expiresAt.isAfter(
+          clock().add(artworkUploadSessionRefreshMargin),
+        )) {
+      session = await createSession();
+    }
+
+    try {
+      await uploadClient.upload(
+        artwork: artwork,
+        uploadUrl: session.uploadUrl,
+        headers: session.requiredHeaders,
+        onProgress: onProgress,
+      );
+      return session;
+    } on AdminArtworkUploadFailure catch (error) {
+      lastFailure = error;
+      if (!error.isTransient || attempt == artworkUploadMaxAttempts) rethrow;
+      onRetry?.call(attempt + 1);
+      await wait(Duration(milliseconds: 500 * attempt));
+    }
+  }
+
+  throw lastFailure ?? const AdminArtworkUploadFailure.unexpected();
+}
+
 class AdminArtworkUploadFailure implements Exception {
   const AdminArtworkUploadFailure._(this.diagnosticCode, {this.statusCode});
 
@@ -116,6 +188,10 @@ class AdminArtworkUploadFailure implements Exception {
   const AdminArtworkUploadFailure.networkOrCors() : this._('network-or-cors');
 
   const AdminArtworkUploadFailure.timedOut() : this._('timed-out');
+
+  const AdminArtworkUploadFailure.fileTooLarge() : this._('file-too-large');
+
+  const AdminArtworkUploadFailure.invalidFile() : this._('invalid-file');
 
   const AdminArtworkUploadFailure.unexpected() : this._('unexpected');
 
@@ -126,4 +202,7 @@ class AdminArtworkUploadFailure implements Exception {
   /// includes a signed URL, storage key, provider response body, or headers.
   final String diagnosticCode;
   final int? statusCode;
+
+  bool get isTransient =>
+      diagnosticCode == 'network-or-cors' || diagnosticCode == 'timed-out';
 }
