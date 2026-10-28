@@ -39,8 +39,12 @@ void main() {
       final composer = find.byKey(const ValueKey('message-composer'));
       for (var index = 0; index < 3; index++) {
         await tester.enterText(composer, 'Rapid $index');
-        await tester.tap(find.byKey(const ValueKey('send-message')));
+        await tester.pump();
+        final send = find.byKey(const ValueKey('send-message'));
+        expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+        await tester.tap(send);
         await tester.pump(const Duration(milliseconds: 16));
+        expect(tester.widget<TextField>(composer).controller!.text, isEmpty);
         expect(find.text('Rapid $index').hitTestable(), findsOneWidget);
         expect(tester.widget<TextField>(composer).focusNode!.hasFocus, isTrue);
       }
@@ -73,6 +77,7 @@ void main() {
     await _pumpConversation(tester, repository);
     final composer = find.byKey(const ValueKey('message-composer'));
     await tester.enterText(composer, 'Try this');
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('send-message')));
     await tester.pumpAndSettle();
     await tester.enterText(composer, 'Still typing');
@@ -95,6 +100,7 @@ void main() {
       final field = tester.widget<TextField>(composer);
       for (var index = 0; index < 3; index++) {
         await tester.enterText(composer, 'Message $index');
+        await tester.pump();
         await tester.tap(find.byKey(const ValueKey('send-message')));
         await tester.pump(const Duration(milliseconds: 16));
         expect(find.text('Message $index'), findsOneWidget);
@@ -207,6 +213,90 @@ void main() {
     expect(repository.historyCalls, 1);
   });
 
+  testWidgets('conversation refresh retains existing rows while loading', (
+    tester,
+  ) async {
+    final refresh = Completer<ConversationPage>();
+    var requests = 0;
+    final repository = FakeMessageRepository()
+      ..onConversations = (_) {
+        requests++;
+        if (requests > 1) return refresh.future;
+        return Future.value(
+          ConversationPage(
+            items: [
+              ConversationSummary(
+                id: 'conversation-b',
+                peer: peer(),
+                latestMessage: message('latest', body: 'Movie night?'),
+                updatedAt: DateTime.utc(2026, 9, 4, 12),
+              ),
+            ],
+          ),
+        );
+      };
+    await tester.pumpWidget(
+      _scope(
+        repository,
+        MaterialApp(theme: AppTheme.dark, home: const MessagesScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Refresh messages'));
+    await tester.pump();
+    expect(find.text('Movie night?'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+    refresh.complete(
+      ConversationPage(
+        items: [
+          ConversationSummary(
+            id: 'conversation-b',
+            peer: peer(),
+            latestMessage: message('newest', body: 'Still on?'),
+            updatedAt: DateTime.utc(2026, 9, 4, 12, 1),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Still on?'), findsOneWidget);
+    expect(requests, 2);
+  });
+
+  testWidgets('rapid conversation taps push only one thread', (tester) async {
+    final repository = FakeMessageRepository()
+      ..onConversations = (_) async => ConversationPage(
+        items: [
+          ConversationSummary(
+            id: 'conversation-b',
+            peer: peer(),
+            latestMessage: message('latest'),
+            updatedAt: DateTime.utc(2026, 9, 4, 12),
+          ),
+        ],
+      );
+    await tester.pumpWidget(
+      _scope(
+        repository,
+        MaterialApp(theme: AppTheme.dark, home: const MessagesScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final row = find.byKey(const ValueKey('conversation-b'));
+    final tile = tester.widget<ListTile>(
+      find.descendant(of: row, matching: find.byType(ListTile)),
+    );
+    tile.onTap!();
+    tile.onTap!();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PrivateConversationScreen), findsOneWidget);
+    expect(repository.historyCalls, 1);
+  });
+
   testWidgets('conversation list lazily builds off-screen rows', (
     tester,
   ) async {
@@ -269,10 +359,14 @@ void main() {
       find.byKey(const ValueKey('message-composer')),
       'Hello Bola',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('send-message')));
     await tester.pumpAndSettle();
     expect(find.text('Hello Bola'), findsOneWidget);
-    expect(find.text('Sent'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('message-receipt-message-1')),
+      findsOneWidget,
+    );
     expect(
       tester
           .widget<TextField>(find.byKey(const ValueKey('message-composer')))
@@ -633,11 +727,12 @@ void main() {
       find.byKey(const ValueKey('message-composer')),
       'Keep this draft',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('send-message')));
     await tester.pumpAndSettle();
     expect(find.text('Existing'), findsOneWidget);
     expect(find.text('Keep this draft'), findsOneWidget);
-    expect(find.textContaining('Message not sent'), findsOneWidget);
+    expect(find.byKey(const ValueKey('message-retry-action')), findsOneWidget);
   });
 
   testWidgets('restricted history stays visible and composer is unavailable', (
@@ -801,6 +896,7 @@ void main() {
       find.byKey(const ValueKey('message-composer')),
       'Leaving now',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('send-message')));
     await tester.pump();
     await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
@@ -1118,6 +1214,7 @@ void main() {
       find.byKey(const ValueKey('message-composer')),
       'Newest outgoing',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('send-message')));
     await tester.pumpAndSettle();
 
@@ -1322,6 +1419,50 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('narrow 200% text and reduced motion remain usable', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = FakeMessageRepository()
+      ..onHistory = (id, _) async => MessageHistoryPage(
+        peer: const MessagePeer(
+          publicProfileId: 'peer-b',
+          displayName: 'A very long viewer display name',
+        ),
+        canSend: true,
+        items: [
+          message(
+            'long-message',
+            body:
+                'A deliberately long private message that must wrap safely on a narrow phone.',
+          ),
+        ],
+      );
+    await tester.pumpWidget(
+      _scope(
+        repository,
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: MediaQuery(
+            data: const MediaQueryData(
+              textScaler: TextScaler.linear(2),
+              disableAnimations: true,
+            ),
+            child: const PrivateConversationScreen(publicProfileId: 'peer-b'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('message-composer')), findsOneWidget);
+    expect(find.textContaining('deliberately long'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('long press exposes context-sensitive own and received actions', (
     tester,
   ) async {
@@ -1404,6 +1545,7 @@ void main() {
       find.byKey(const ValueKey('message-composer')),
       'Reply body',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('send-message')));
     await tester.pumpAndSettle();
     expect(repository.sendCalls, 1);
@@ -1462,6 +1604,7 @@ void main() {
         find.byKey(const ValueKey('message-composer')),
         'After',
       );
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('send-message')));
       await tester.pumpAndSettle();
       expect(repository.editCalls, 1);

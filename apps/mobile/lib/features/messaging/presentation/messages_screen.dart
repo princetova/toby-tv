@@ -17,6 +17,8 @@ class MessagesScreen extends ConsumerStatefulWidget {
 }
 
 class _MessagesScreenState extends ConsumerState<MessagesScreen> {
+  String? _openingConversationId;
+
   @override
   void initState() {
     super.initState();
@@ -106,10 +108,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                   _ConversationRow(
                     key: ValueKey(item.id),
                     item: item,
-                    onMessageSent: (message) => controller.mergeSent(
-                      item.peer.publicProfileId,
-                      message,
-                    ),
+                    onTap: () => _openConversation(item, controller),
                   ),
                 );
               }
@@ -128,6 +127,30 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
       child: child,
     ),
   );
+
+  Future<void> _openConversation(
+    ConversationSummary item,
+    MessagesController controller,
+  ) async {
+    if (_openingConversationId != null || !mounted) return;
+    _openingConversationId = item.id;
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => PrivateConversationScreen(
+            publicProfileId: item.peer.publicProfileId,
+            initialPeer: item.peer,
+            onMessageSent: (message) =>
+                controller.mergeSent(item.peer.publicProfileId, message),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted && _openingConversationId == item.id) {
+        _openingConversationId = null;
+      }
+    }
+  }
 }
 
 class _InboxLoadingRows extends StatelessWidget {
@@ -150,14 +173,10 @@ class _InboxLoadingRows extends StatelessWidget {
 }
 
 class _ConversationRow extends StatelessWidget {
-  const _ConversationRow({
-    super.key,
-    required this.item,
-    required this.onMessageSent,
-  });
+  const _ConversationRow({super.key, required this.item, required this.onTap});
 
   final ConversationSummary item;
-  final ValueChanged<PrivateTextMessage> onMessageSent;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -224,15 +243,7 @@ class _ConversationRow extends StatelessWidget {
           ],
         ],
       ),
-      onTap: () => Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => PrivateConversationScreen(
-            publicProfileId: item.peer.publicProfileId,
-            initialPeer: item.peer,
-            onMessageSent: onMessageSent,
-          ),
-        ),
-      ),
+      onTap: onTap,
     ),
   );
 }

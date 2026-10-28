@@ -145,6 +145,10 @@ class _PrivateConversationScreenState
     final position = _historyScroll.position;
     final target = position.maxScrollExtent;
     if ((target - position.pixels).abs() < 0.5) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      position.jumpTo(target);
+      return;
+    }
     unawaited(
       _historyScroll.animateTo(
         target,
@@ -850,11 +854,7 @@ class _PrivateConversationScreenState
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
                     children: [
-                      const Expanded(
-                        child: Text(
-                          'We couldn’t load this conversation. Check your connection and retry.',
-                        ),
-                      ),
+                      Expanded(child: Text(state.error!)),
                       if (!state.loaded)
                         TextButton(
                           onPressed: controller.refresh,
