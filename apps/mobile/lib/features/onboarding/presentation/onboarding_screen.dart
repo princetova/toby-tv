@@ -29,6 +29,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   late final PageController _pageController;
   var _currentPage = 0;
+  var _navigationRequested = false;
 
   @override
   void initState() {
@@ -48,6 +49,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
 
     setState(() => _currentPage = index);
+  }
+
+  void _requestNavigation(VoidCallback callback) {
+    if (_navigationRequested) {
+      return;
+    }
+
+    _navigationRequested = true;
+    callback();
   }
 
   @override
@@ -106,7 +116,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              OnboardingHeader(onSignIn: widget.onSignIn),
+                              OnboardingHeader(
+                                onSignIn: () =>
+                                    _requestNavigation(widget.onSignIn),
+                              ),
                               const SizedBox(
                                 height: OnboardingLayout.headerToHeroGap,
                               ),
@@ -161,7 +174,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                 height: OnboardingLayout.indicatorToActionsGap,
                               ),
                               OnboardingActions(
-                                onGetStarted: widget.onGetStarted,
+                                onGetStarted: () =>
+                                    _requestNavigation(widget.onGetStarted),
                               ),
                             ],
                           ),

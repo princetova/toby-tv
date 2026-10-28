@@ -15,19 +15,12 @@ class OnboardingHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final textScale = MediaQuery.textScalerOf(context).scale(15) / 15;
-        final wordmarkFraction = textScale > 1.3 ? 0.26 : 0.315;
-        final wordmarkWidth = (constraints.maxWidth * wordmarkFraction).clamp(
-          80.0,
-          112.0,
-        );
-
+      builder: (context, _) {
         return Row(
           key: const ValueKey('onboarding-header'),
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            TobyWordmark(width: wordmarkWidth),
+            const TobyMonogram(size: 54),
             const Spacer(),
             const SizedBox(width: AppSpacing.small),
             SizedBox(

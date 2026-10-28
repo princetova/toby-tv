@@ -21,6 +21,10 @@ class OnboardingPageIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final animationDuration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+
     return Semantics(
       container: true,
       liveRegion: true,
@@ -36,7 +40,7 @@ class OnboardingPageIndicator extends StatelessWidget {
                 const SizedBox(width: OnboardingLayout.indicatorDotGap),
               AnimatedContainer(
                 key: ValueKey('onboarding-page-dot-$index'),
-                duration: const Duration(milliseconds: 180),
+                duration: animationDuration,
                 width: index == currentIndex
                     ? OnboardingLayout.selectedIndicatorSize
                     : OnboardingLayout.unselectedIndicatorSize,
