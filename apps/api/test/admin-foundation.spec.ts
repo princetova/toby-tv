@@ -339,6 +339,53 @@ describe('administrator authorization foundation', () => {
     });
   });
 
+  it('recognizes a Crown-shaped published season with one ready protected episode', async () => {
+    const playableEpisode = vi.fn().mockResolvedValue({ id: 'wolferton-splash-id' });
+    const service = new AdminService({
+      catalogueTitle: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'crown-series-id',
+          kind: 'SERIES',
+          title: 'The Crown (Season 1)',
+          synopsis: 'A historical drama.',
+          releaseYear: 2016,
+          maturityRating: 'TV-MA',
+          runtimeMinutes: null,
+          publicationState: 'APPROVED',
+          availableFrom: new Date('2026-01-01T00:00:00.000Z'),
+          availableUntil: null,
+          playbackProvider: null,
+          protectedPlaybackRef: null,
+          customArtwork: [],
+          genres: [],
+          rightsEvidence: [],
+        }),
+      },
+      rightsEvidence: { count: vi.fn().mockResolvedValue(1) },
+      catalogueEpisode: { findFirst: playableEpisode },
+    } as unknown as PrismaService);
+
+    const result = await service.detail(actor, 'crown-series-id');
+
+    expect(result.publicationRequirements.mediaReady).toBe(true);
+    expect(playableEpisode).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          publicationState: 'PUBLISHED',
+          playbackProvider: 'MUX',
+          protectedPlaybackRef: { not: null },
+          mediaIngestionJobs: {
+            some: { state: 'READY', protectedPlaybackRef: { not: null } },
+          },
+          season: expect.objectContaining({
+            seriesId: 'crown-series-id',
+            publicationState: 'PUBLISHED',
+          }),
+        }),
+      }),
+    );
+  });
+
   it.each([
     ['the season is still DRAFT', ['season', 'publicationState'], 'PUBLISHED'],
     ['the episode is still DRAFT', ['publicationState'], 'PUBLISHED'],
