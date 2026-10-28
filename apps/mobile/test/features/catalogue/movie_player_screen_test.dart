@@ -445,12 +445,19 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('movie-player-settings')));
       await _pumpUi(tester);
+      expect(find.text('Playback settings'), findsOneWidget);
+      expect(find.text('Display'), findsOneWidget);
+      expect(find.text('Fill'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('movie-player-settings-display')),
+      );
+      await _pumpUi(tester);
       for (final label in ['Fit', 'Fill', 'Original / Auto', '16:9', '4:3']) {
         expect(find.text(label), findsOneWidget);
       }
       expect(
         tester
-            .widget<ChoiceChip>(
+            .widget<ListTile>(
               find.byKey(const ValueKey('movie-player-display-fill')),
             )
             .selected,
@@ -501,13 +508,23 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('movie-player-settings')));
       await _pumpUi(tester);
-      expect(find.text('Playback speed'), findsOneWidget);
+      expect(find.text('Playback settings'), findsOneWidget);
+      expect(find.text('Speed'), findsOneWidget);
       expect(find.text('Quality'), findsOneWidget);
+      expect(find.text('Subtitles'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('movie-player-settings-speed')),
+      );
+      await _pumpUi(tester);
       await tester.tap(find.byKey(const ValueKey('movie-player-speed-1.5')));
       await _pumpUi(tester);
       expect(first.speedValues.last, 1.5);
 
       await tester.tap(find.byKey(const ValueKey('movie-player-settings')));
+      await _pumpUi(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('movie-player-settings-quality')),
+      );
       await _pumpUi(tester);
       await tester.tap(find.byKey(const ValueKey('movie-player-quality-720p')));
       await _pumpUi(tester);
@@ -529,6 +546,112 @@ void main() {
       );
     },
   );
+
+  testWidgets('settings prevent duplicate panels and expose selected values', (
+    tester,
+  ) async {
+    final driver = FakeMoviePlaybackDriver();
+    await tester.pumpWidget(
+      _testApp(
+        driver,
+        systemUi: _FakeSystemUi(),
+        controlsHideDelay: const Duration(minutes: 1),
+      ),
+    );
+    await _pumpUi(tester);
+
+    final settings = tester.widget<IconButton>(
+      find.byKey(const ValueKey('movie-player-settings')),
+    );
+    settings.onPressed!();
+    settings.onPressed!();
+    await _pumpUi(tester);
+
+    expect(
+      find.byKey(const ValueKey('movie-player-settings-panel')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('movie-player-adaptive-panel')),
+      findsOneWidget,
+    );
+    expect(find.text('1x'), findsOneWidget);
+    expect(find.text('Fill'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('movie-player-settings-quality')),
+        matching: find.text('Not available'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('movie-player-settings-subtitles')),
+        matching: find.text('Not available'),
+      ),
+      findsOneWidget,
+    );
+
+    final speedCallsBeforeSelection = driver.speedValues.length;
+    await tester.tap(find.byKey(const ValueKey('movie-player-settings-speed')));
+    await _pumpUi(tester);
+    final speedOption = tester.widget<ListTile>(
+      find.byKey(const ValueKey('movie-player-speed-1.25')),
+    );
+    speedOption.onTap!();
+    speedOption.onTap!();
+    await _pumpUi(tester);
+    expect(driver.speedValues.length, speedCallsBeforeSelection + 1);
+    expect(driver.speedValues.last, 1.25);
+    expect(
+      find.byKey(const ValueKey('movie-player-adaptive-panel')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('settings remain usable on narrow screens at 200% text scale', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final driver = FakeMoviePlaybackDriver();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(2),
+            disableAnimations: true,
+          ),
+          child: child!,
+        ),
+        home: MoviePlayerScreen(
+          title: 'Big Buck Bunny',
+          titleId: bigBuckBunny.id,
+          loadPlaybackSession: () async => _session(),
+          driverFactory: (_) => driver,
+          systemUiController: _FakeSystemUi(),
+          controlsHideDelay: const Duration(minutes: 1),
+        ),
+      ),
+    );
+    await _pumpUi(tester);
+
+    await tester.tap(find.byKey(const ValueKey('movie-player-settings')));
+    await _pumpUi(tester);
+
+    expect(
+      find.byKey(const ValueKey('movie-player-settings-panel')),
+      findsOneWidget,
+    );
+    expect(find.text('Speed'), findsOneWidget);
+    expect(find.text('Quality'), findsOneWidget);
+    expect(find.text('Subtitles'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'selecting a real session caption reauthorizes HLS and preserves playback',
@@ -573,7 +696,11 @@ void main() {
       );
       await _pumpUi(tester);
 
-      await tester.tap(find.byKey(const ValueKey('movie-player-captions')));
+      await tester.tap(find.byKey(const ValueKey('movie-player-settings')));
+      await _pumpUi(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('movie-player-settings-subtitles')),
+      );
       await _pumpUi(tester);
       expect(find.text('French'), findsOneWidget);
       await tester.tap(
@@ -646,6 +773,7 @@ void main() {
         (englishTile.leading! as Icon).icon,
         Icons.radio_button_checked_rounded,
       );
+      expect(englishTile.selected, isTrue);
 
       await tester.tap(find.byKey(const ValueKey('movie-player-captions-off')));
       await _pumpUi(tester);
@@ -660,6 +788,7 @@ void main() {
         (offTile.leading! as Icon).icon,
         Icons.radio_button_checked_rounded,
       );
+      expect(offTile.selected, isTrue);
     },
   );
 

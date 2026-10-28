@@ -56,6 +56,14 @@ enum PlayerDisplayMode {
   final String label;
 }
 
+enum _PlayerSettingsDestination {
+  speed,
+  quality,
+  subtitles,
+  display,
+  subtitleStyle,
+}
+
 class StreamingPlayerChrome extends StatefulWidget {
   const StreamingPlayerChrome({
     required this.keyPrefix,
@@ -145,6 +153,7 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
   var _dragDistance = 0.0;
   String? _seekOverlay;
   var _displayMode = PlayerDisplayMode.fill;
+  var _panelOpen = false;
   late SubtitleStyleController _subtitleStyleController;
 
   bool get _completed =>
@@ -162,6 +171,24 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
     }
     return null;
   }
+
+  PlayerQualityOption? get _selectedQualityOption {
+    final selectedId = widget.selectedQualityId;
+    for (final option in widget.qualityOptions) {
+      if (option.id == selectedId) return option;
+    }
+    return null;
+  }
+
+  String get _selectedQualityLabel {
+    final selected = _selectedQualityOption;
+    if (selected != null) return selected.label;
+    return widget.qualityOptions.isEmpty ? 'Not available' : 'Auto';
+  }
+
+  String get _selectedSubtitleLabel =>
+      _selectedSubtitleTrack?.label ??
+      (_availableSubtitleTracks.isEmpty ? 'Not available' : 'Off');
 
   @override
   void initState() {
@@ -294,116 +321,220 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
     _recordInteraction();
   }
 
-  Future<void> _showSettings() async {
-    _recordInteraction();
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: const Color(0xFF111827),
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.only(bottom: AppSpacing.medium),
-          children: [
-            const _SheetHeading('Playback speed'),
-            Wrap(
-              spacing: AppSpacing.small,
-              runSpacing: AppSpacing.small,
-              children: _speeds
-                  .map(
-                    (speed) => ChoiceChip(
-                      key: ValueKey(
-                        '${widget.keyPrefix}-speed-${_speedLabel(speed)}',
-                      ),
-                      label: Text('${_speedLabel(speed)}x'),
-                      selected: widget.playbackSpeed == speed,
-                      onSelected: (_) {
-                        widget.onPlaybackSpeedChanged(speed);
-                        Navigator.pop(sheetContext);
-                      },
+  Future<T?> _showAdaptivePanel<T>({required WidgetBuilder builder}) async {
+    if (_panelOpen || !mounted) return null;
+    _panelOpen = true;
+    _controlsTimer?.cancel();
+    if (!_controlsVisible) setState(() => _controlsVisible = true);
+
+    final mediaQuery = MediaQuery.of(context);
+    final reducedMotion = mediaQuery.disableAnimations;
+    final wide = mediaQuery.size.width >= 700;
+    try {
+      if (wide) {
+        return await showDialog<T>(
+          context: context,
+          barrierColor: Colors.black54,
+          animationStyle: reducedMotion ? AnimationStyle.noAnimation : null,
+          builder: (dialogContext) => SafeArea(
+            child: Align(
+              alignment: Alignment.topRight,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.medium),
+                child: Material(
+                  key: ValueKey('${widget.keyPrefix}-adaptive-panel'),
+                  color: const Color(0xFF111827),
+                  elevation: 12,
+                  clipBehavior: Clip.antiAlias,
+                  borderRadius: BorderRadius.circular(18),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: 390,
+                      maxHeight: mediaQuery.size.height * 0.82,
                     ),
-                  )
-                  .toList(),
-            ),
-            if (widget.qualityOptions.isNotEmpty) ...[
-              const _SheetHeading('Quality'),
-              Wrap(
-                spacing: AppSpacing.small,
-                runSpacing: AppSpacing.small,
-                children: widget.qualityOptions
-                    .map(
-                      (option) => ChoiceChip(
-                        key: ValueKey(
-                          '${widget.keyPrefix}-quality-${option.id.toLowerCase()}',
-                        ),
-                        label: Text(option.label),
-                        selected: option.id == widget.selectedQualityId,
-                        onSelected: (_) {
-                          widget.onQualitySelected?.call(option.id);
-                          Navigator.pop(sheetContext);
-                        },
-                      ),
-                    )
-                    .toList(),
+                    child: builder(dialogContext),
+                  ),
+                ),
               ),
-            ],
-            const _SheetHeading('Display'),
-            Wrap(
-              spacing: AppSpacing.small,
-              runSpacing: AppSpacing.small,
-              children: PlayerDisplayMode.values
-                  .map(
-                    (mode) => ChoiceChip(
-                      key: ValueKey('${widget.keyPrefix}-display-${mode.name}'),
-                      label: Text(mode.label),
-                      selected: _displayMode == mode,
-                      onSelected: (_) {
-                        setState(() => _displayMode = mode);
-                        Navigator.pop(sheetContext);
-                      },
-                    ),
-                  )
-                  .toList(),
             ),
-            const _SheetHeading('Subtitle Style'),
-            AnimatedBuilder(
-              animation: _subtitleStyleController,
-              builder: (context, _) => ListTile(
-                key: ValueKey('${widget.keyPrefix}-subtitle-style'),
-                leading: const Icon(Icons.subtitles_outlined),
-                title: const Text('Customize subtitles'),
-                subtitle: Text(
+          ),
+        );
+      }
+
+      return await showModalBottomSheet<T>(
+        context: context,
+        backgroundColor: const Color(0xFF111827),
+        barrierColor: Colors.black54,
+        showDragHandle: true,
+        isScrollControlled: true,
+        sheetAnimationStyle: reducedMotion ? AnimationStyle.noAnimation : null,
+        constraints: BoxConstraints(maxHeight: mediaQuery.size.height * 0.78),
+        builder: (sheetContext) => SafeArea(
+          top: false,
+          child: KeyedSubtree(
+            key: ValueKey('${widget.keyPrefix}-adaptive-panel'),
+            child: builder(sheetContext),
+          ),
+        ),
+      );
+    } finally {
+      _panelOpen = false;
+      if (mounted) _recordInteraction();
+    }
+  }
+
+  Future<void> _showSettings() async {
+    final destination = await _showAdaptivePanel<_PlayerSettingsDestination>(
+      builder: (panelContext) => ListView(
+        key: ValueKey('${widget.keyPrefix}-settings-panel'),
+        shrinkWrap: true,
+        padding: const EdgeInsets.only(bottom: AppSpacing.small),
+        children: [
+          const _SheetHeading('Playback settings'),
+          _SettingsNavigationTile(
+            key: ValueKey('${widget.keyPrefix}-settings-speed'),
+            icon: Icons.speed_rounded,
+            label: 'Speed',
+            value: '${_speedLabel(widget.playbackSpeed)}x',
+            onTap: () =>
+                Navigator.pop(panelContext, _PlayerSettingsDestination.speed),
+          ),
+          _SettingsNavigationTile(
+            key: ValueKey('${widget.keyPrefix}-settings-quality'),
+            icon: Icons.high_quality_outlined,
+            label: 'Quality',
+            value: _selectedQualityLabel,
+            enabled: widget.qualityOptions.isNotEmpty,
+            onTap: () =>
+                Navigator.pop(panelContext, _PlayerSettingsDestination.quality),
+          ),
+          _SettingsNavigationTile(
+            key: ValueKey('${widget.keyPrefix}-settings-subtitles'),
+            icon: Icons.closed_caption_outlined,
+            label: 'Subtitles',
+            value: _selectedSubtitleLabel,
+            onTap: () => Navigator.pop(
+              panelContext,
+              _PlayerSettingsDestination.subtitles,
+            ),
+          ),
+          const Divider(height: 1),
+          _SettingsNavigationTile(
+            key: ValueKey('${widget.keyPrefix}-settings-display'),
+            icon: Icons.aspect_ratio_rounded,
+            label: 'Display',
+            value: _displayMode.label,
+            onTap: () =>
+                Navigator.pop(panelContext, _PlayerSettingsDestination.display),
+          ),
+          AnimatedBuilder(
+            animation: _subtitleStyleController,
+            builder: (context, _) => _SettingsNavigationTile(
+              key: ValueKey('${widget.keyPrefix}-subtitle-style'),
+              icon: Icons.subtitles_outlined,
+              label: 'Subtitle appearance',
+              value:
                   '${_subtitleStyleController.value.textColor.label} • '
                   '${_subtitleStyleController.value.textSize.label}',
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.pop(sheetContext, 'subtitle-style'),
+              onTap: () => Navigator.pop(
+                panelContext,
+                _PlayerSettingsDestination.subtitleStyle,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
-    if (action == 'subtitle-style' && mounted) {
-      await _showSubtitleStyle();
+    if (!mounted || destination == null) return;
+    switch (destination) {
+      case _PlayerSettingsDestination.speed:
+        await _showSpeedSettings();
+        return;
+      case _PlayerSettingsDestination.quality:
+        await _showQualitySettings();
+        return;
+      case _PlayerSettingsDestination.subtitles:
+        await _showCaptions();
+        return;
+      case _PlayerSettingsDestination.display:
+        await _showDisplaySettings();
+        return;
+      case _PlayerSettingsDestination.subtitleStyle:
+        await _showSubtitleStyle();
+        return;
     }
-    if (mounted) _recordInteraction();
+  }
+
+  Future<void> _showSpeedSettings() async {
+    var selectionHandled = false;
+    await _showAdaptivePanel<void>(
+      builder: (panelContext) => _OptionPanel<double>(
+        title: 'Speed',
+        values: _speeds,
+        selected: widget.playbackSpeed,
+        keyFor: (speed) =>
+            ValueKey('${widget.keyPrefix}-speed-${_speedLabel(speed)}'),
+        labelFor: (speed) => '${_speedLabel(speed)}x',
+        onSelected: (speed) {
+          if (selectionHandled) return;
+          selectionHandled = true;
+          widget.onPlaybackSpeedChanged(speed);
+          Navigator.pop(panelContext);
+        },
+      ),
+    );
+  }
+
+  Future<void> _showQualitySettings() async {
+    if (widget.qualityOptions.isEmpty) return;
+    var selectionHandled = false;
+    await _showAdaptivePanel<void>(
+      builder: (panelContext) => _OptionPanel<PlayerQualityOption>(
+        title: 'Quality',
+        values: widget.qualityOptions,
+        selected: _selectedQualityOption,
+        keyFor: (option) =>
+            ValueKey('${widget.keyPrefix}-quality-${option.id.toLowerCase()}'),
+        labelFor: (option) => option.label,
+        onSelected: (option) {
+          if (selectionHandled) return;
+          selectionHandled = true;
+          widget.onQualitySelected?.call(option.id);
+          Navigator.pop(panelContext);
+        },
+      ),
+    );
+  }
+
+  Future<void> _showDisplaySettings() async {
+    var selectionHandled = false;
+    await _showAdaptivePanel<void>(
+      builder: (panelContext) => _OptionPanel<PlayerDisplayMode>(
+        title: 'Display',
+        values: PlayerDisplayMode.values,
+        selected: _displayMode,
+        keyFor: (mode) => ValueKey('${widget.keyPrefix}-display-${mode.name}'),
+        labelFor: (mode) => mode.label,
+        onSelected: (mode) {
+          if (selectionHandled) return;
+          selectionHandled = true;
+          setState(() => _displayMode = mode);
+          Navigator.pop(panelContext);
+        },
+      ),
+    );
   }
 
   Future<void> _showSubtitleStyle() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF111827),
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(
-        child: AnimatedBuilder(
-          animation: _subtitleStyleController,
-          builder: (context, _) {
-            final style = _subtitleStyleController.value;
-            return ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.only(bottom: AppSpacing.medium),
+    await _showAdaptivePanel<void>(
+      builder: (panelContext) => AnimatedBuilder(
+        animation: _subtitleStyleController,
+        builder: (context, _) {
+          final style = _subtitleStyleController.value;
+          return SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: AppSpacing.medium),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 const _SheetHeading('Subtitle Style'),
                 Padding(
@@ -479,29 +610,29 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
                   ),
                 ),
               ],
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }
 
   Future<void> _showCaptions() async {
-    _recordInteraction();
     final tracks = _availableSubtitleTracks;
     final selectedTrack = _selectedSubtitleTrack;
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF111827),
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.only(bottom: AppSpacing.medium),
-          children: [
-            const _SheetHeading('Subtitles and captions'),
-            ListTile(
+    var selectionHandled = false;
+    await _showAdaptivePanel<void>(
+      builder: (panelContext) => ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.only(bottom: AppSpacing.medium),
+        children: [
+          const _SheetHeading('Subtitles and captions'),
+          Semantics(
+            selected: selectedTrack == null,
+            button: true,
+            child: ListTile(
               key: ValueKey('${widget.keyPrefix}-captions-off'),
+              selected: selectedTrack == null,
               leading: Icon(
                 selectedTrack == null
                     ? Icons.radio_button_checked_rounded
@@ -509,42 +640,55 @@ class _StreamingPlayerChromeState extends State<StreamingPlayerChrome> {
               ),
               title: const Text('Off'),
               onTap: () {
+                if (selectionHandled) return;
+                selectionHandled = true;
                 widget.onSubtitleSelected?.call(null);
-                Navigator.pop(sheetContext);
+                Navigator.pop(panelContext);
               },
             ),
-            if (tracks.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: AppSpacing.medium,
-                  vertical: AppSpacing.small,
-                ),
-                child: Text(
-                  'No captions are available for this title.',
-                  style: TextStyle(color: AppColors.muted),
-                ),
-              )
-            else
-              ...tracks.map(
-                (track) => ListTile(
+          ),
+          if (tracks.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: AppSpacing.medium,
+                vertical: AppSpacing.small,
+              ),
+              child: Text(
+                'No captions are available for this title.',
+                style: TextStyle(color: AppColors.muted),
+              ),
+            )
+          else
+            ...tracks.map((track) {
+              final isSelected = track.id == selectedTrack?.id;
+              return Semantics(
+                selected: isSelected,
+                button: true,
+                child: ListTile(
                   key: ValueKey('${widget.keyPrefix}-captions-${track.id}'),
+                  selected: isSelected,
                   leading: Icon(
-                    track.id == selectedTrack?.id
+                    isSelected
                         ? Icons.radio_button_checked_rounded
                         : Icons.radio_button_off_rounded,
                   ),
-                  title: Text(track.label),
+                  title: Text(
+                    track.label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   onTap: () {
+                    if (selectionHandled) return;
+                    selectionHandled = true;
                     widget.onSubtitleSelected?.call(track.id);
-                    Navigator.pop(sheetContext);
+                    Navigator.pop(panelContext);
                   },
                 ),
-              ),
-          ],
-        ),
+              );
+            }),
+        ],
       ),
     );
-    if (mounted) _recordInteraction();
   }
 
   @override
@@ -713,11 +857,15 @@ class _PlayerLoadingState extends StatelessWidget {
                 ),
               ),
               SizedBox(width: AppSpacing.small),
-              Text(
-                'Starting playback',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
+              Flexible(
+                child: Text(
+                  'Starting playback',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -1071,6 +1219,86 @@ class _ControlLayer extends StatelessWidget {
         ],
       ),
     ),
+  );
+}
+
+class _SettingsNavigationTile extends StatelessWidget {
+  const _SettingsNavigationTile({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onTap,
+    this.enabled = true,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: enabled,
+    label: '$label, $value',
+    child: ListTile(
+      enabled: enabled,
+      leading: Icon(icon),
+      title: Text(label),
+      subtitle: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: enabled ? const Icon(Icons.chevron_right_rounded) : null,
+      onTap: enabled ? onTap : null,
+    ),
+  );
+}
+
+class _OptionPanel<T> extends StatelessWidget {
+  const _OptionPanel({
+    required this.title,
+    required this.values,
+    required this.selected,
+    required this.keyFor,
+    required this.labelFor,
+    required this.onSelected,
+  });
+
+  final String title;
+  final List<T> values;
+  final T? selected;
+  final Key Function(T value) keyFor;
+  final String Function(T value) labelFor;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    shrinkWrap: true,
+    padding: const EdgeInsets.only(bottom: AppSpacing.small),
+    children: [
+      _SheetHeading(title),
+      ...values.map((value) {
+        final isSelected = value == selected;
+        return Semantics(
+          selected: isSelected,
+          button: true,
+          child: ListTile(
+            key: keyFor(value),
+            selected: isSelected,
+            leading: Icon(
+              isSelected
+                  ? Icons.radio_button_checked_rounded
+                  : Icons.radio_button_off_rounded,
+            ),
+            title: Text(
+              labelFor(value),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            onTap: () => onSelected(value),
+          ),
+        );
+      }),
+    ],
   );
 }
 
