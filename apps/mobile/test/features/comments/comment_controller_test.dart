@@ -10,6 +10,9 @@ import 'comment_test_repository.dart';
 
 const titleId = 'movie-1';
 
+CommentThreadKey _key([String ownerKey = 'account-a:profile-a']) =>
+    CommentThreadKey(contentId: titleId, ownerKey: ownerKey);
+
 void main() {
   test('initial comments load and empty responses complete normally', () async {
     final repository = FakeCommentRepository();
@@ -25,7 +28,7 @@ void main() {
       onComments: (_, _) => Future.error(StateError('offline')),
     );
     final container = _container(repository);
-    final provider = movieCommentsProvider(titleId);
+    final provider = movieCommentsProvider(_key());
     final subscription = container.listen(provider, (_, _) {});
     addTearDown(subscription.close);
     addTearDown(container.dispose);
@@ -33,6 +36,91 @@ void main() {
     await expectLater(container.read(provider.future), throwsStateError);
     expect(container.read(provider).hasError, isTrue);
   });
+
+  test(
+    'profile switch reloads comments without retaining prior-owner state',
+    () async {
+      final accountA = comment('account-a', likedByViewer: true, likeCount: 1);
+      final accountB = comment('account-b', likeCount: 4);
+      final accountBGate = Completer<CommentPage>();
+      var requestCount = 0;
+      final repository = FakeCommentRepository(
+        onComments: (_, _) {
+          requestCount++;
+          return requestCount == 1
+              ? Future.value(CommentPage(items: [accountA], totalCount: 1))
+              : accountBGate.future;
+        },
+      );
+      final container = ProviderContainer(
+        overrides: [commentRepositoryProvider.overrideWithValue(repository)],
+      );
+      final provider = movieCommentsProvider(_key());
+      final subscription = container.listen(provider, (_, _) {});
+      addTearDown(subscription.close);
+      addTearDown(container.dispose);
+
+      expect(
+        (await container.read(provider.future)).items.single.id,
+        'account-a',
+      );
+      final nextProvider = movieCommentsProvider(_key('account-b:profile-b'));
+      final nextSubscription = container.listen(nextProvider, (_, _) {});
+      addTearDown(nextSubscription.close);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(requestCount, 2);
+      expect(container.read(nextProvider).isLoading, isTrue);
+      expect(container.read(nextProvider).value, isNull);
+
+      accountBGate.complete(CommentPage(items: [accountB], totalCount: 1));
+      expect(
+        (await container.read(nextProvider.future)).items.single.id,
+        'account-b',
+      );
+    },
+  );
+
+  test(
+    'prior-owner like completion cannot overwrite the next profile',
+    () async {
+      final sharedForA = comment('shared');
+      final sharedForB = comment('shared', likeCount: 8);
+      final likeGate = Completer<MovieComment>();
+      var requestCount = 0;
+      final repository = FakeCommentRepository(
+        onComments: (_, _) async {
+          requestCount++;
+          return CommentPage(
+            items: [requestCount == 1 ? sharedForA : sharedForB],
+            totalCount: 1,
+          );
+        },
+      )..onSetLiked = (_, _) => likeGate.future;
+      final container = ProviderContainer(
+        overrides: [commentRepositoryProvider.overrideWithValue(repository)],
+      );
+      final provider = movieCommentsProvider(_key());
+      final subscription = container.listen(provider, (_, _) {});
+      addTearDown(subscription.close);
+      addTearDown(container.dispose);
+      await container.read(provider.future);
+
+      final oldLike = container.read(provider.notifier).toggleLike(sharedForA);
+      final nextProvider = movieCommentsProvider(_key('account-b:profile-b'));
+      final nextSubscription = container.listen(nextProvider, (_, _) {});
+      addTearDown(nextSubscription.close);
+      final nextProfile = await container.read(nextProvider.future);
+      expect(nextProfile.items.single.likeCount, 8);
+
+      likeGate.complete(sharedForA.copyWith(likedByViewer: true, likeCount: 1));
+      await oldLike;
+      expect(
+        container.read(nextProvider).requireValue.items.single.likeCount,
+        8,
+      );
+    },
+  );
 
   test(
     'pagination preserves items and deduplicates concurrent loads',
@@ -367,7 +455,7 @@ ProviderContainer _container(FakeCommentRepository repository) =>
 
 Future<_Harness> _harness(FakeCommentRepository repository) async {
   final container = _container(repository);
-  final provider = movieCommentsProvider(titleId);
+  final provider = movieCommentsProvider(_key());
   final subscription = container.listen(provider, (_, _) {});
   addTearDown(subscription.close);
   addTearDown(container.dispose);
@@ -382,7 +470,7 @@ class _Harness {
   final MovieCommentsState value;
 
   MovieCommentsController get controller =>
-      container.read(movieCommentsProvider(titleId).notifier);
+      container.read(movieCommentsProvider(_key()).notifier);
   MovieCommentsState get state =>
-      container.read(movieCommentsProvider(titleId)).requireValue;
+      container.read(movieCommentsProvider(_key())).requireValue;
 }

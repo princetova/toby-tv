@@ -10,6 +10,9 @@ import '../../social_media/presentation/social_media_picker.dart';
 import '../application/comment_controller.dart';
 import '../domain/comment_models.dart';
 
+CommentThreadKey _threadKey(String contentId, String? ownerKey) =>
+    CommentThreadKey(contentId: contentId, ownerKey: ownerKey ?? 'signed-out');
+
 class MovieCommentsSection extends ConsumerStatefulWidget {
   const MovieCommentsSection({
     required this.titleId,
@@ -43,7 +46,11 @@ class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
     setState(() => _posting = true);
     try {
       await ref
-          .read(movieCommentsProvider(widget.titleId).notifier)
+          .read(
+            movieCommentsProvider(
+              _threadKey(widget.titleId, ref.read(commentDraftOwnerProvider)),
+            ).notifier,
+          )
           .post(body, media: media);
       _composer.clear();
       if (mounted) {
@@ -69,8 +76,11 @@ class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
         setState(() => _selectedMedia = null);
       }
     });
+    final threadProvider = movieCommentsProvider(
+      _threadKey(widget.titleId, ref.watch(commentDraftOwnerProvider)),
+    );
     final phase = ref.watch(
-      movieCommentsProvider(widget.titleId).select((comments) {
+      threadProvider.select((comments) {
         if (comments.value != null) return _CommentsPhase.loaded;
         return comments.hasError
             ? _CommentsPhase.error
@@ -85,15 +95,20 @@ class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
         child: switch (phase) {
           _CommentsPhase.loading => const _CommentsLoading(),
           _CommentsPhase.error => _CommentsInitialError(
-            onRetry: () => ref
-                .read(movieCommentsProvider(widget.titleId).notifier)
-                .retry(),
+            onRetry: () => ref.read(threadProvider.notifier).retry(),
           ),
           _CommentsPhase.loaded => Column(
             key: const ValueKey('movie-comments-section'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _CommentsHeaderView(titleId: widget.titleId),
+              const SizedBox(height: AppSpacing.extraSmall),
+              Text(
+                'Join the conversation without leaving the movie.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: context.tobyColors.secondaryText,
+                ),
+              ),
               const SizedBox(height: AppSpacing.medium),
               TextField(
                 key: const ValueKey('comment-composer'),
@@ -103,10 +118,24 @@ class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
                 maxLines: 5,
                 maxLength: 2000,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
+                textAlignVertical: TextAlignVertical.top,
+                decoration: InputDecoration(
                   labelText: 'Add a comment',
                   hintText: 'Share something respectful…',
-                  border: OutlineInputBorder(),
+                  // Keep the visual affordance centered in the composer while
+                  // TextField continues to align multi-line comment text at
+                  // the top of its editable area.
+                  prefixIcon: const Align(
+                    alignment: Alignment.center,
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: Icon(Icons.mode_comment_outlined),
+                  ),
+                  prefixIconConstraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  alignLabelWithHint: true,
                 ),
               ),
               if (_selectedMedia != null)
@@ -117,7 +146,11 @@ class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
                       ? null
                       : () => setState(() => _selectedMedia = null),
                 ),
-              Row(
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.small,
+                runSpacing: AppSpacing.extraSmall,
                 children: [
                   TextButton.icon(
                     key: const ValueKey('comment-add-media'),
@@ -134,7 +167,6 @@ class _MovieCommentsSectionState extends ConsumerState<MovieCommentsSection> {
                     icon: const Icon(Icons.gif_box_outlined),
                     label: const Text('GIF or sticker'),
                   ),
-                  const Spacer(),
                   FilledButton(
                     key: const ValueKey('post-comment'),
                     onPressed: _posting ? null : _post,
@@ -161,17 +193,20 @@ class EpisodeCommentsSection extends ConsumerWidget {
   final String episodeId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ProviderScope(
-    overrides: [
-      movieCommentsProvider(
-        episodeId,
-      ).overrideWith(() => EpisodeCommentsController(episodeId)),
-    ],
-    child: MovieCommentsSection(
-      titleId: episodeId,
-      semanticLabel: 'Episode comments',
-    ),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final key = _threadKey(episodeId, ref.watch(commentDraftOwnerProvider));
+    return ProviderScope(
+      overrides: [
+        movieCommentsProvider(
+          key,
+        ).overrideWith(() => EpisodeCommentsController(key)),
+      ],
+      child: MovieCommentsSection(
+        titleId: episodeId,
+        semanticLabel: 'Episode comments',
+      ),
+    );
+  }
 }
 
 enum _CommentsPhase { loading, error, loaded }
@@ -183,8 +218,11 @@ class _CommentsHeaderView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final threadProvider = movieCommentsProvider(
+      _threadKey(titleId, ref.watch(commentDraftOwnerProvider)),
+    );
     final header = ref.watch(
-      movieCommentsProvider(titleId).select((comments) {
+      threadProvider.select((comments) {
         final state = comments.value;
         return state == null
             ? null
@@ -200,8 +238,7 @@ class _CommentsHeaderView extends ConsumerWidget {
       count: header.count,
       sort: header.sort,
       refreshing: header.refreshing,
-      onSort: (sort) =>
-          ref.read(movieCommentsProvider(titleId).notifier).switchSort(sort),
+      onSort: (sort) => ref.read(threadProvider.notifier).switchSort(sort),
     );
   }
 }
@@ -214,8 +251,11 @@ class _CommentsFeed extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final threadProvider = movieCommentsProvider(
+      _threadKey(titleId, ref.watch(commentDraftOwnerProvider)),
+    );
     final shape = ref.watch(
-      movieCommentsProvider(titleId).select((comments) {
+      threadProvider.select((comments) {
         final state = comments.value;
         return state == null
             ? null
@@ -240,8 +280,7 @@ class _CommentsFeed extends ConsumerWidget {
         if (shape.refreshFailed)
           _InlineFailure(
             message: 'Comments could not be refreshed.',
-            onRetry: () =>
-                ref.read(movieCommentsProvider(titleId).notifier).retry(),
+            onRetry: () => ref.read(threadProvider.notifier).retry(),
           ),
         if (rootIds.isEmpty)
           const _CommentsEmpty()
@@ -260,9 +299,7 @@ class _CommentsFeed extends ConsumerWidget {
             key: const ValueKey('comments-load-more'),
             onPressed: shape.isLoadingMore
                 ? null
-                : () => ref
-                      .read(movieCommentsProvider(titleId).notifier)
-                      .loadMore(),
+                : () => ref.read(threadProvider.notifier).loadMore(),
             child: Text(
               shape.isLoadingMore ? 'Loading…' : 'Load more comments',
             ),
@@ -270,8 +307,7 @@ class _CommentsFeed extends ConsumerWidget {
         if (shape.loadMoreFailed)
           _InlineFailure(
             message: 'More comments could not be loaded.',
-            onRetry: () =>
-                ref.read(movieCommentsProvider(titleId).notifier).loadMore(),
+            onRetry: () => ref.read(threadProvider.notifier).loadMore(),
           ),
       ],
     );
@@ -292,8 +328,11 @@ class _RootCommentRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final threadProvider = movieCommentsProvider(
+      _threadKey(titleId, ref.watch(commentDraftOwnerProvider)),
+    );
     final row = ref.watch(
-      movieCommentsProvider(titleId).select((comments) {
+      threadProvider.select((comments) {
         final state = comments.value;
         MovieComment? comment;
         if (state != null) {
@@ -344,8 +383,10 @@ class _CommentsHeader extends StatelessWidget {
     crossAxisAlignment: WrapCrossAlignment.center,
     alignment: WrapAlignment.spaceBetween,
     children: [
-      Row(
-        mainAxisSize: MainAxisSize.min,
+      Wrap(
+        spacing: AppSpacing.extraSmall,
+        runSpacing: AppSpacing.extraSmall,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(
             'Comments ($count)',
@@ -397,7 +438,11 @@ class _CommentTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final controller = ref.read(movieCommentsProvider(titleId).notifier);
+    final controller = ref.read(
+      movieCommentsProvider(
+        _threadKey(titleId, ref.watch(commentDraftOwnerProvider)),
+      ).notifier,
+    );
     return Padding(
       key: ValueKey('comment-${comment.id}'),
       padding: EdgeInsets.only(left: reply ? AppSpacing.large : 0),
@@ -635,8 +680,11 @@ class _Replies extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final threadProvider = movieCommentsProvider(
+      _threadKey(titleId, ref.watch(commentDraftOwnerProvider)),
+    );
     final replies = ref.watch(
-      movieCommentsProvider(titleId).select((comments) {
+      threadProvider.select((comments) {
         final state = comments.value;
         final thread = state?.threads[root.id];
         final pendingIds = thread == null || state == null
@@ -658,7 +706,7 @@ class _Replies extends ConsumerWidget {
     final pendingLikeIds = replies.pendingIds.isEmpty
         ? const <String>{}
         : replies.pendingIds.split('\u0000').toSet();
-    final controller = ref.read(movieCommentsProvider(titleId).notifier);
+    final controller = ref.read(threadProvider.notifier);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

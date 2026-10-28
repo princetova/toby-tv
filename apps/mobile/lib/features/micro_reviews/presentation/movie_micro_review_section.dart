@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
+import '../../../design_system/tokens/app_spacing.dart';
 import '../../auth/domain/auth_models.dart';
 import '../application/micro_review_controller.dart';
 import '../domain/micro_review_models.dart';
@@ -84,18 +86,38 @@ class _MicroReviewSection extends ConsumerWidget {
               )
               .replace(tagIds);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+      padding: const EdgeInsets.only(top: AppSpacing.extraLarge),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: Text(
+                  'VIEWER VIBES',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: Theme.of(context).colorScheme.primary,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.2,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.small),
+              Expanded(
+                flex: 2,
+                child: Divider(color: context.tobyColors.outline),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.compact),
           Text(
-            'VIEWERS SAY',
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.1,
+            'Quick reactions from people who watched it.',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: context.tobyColors.secondaryText,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.compact),
           summary.when(
             loading: () => const LinearProgressIndicator(
               key: ValueKey('micro-review-loading'),
@@ -107,10 +129,7 @@ class _MicroReviewSection extends ConsumerWidget {
                 const Expanded(
                   child: Text('Community reactions are unavailable.'),
                 ),
-                TextButton(
-                  onPressed: retry,
-                  child: const Text('Retry'),
-                ),
+                TextButton(onPressed: retry, child: const Text('Retry')),
               ],
             ),
             data: (value) => _Summary(
@@ -131,7 +150,7 @@ class _MicroReviewSection extends ConsumerWidget {
   ) async {
     if (!summary.eligible && summary.selectedTagIds.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
             isEpisode
                 ? 'Watch at least 10 minutes or 20% of this episode before sharing your vibe.'
@@ -283,18 +302,8 @@ class _Summary extends StatelessWidget {
         else
           for (final tag in value.topTags)
             Padding(
-              padding: const EdgeInsets.only(bottom: 9),
-              child: Row(
-                children: [
-                  Expanded(child: Text('${tag.emoji}  ${tag.label}')),
-                  Text(
-                    value.showPercentages
-                        ? '${tag.percentage}%'
-                        : '${tag.voteCount} ${tag.voteCount == 1 ? 'viewer' : 'viewers'}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ],
-              ),
+              padding: const EdgeInsets.only(bottom: AppSpacing.compact),
+              child: _VibeRow(tag: tag, showPercentages: value.showPercentages),
             ),
         if (value.selectedTagIds.isNotEmpty) ...[
           const SizedBox(height: 6),
@@ -313,10 +322,50 @@ class _Summary extends StatelessWidget {
         OutlinedButton(
           key: const ValueKey('share-micro-review'),
           onPressed: onOpen,
+          child: Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.extraSmall,
+            children: [
+              const Icon(Icons.auto_awesome_outlined, size: 18),
+              Text(
+                value.selectedTagIds.isEmpty
+                    ? 'Share your vibe'
+                    : 'Update your vibe',
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _VibeRow extends StatelessWidget {
+  const _VibeRow({required this.tag, required this.showPercentages});
+
+  final MicroReviewAggregate tag;
+  final bool showPercentages;
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = showPercentages
+        ? '${tag.percentage}%'
+        : '${tag.voteCount} ${tag.voteCount == 1 ? 'viewer' : 'viewers'}';
+    return Row(
+      children: [
+        Expanded(
           child: Text(
-            value.selectedTagIds.isEmpty
-                ? 'Share your vibe'
-                : 'Update your vibe',
+            '${tag.emoji}  ${tag.label}',
+            style: Theme.of(
+              context,
+            ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
+        Text(
+          detail,
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            color: context.tobyColors.secondaryText,
           ),
         ),
       ],

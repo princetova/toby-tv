@@ -29,9 +29,25 @@ final commentDraftOwnerProvider = Provider<String?>((ref) {
 });
 
 final movieCommentsProvider = AsyncNotifierProvider.autoDispose
-    .family<MovieCommentsController, MovieCommentsState, String>(
+    .family<MovieCommentsController, MovieCommentsState, CommentThreadKey>(
       MovieCommentsController.new,
     );
+
+class CommentThreadKey {
+  const CommentThreadKey({required this.contentId, required this.ownerKey});
+
+  final String contentId;
+  final String ownerKey;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CommentThreadKey &&
+      other.contentId == contentId &&
+      other.ownerKey == ownerKey;
+
+  @override
+  int get hashCode => Object.hash(contentId, ownerKey);
+}
 
 class CommentThreadState {
   const CommentThreadState({
@@ -116,9 +132,11 @@ class MovieCommentsState {
 }
 
 class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
-  MovieCommentsController(this.titleId);
+  MovieCommentsController(this.key);
 
-  final String titleId;
+  final CommentThreadKey key;
+  String get titleId => key.contentId;
+
   /// Episode threads share all comment mutations after creation, but their
   /// initial list and create calls must use the episode-specific endpoints.
   bool get isEpisodeThread => false;
@@ -128,9 +146,17 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
   final Map<String, Future<void>> _activeReplyLoads = {};
   Future<void>? _activePost;
   var _generation = 0;
+  var _contextGeneration = 0;
 
   @override
   Future<MovieCommentsState> build() async {
+    _contextGeneration++;
+    _generation++;
+    _activePages.clear();
+    _activeMutations.clear();
+    _activeReplyLoads.clear();
+    _activePost = null;
+    ref.onDispose(() => _contextGeneration++);
     _repository = ref.read(commentRepositoryProvider);
     final page = await _page(CommentSort.newest);
     return MovieCommentsState(
@@ -154,13 +180,14 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
   Future<void> switchSort(CommentSort sort, {bool force = false}) async {
     final current = state.value;
     if (current == null || (!force && current.sort == sort)) return;
+    final contextGeneration = _contextGeneration;
     final generation = ++_generation;
     state = AsyncData(
       current.copyWith(sort: sort, isRefreshing: true, refreshFailed: false),
     );
     try {
       final page = await _page(sort);
-      if (generation != _generation) return;
+      if (!_isCurrent(contextGeneration) || generation != _generation) return;
       final latest = state.value;
       if (latest == null || latest.sort != sort) return;
       state = AsyncData(
@@ -176,7 +203,7 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
         ),
       );
     } catch (_) {
-      if (generation != _generation) return;
+      if (!_isCurrent(contextGeneration) || generation != _generation) return;
       final latest = state.value;
       if (latest == null) return;
       state = AsyncData(
@@ -194,11 +221,13 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
     }
     final sort = current.sort;
     final cursor = current.nextCursor!;
+    final contextGeneration = _contextGeneration;
     state = AsyncData(
       current.copyWith(isLoadingMore: true, loadMoreFailed: false),
     );
     try {
       final page = await _page(sort, cursor: cursor);
+      if (!_isCurrent(contextGeneration)) return;
       final latest = state.value;
       if (latest == null || latest.sort != sort) return;
       state = AsyncData(
@@ -211,6 +240,7 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
         ),
       );
     } catch (_) {
+      if (!_isCurrent(contextGeneration)) return;
       final latest = state.value;
       if (latest == null || latest.sort != sort) return;
       state = AsyncData(
@@ -231,9 +261,11 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
   }
 
   Future<void> _post(String body, SocialMediaAsset? media) async {
+    final contextGeneration = _contextGeneration;
     final confirmed = isEpisodeThread
         ? await _repository.createEpisode(titleId, body, media: media)
         : await _repository.create(titleId, body, media: media);
+    if (!_isCurrent(contextGeneration)) return;
     final current = state.value;
     if (current == null) return;
     state = AsyncData(
@@ -249,7 +281,9 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
     String body, {
     SocialMediaAsset? media,
   }) => _mutation('reply:${root.id}', () async {
+    final contextGeneration = _contextGeneration;
     final confirmed = await _repository.reply(root.id, body, media: media);
+    if (!_isCurrent(contextGeneration)) return;
     final current = state.value;
     if (current == null) return;
     final currentRoot = current.items.firstWhere(
@@ -289,6 +323,7 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
     final previous = current == null ? null : _find(current, comment.id);
     if (current == null || previous == null) return Future.value();
     final liked = !previous.likedByViewer;
+    final contextGeneration = _contextGeneration;
     final optimistic = previous.copyWith(
       likedByViewer: liked,
       likeCount: liked
@@ -303,24 +338,36 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
     );
 
     late final Future<void> operation;
-    operation = _finishLike(previous, liked).whenComplete(() {
-      if (identical(_activeMutations[key], operation)) {
-        _activeMutations.remove(key);
-      }
-    });
+    operation = _finishLike(previous, liked, contextGeneration).whenComplete(
+      () {
+        if (identical(_activeMutations[key], operation)) {
+          _activeMutations.remove(key);
+        }
+      },
+    );
     _activeMutations[key] = operation;
     return operation;
   }
 
-  Future<void> _finishLike(MovieComment previous, bool liked) async {
+  Future<void> _finishLike(
+    MovieComment previous,
+    bool liked,
+    int contextGeneration,
+  ) async {
     try {
       final confirmed = await _repository.setLiked(previous.id, liked: liked);
+      if (!_isCurrent(contextGeneration)) return;
       _applyLocally(
         confirmed,
         pendingLikeIds: _withoutPendingLike(previous.id),
       );
     } catch (_) {
-      _applyLocally(previous, pendingLikeIds: _withoutPendingLike(previous.id));
+      if (_isCurrent(contextGeneration)) {
+        _applyLocally(
+          previous,
+          pendingLikeIds: _withoutPendingLike(previous.id),
+        );
+      }
       rethrow;
     }
   }
@@ -329,17 +376,22 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
     MovieComment comment,
     String body, {
     bool removeMedia = false,
-  }) => _mutation(
-    'edit:${comment.id}',
-    () async => _applyConfirmed(
-      await _repository.edit(comment.id, body, removeMedia: removeMedia),
-    ),
-  );
+  }) => _mutation('edit:${comment.id}', () async {
+    final contextGeneration = _contextGeneration;
+    final confirmed = await _repository.edit(
+      comment.id,
+      body,
+      removeMedia: removeMedia,
+    );
+    if (_isCurrent(contextGeneration)) _applyConfirmed(confirmed);
+  });
 
-  Future<void> delete(MovieComment comment) => _mutation(
-    'delete:${comment.id}',
-    () async => _applyConfirmed(await _repository.delete(comment.id)),
-  );
+  Future<void> delete(MovieComment comment) =>
+      _mutation('delete:${comment.id}', () async {
+        final contextGeneration = _contextGeneration;
+        final confirmed = await _repository.delete(comment.id);
+        if (_isCurrent(contextGeneration)) _applyConfirmed(confirmed);
+      });
 
   Future<void> report(MovieComment comment, CommentReportReason reason) =>
       _mutation(
@@ -365,6 +417,7 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
   }
 
   Future<void> _loadReplies(String rootId) async {
+    final contextGeneration = _contextGeneration;
     final current = state.value;
     if (current == null) return;
     final existing = current.threads[rootId] ?? const CommentThreadState();
@@ -378,6 +431,7 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
     );
     try {
       final page = await _repository.replies(rootId);
+      if (!_isCurrent(contextGeneration)) return;
       final latest = state.value;
       if (latest == null) return;
       state = AsyncData(
@@ -392,6 +446,7 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
         ),
       );
     } catch (_) {
+      if (!_isCurrent(contextGeneration)) return;
       final latest = state.value;
       if (latest == null) return;
       final retained = latest.threads[rootId] ?? existing;
@@ -416,6 +471,7 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
       return;
     }
     final cursor = thread.nextCursor!;
+    final contextGeneration = _contextGeneration;
     state = AsyncData(
       current.copyWith(
         threads: {
@@ -426,6 +482,7 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
     );
     try {
       final page = await _repository.replies(rootId, cursor: cursor);
+      if (!_isCurrent(contextGeneration)) return;
       final latest = state.value;
       final latestThread = latest?.threads[rootId];
       if (latest == null || latestThread == null) return;
@@ -443,6 +500,7 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
         ),
       );
     } catch (_) {
+      if (!_isCurrent(contextGeneration)) return;
       final latest = state.value;
       final latestThread = latest?.threads[rootId];
       if (latest == null || latestThread == null) return;
@@ -508,22 +566,32 @@ class MovieCommentsController extends AsyncNotifier<MovieCommentsState> {
     final active = _activePages[key];
     if (active != null) return active;
     late final Future<CommentPage> request;
-    request = (isEpisodeThread
-            ? _repository.episodeComments(titleId, sort: sort, cursor: cursor)
-            : _repository.comments(titleId, sort: sort, cursor: cursor))
-        .whenComplete(() {
-          if (identical(_activePages[key], request)) _activePages.remove(key);
-        });
+    request =
+        (isEpisodeThread
+                ? _repository.episodeComments(
+                    titleId,
+                    sort: sort,
+                    cursor: cursor,
+                  )
+                : _repository.comments(titleId, sort: sort, cursor: cursor))
+            .whenComplete(() {
+              if (identical(_activePages[key], request)) {
+                _activePages.remove(key);
+              }
+            });
     _activePages[key] = request;
     return request;
   }
+
+  bool _isCurrent(int contextGeneration) =>
+      ref.mounted && contextGeneration == _contextGeneration;
 }
 
 /// Uses the same comment state and global comment mutations as movies, while
 /// routing only the episode-scoped list/create operations to their dedicated
 /// API endpoints.
 class EpisodeCommentsController extends MovieCommentsController {
-  EpisodeCommentsController(super.episodeId);
+  EpisodeCommentsController(super.key);
 
   @override
   bool get isEpisodeThread => true;

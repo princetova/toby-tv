@@ -170,12 +170,21 @@ class TestOwner extends Notifier<String?> {
   void switchTo(String owner) => state = owner;
 }
 
-Widget app(Widget child, FakeMicroReviewRepository repository) => ProviderScope(
+Widget app(
+  Widget child,
+  FakeMicroReviewRepository repository, {
+  TextScaler textScaler = TextScaler.noScaling,
+}) => ProviderScope(
   overrides: [
     microReviewRepositoryProvider.overrideWithValue(repository),
     microReviewOwnerProvider.overrideWithValue('account-a:profile-a'),
   ],
-  child: MaterialApp(home: Scaffold(body: child)),
+  child: MaterialApp(
+    home: MediaQuery(
+      data: MediaQueryData(textScaler: textScaler),
+      child: Scaffold(body: child),
+    ),
+  ),
 );
 
 void main() {
@@ -189,6 +198,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('No reactions yet.'), findsOneWidget);
     expect(find.textContaining('%'), findsNothing);
+  });
+
+  testWidgets('micro-reviews remain usable at 320px and 200 percent text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final repository = FakeMicroReviewRepository(
+      makeSummary(selected: const {'tag-1'}),
+    );
+
+    await tester.pumpWidget(
+      app(
+        const SingleChildScrollView(
+          child: MovieMicroReviewSection(titleId: 'movie-a'),
+        ),
+        repository,
+        textScaler: const TextScaler.linear(2),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('VIEWER VIBES'), findsOneWidget);
+    expect(find.byKey(const ValueKey('share-micro-review')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('shows aggregate percentage only for sufficient sample', (
@@ -307,7 +344,10 @@ void main() {
   ) async {
     final repository = FakeMicroReviewRepository(makeSummary());
     await tester.pumpWidget(
-      app(const EpisodeMicroReviewSection(episodeId: 'episode-one'), repository),
+      app(
+        const EpisodeMicroReviewSection(episodeId: 'episode-one'),
+        repository,
+      ),
     );
     await tester.pumpAndSettle();
     expect(repository.episodeSummaryCalls, 1);

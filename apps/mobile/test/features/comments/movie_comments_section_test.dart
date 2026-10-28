@@ -39,6 +39,40 @@ void main() {
     expect(find.text('Comments (0)'), findsOneWidget);
   });
 
+  testWidgets('comments remain usable at 320px and 200 percent text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final repository = FakeCommentRepository(
+      onComments: (_, _) async => CommentPage(
+        items: [
+          comment(
+            'narrow',
+            authorName: 'A deliberately long viewer name',
+            body:
+                'A long respectful comment that must wrap instead of overflowing the compact details layout.',
+          ),
+        ],
+        totalCount: 1,
+      ),
+    );
+
+    await _pumpSection(
+      tester,
+      repository,
+      textScaler: const TextScaler.linear(2),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byKey(const ValueKey('comment-composer')), findsOneWidget);
+    expect(find.textContaining('long respectful comment'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('initial error is distinct and Retry recovers', (tester) async {
     var calls = 0;
     final repository = FakeCommentRepository(
@@ -57,6 +91,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('comments-empty')), findsOneWidget);
     expect(calls, 2);
+  });
+
+  testWidgets('comment composer keeps its leading icon centered', (
+    tester,
+  ) async {
+    await _pumpSection(tester, FakeCommentRepository());
+    await tester.pumpAndSettle();
+
+    final composer = tester.widget<TextField>(
+      find.byKey(const ValueKey('comment-composer')),
+    );
+    final decoration = composer.decoration!;
+    final icon = decoration.prefixIcon! as Align;
+
+    expect(icon.alignment, Alignment.center);
+    expect(decoration.prefixIconConstraints?.minWidth, 48);
+    expect(decoration.prefixIconConstraints?.minHeight, 48);
+    expect(composer.minLines, 2);
+    expect(composer.maxLines, 5);
+    expect(composer.textAlignVertical, TextAlignVertical.top);
   });
 
   testWidgets('confirmed post appears and sort changes without detail reload', (
@@ -204,6 +258,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('comment-selected-media')), findsNothing);
+    expect(comments.commentCalls, hasLength(2));
     expect(
       tester
           .widget<TextField>(find.byKey(const ValueKey('comment-composer')))
@@ -553,6 +608,7 @@ Future<void> _pumpSection(
   FakeCommentRepository repository, {
   PublicProfileRepository? publicProfiles,
   SocialMediaRepository? socialMedia,
+  TextScaler textScaler = TextScaler.noScaling,
 }) => tester.pumpWidget(
   ProviderScope(
     overrides: [
@@ -566,9 +622,12 @@ Future<void> _pumpSection(
     ],
     child: MaterialApp(
       theme: AppTheme.dark,
-      home: const Scaffold(
-        body: SingleChildScrollView(
-          child: MovieCommentsSection(titleId: titleId),
+      home: MediaQuery(
+        data: MediaQueryData(textScaler: textScaler),
+        child: const Scaffold(
+          body: SingleChildScrollView(
+            child: MovieCommentsSection(titleId: titleId),
+          ),
         ),
       ),
     ),
