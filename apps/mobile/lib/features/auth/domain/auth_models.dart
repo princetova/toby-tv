@@ -2,6 +2,7 @@ enum AuthStatus {
   unauthenticated,
   awaitingVerification,
   accountSetupRequired,
+  reconnecting,
   authenticated,
 }
 
@@ -32,6 +33,7 @@ class AuthState {
     this.pendingEmail,
     this.firebaseUid,
     this.isOffline = false,
+    this.reconnectMessage,
   });
 
   const AuthState.unauthenticated()
@@ -47,6 +49,17 @@ class AuthState {
          status: AuthStatus.accountSetupRequired,
          pendingEmail: email,
          firebaseUid: firebaseUid,
+       );
+
+  const AuthState.reconnecting({
+    required String email,
+    required String firebaseUid,
+    required String message,
+  }) : this._(
+         status: AuthStatus.reconnecting,
+         pendingEmail: email,
+         firebaseUid: firebaseUid,
+         reconnectMessage: message,
        );
 
   const AuthState.authenticated(
@@ -65,9 +78,11 @@ class AuthState {
   final String? pendingEmail;
   final String? firebaseUid;
   final bool isOffline;
+  final String? reconnectMessage;
 
   bool get isAuthenticated => status == AuthStatus.authenticated;
   bool get requiresAccountSetup => status == AuthStatus.accountSetupRequired;
+  bool get isReconnecting => status == AuthStatus.reconnecting;
 }
 
 class AuthApiException implements Exception {

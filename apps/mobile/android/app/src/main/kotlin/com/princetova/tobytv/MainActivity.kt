@@ -1,9 +1,13 @@
 package com.princetova.tobytv
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import io.flutter.embedding.engine.FlutterEngine
@@ -12,6 +16,22 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                "toby_tv_notifications",
+                "TOBY TV notifications",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "New releases, messages and activity from TOBY TV"
+                enableVibration(true)
+            }
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(channel)
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(

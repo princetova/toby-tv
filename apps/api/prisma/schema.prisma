@@ -114,6 +114,12 @@ enum NotificationType {
   TITLE_RELEASED
 }
 
+enum PushPlatform {
+  ANDROID
+  IOS
+  WEB
+}
+
 enum PrivateMessageType {
   TEXT
   IMAGE
@@ -140,6 +146,7 @@ model User {
   sessions            AuthSession[]
   viewingProfile      ViewingProfile?
   administrator       Administrator?
+  pushDevices         PushNotificationDevice[]
 
   @@map("users")
 }
@@ -861,6 +868,12 @@ model Notification {
   deduplicationKey   String           @unique @map("deduplication_key") @db.VarChar(200)
   readAt             DateTime?        @map("read_at") @db.Timestamptz(3)
   createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  pushAttempts       Int              @default(0) @map("push_attempts")
+  pushNextAttemptAt  DateTime         @default(now()) @map("push_next_attempt_at") @db.Timestamptz(3)
+  pushLeaseUntil     DateTime?        @map("push_lease_until") @db.Timestamptz(3)
+  pushDeliveredAt    DateTime?        @map("push_delivered_at") @db.Timestamptz(3)
+  pushSkippedAt      DateTime?        @map("push_skipped_at") @db.Timestamptz(3)
+  pushLastErrorCode  String?          @map("push_last_error_code") @db.VarChar(80)
   recipient          ViewingProfile   @relation("NotificationRecipient", fields: [recipientProfileId], references: [id], onDelete: Cascade)
   actor              ViewingProfile?  @relation("NotificationActor", fields: [actorProfileId], references: [id], onDelete: SetNull)
   catalogueTitle     CatalogueTitle?  @relation(fields: [titleId], references: [id], onDelete: SetNull)
@@ -874,7 +887,22 @@ model Notification {
   @@index([commentId, type])
   @@index([episodeId, type])
   @@index([chatRequestId, type])
+  @@index([pushDeliveredAt, pushSkippedAt, pushNextAttemptAt, pushLeaseUntil])
   @@map("notifications")
+}
+
+model PushNotificationDevice {
+  id         String       @id @default(uuid()) @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  token      String       @unique @db.VarChar(512)
+  platform   PushPlatform
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lastSeenAt DateTime     @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@map("push_notification_devices")
 }
 
 model CommentLike {

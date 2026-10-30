@@ -9,6 +9,7 @@ import 'package:toby_tv/features/auth/application/auth_controller.dart';
 import 'package:toby_tv/features/auth/application/create_account_draft_controller.dart';
 import 'package:toby_tv/features/auth/domain/auth_models.dart';
 import 'package:toby_tv/features/auth/presentation/account_details_screen.dart';
+import 'package:toby_tv/features/auth/presentation/auth_reconnecting_screen.dart';
 import 'package:toby_tv/features/auth/presentation/finish_sign_up_screen.dart';
 import 'package:toby_tv/features/auth/presentation/notification_invitation_screen.dart';
 import 'package:toby_tv/features/auth/presentation/profile_education_screen.dart';
@@ -86,6 +87,24 @@ void main() {
     );
     expect(find.text('Who’s watching?'), findsNothing);
     expect(find.byType(ProfileEducationScreen), findsNothing);
+  });
+
+  testWidgets('backend timeout keeps restored Firebase user off credentials', (
+    tester,
+  ) async {
+    final controller = _RouterAuthController.reconnecting();
+    final container = await _pumpApp(tester, controller);
+
+    container.read(appRouterProvider).go(AppRoutes.foundationPath);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AuthReconnectingScreen), findsOneWidget);
+    expect(find.text('Connecting to TOBY TV'), findsOneWidget);
+    expect(find.text('Enter your password'), findsNothing);
+    expect(
+      container.read(appRouterProvider).routeInformationProvider.value.uri.path,
+      AppRoutes.reconnectingPath,
+    );
   });
 
   testWidgets('returning sign-in routes directly to profile entry', (
@@ -380,6 +399,14 @@ class _RouterAuthController extends AuthController {
   _RouterAuthController.unauthenticated()
     : _restoration = null,
       _initial = const AuthState.unauthenticated();
+
+  _RouterAuthController.reconnecting()
+    : _restoration = null,
+      _initial = const AuthState.reconnecting(
+        email: 'viewer@example.com',
+        firebaseUid: 'firebase-user-1',
+        message: 'TOBY TV is taking longer than usual to respond.',
+      );
 
   final Completer<AuthState>? _restoration;
   final AuthState? _initial;

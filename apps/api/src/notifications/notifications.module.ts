@@ -7,11 +7,23 @@ import {
   NotificationController,
 } from "./notification.controller.js";
 import { NotificationService } from "./notification.service.js";
+import { FirebasePushNotificationGateway } from "./firebase-push-notification.gateway.js";
+import { PushNotificationDispatcher } from "./push-notification-dispatcher.js";
+import { PUSH_NOTIFICATION_GATEWAY } from "./push-notification.gateway.js";
 
 @Module({
   imports: [AuthModule],
   controllers: [NotificationController, AnnouncementController],
-  providers: [NotificationService, AdminGuard],
+  providers: [
+    NotificationService,
+    PushNotificationDispatcher,
+    FirebasePushNotificationGateway,
+    {
+      provide: PUSH_NOTIFICATION_GATEWAY,
+      useExisting: FirebasePushNotificationGateway,
+    },
+    AdminGuard,
+  ],
   exports: [NotificationService],
 })
 export class NotificationsModule {}

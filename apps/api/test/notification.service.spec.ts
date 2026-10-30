@@ -81,6 +81,11 @@ function setup(rows = [row()]) {
       findFirst: vi.fn(async () => ({ id: profileId, publicId })),
       findMany: vi.fn(async () => [{ id: profileId }, { id: randomUUID() }]),
     },
+    user: { findFirst: vi.fn(async () => ({ id: superAdmin.userId })) },
+    pushNotificationDevice: {
+      upsert: vi.fn(async () => ({})),
+      deleteMany: vi.fn(async () => ({ count: 1 })),
+    },
     adminAuditEvent: { create: vi.fn(async () => ({})) },
   };
   const prisma = {
@@ -316,6 +321,37 @@ describe("Notification Center V1", () => {
     expect(tx.notification.updateMany).toHaveBeenCalledWith({
       where: { recipientProfileId: profileId, readAt: null },
       data: { readAt: expect.any(Date) },
+    });
+  });
+
+  it("registers the device token against the authenticated account without exposing it", async () => {
+    const { service, tx } = setup();
+    const token = "fcm-device-token-with-safe-test-length";
+    await expect(
+      service.registerDevice(identity, token, "ANDROID"),
+    ).resolves.toEqual({ registered: true });
+    expect(tx.pushNotificationDevice.upsert).toHaveBeenCalledWith({
+      where: { token },
+      create: expect.objectContaining({
+        userId: superAdmin.userId,
+        token,
+        platform: "ANDROID",
+      }),
+      update: expect.objectContaining({
+        userId: superAdmin.userId,
+        platform: "ANDROID",
+      }),
+    });
+  });
+
+  it("unregisters only the current account device token", async () => {
+    const { service, tx } = setup();
+    const token = "fcm-device-token-with-safe-test-length";
+    await expect(service.unregisterDevice(identity, token)).resolves.toEqual({
+      registered: false,
+    });
+    expect(tx.pushNotificationDevice.deleteMany).toHaveBeenCalledWith({
+      where: { token, userId: superAdmin.userId },
     });
   });
 

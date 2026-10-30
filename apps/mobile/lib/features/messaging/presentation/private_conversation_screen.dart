@@ -66,10 +66,14 @@ class _PrivateConversationScreenState
   PrivateTextMessage? _replyingTo;
   PrivateTextMessage? _editingMessage;
   final _selectedMessageIds = <String>{};
-  Timer? _keyboardSettleTimer;
-  double _lastKeyboardInset = 0;
   var _scrollGeneration = 0;
   var _keyboardAnchorScheduled = false;
+  var _awaitingFirstKeyboardInset = false;
+  Stopwatch? _composerTapTiming;
+  Timer? _uploadProgressTimer;
+  List<double>? _pendingUploadProgress;
+  var _publishingImages = false;
+  var _imageSendFailed = false;
   late final MessageRealtimeController _realtime;
 
   @override
@@ -89,26 +93,33 @@ class _PrivateConversationScreenState
 
   @override
   void didChangeMetrics() {
-    if (_keyboardAnchorScheduled) return;
+    if (!_awaitingFirstKeyboardInset || _keyboardAnchorScheduled) return;
     _keyboardAnchorScheduled = true;
-    final generation = _scrollGeneration;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _keyboardAnchorScheduled = false;
-      if (!mounted || generation != _scrollGeneration) return;
-      final inset = MediaQuery.viewInsetsOf(context).bottom;
-      final keyboardExpanded = inset > _lastKeyboardInset;
-      _lastKeyboardInset = inset;
-      if (_focus.hasFocus && keyboardExpanded && _historyScroll.hasClients) {
-        _historyScroll.jumpTo(_historyScroll.position.maxScrollExtent);
+      if (!mounted || !_awaitingFirstKeyboardInset) return;
+      final inset = View.of(context).viewInsets.bottom;
+      if (inset > 0) {
+        _awaitingFirstKeyboardInset = false;
+        MessageInteractionTiming.mark(
+          _composerTapTiming,
+          'composer first keyboard inset',
+        );
+        _composerTapTiming = null;
       }
     });
   }
 
   void _handleComposerFocus() {
     if (_focus.hasFocus) {
-      // The fallback also covers hardware keyboards and widget environments
-      // where no window-metrics transition is reported.
-      _scheduleLatestAnchor(Duration.zero);
+      MessageInteractionTiming.mark(_composerTapTiming, 'composer focused');
+      _awaitingFirstKeyboardInset = true;
+      // Anchor once without adding a second animation on top of the platform
+      // keyboard. Subsequent inset frames keep the latest item visible.
+      _jumpToLatestAfterLayout();
+    } else {
+      _awaitingFirstKeyboardInset = false;
+      _composerTapTiming = null;
     }
   }
 
@@ -118,32 +129,16 @@ class _PrivateConversationScreenState
     setState(() => _hasDraft = hasDraft);
   }
 
-  void _scheduleLatestAnchor(Duration delay) {
-    final generation = _scrollGeneration;
-    _keyboardSettleTimer?.cancel();
-    _keyboardSettleTimer = Timer(delay, () {
-      if (!mounted || generation != _scrollGeneration) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted ||
-            generation != _scrollGeneration ||
-            !_historyScroll.hasClients) {
-          return;
-        }
-        _animateToLatest();
-      });
-    });
-  }
-
   bool get _isNearLatest {
     if (!_historyScroll.hasClients) return true;
     final position = _historyScroll.position;
-    return position.maxScrollExtent - position.pixels <= _nearLatestThreshold;
+    return position.pixels - position.minScrollExtent <= _nearLatestThreshold;
   }
 
   void _animateToLatest() {
     if (!_historyScroll.hasClients) return;
     final position = _historyScroll.position;
-    final target = position.maxScrollExtent;
+    final target = position.minScrollExtent;
     if ((target - position.pixels).abs() < 0.5) return;
     if (MediaQuery.disableAnimationsOf(context)) {
       position.jumpTo(target);
@@ -166,7 +161,7 @@ class _PrivateConversationScreenState
           !_historyScroll.hasClients) {
         return;
       }
-      _historyScroll.jumpTo(_historyScroll.position.maxScrollExtent);
+      _historyScroll.jumpTo(_historyScroll.position.minScrollExtent);
     });
   }
 
@@ -202,35 +197,13 @@ class _PrivateConversationScreenState
   }
 
   Future<void> _loadOlder(PrivateConversationController controller) async {
-    if (!_historyScroll.hasClients) {
-      await controller.loadOlder();
-      return;
-    }
-    final generation = _scrollGeneration;
-    final oldPixels = _historyScroll.position.pixels;
-    final oldMaxExtent = _historyScroll.position.maxScrollExtent;
+    // The reversed list appends older records away from the bottom anchor, so
+    // Flutter preserves the visible position without a compensating jump.
     await controller.loadOlder();
-    if (!mounted || generation != _scrollGeneration) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          generation != _scrollGeneration ||
-          !_historyScroll.hasClients) {
-        return;
-      }
-      final position = _historyScroll.position;
-      final insertedExtent = position.maxScrollExtent - oldMaxExtent;
-      position.jumpTo(
-        (oldPixels + insertedExtent).clamp(
-          position.minScrollExtent,
-          position.maxScrollExtent,
-        ),
-      );
-    });
   }
 
   void _resetScrollLifecycle() {
     _scrollGeneration++;
-    _keyboardSettleTimer?.cancel();
   }
 
   void _refresh() {
@@ -347,6 +320,9 @@ class _PrivateConversationScreenState
 
   Future<void> _pickImage() async {
     final generation = ++_imageGeneration;
+    final selectionTiming = MessageInteractionTiming.start(
+      'photo picker requested',
+    );
     setState(() {
       _processingImage = true;
       _imageError = null;
@@ -361,13 +337,19 @@ class _PrivateConversationScreenState
         selected = image == null ? const [] : [image];
       }
       if (!mounted || generation != _imageGeneration) return;
+      MessageInteractionTiming.mark(selectionTiming, 'photo selected');
       setState(() {
-        _processingImage = false;
+        _processingImage = selected.any((image) => image.isPreparationPending);
         if (selected.isNotEmpty) {
           _selectedMedia = null;
           _selectedImages = selected;
           _approvedImages = List.filled(selected.length, null);
         }
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || generation != _imageGeneration) return;
+        MessageInteractionTiming.mark(selectionTiming, 'local preview visible');
+        unawaited(_completeImagePreparation(generation));
       });
     } on MessageImageUploadFailure catch (error) {
       if (mounted && generation == _imageGeneration) {
@@ -379,31 +361,68 @@ class _PrivateConversationScreenState
     }
   }
 
+  Future<void> _completeImagePreparation(int generation) async {
+    final current = _selectedImages;
+    if (!current.any((image) => image.isPreparationPending)) return;
+    for (var index = 0; index < current.length; index++) {
+      final complete = current[index].completePreparation;
+      if (complete == null) continue;
+      final ready = await complete();
+      if (!mounted || generation != _imageGeneration) return;
+      setState(() {
+        _selectedImages = [..._selectedImages]..[index] = ready;
+        _imageError ??= ready.preparationError;
+      });
+    }
+    if (mounted && generation == _imageGeneration) {
+      setState(() => _processingImage = false);
+    }
+  }
+
   Future<void> _chooseAttachment() async {
+    final timing = MessageInteractionTiming.start('attachment tapped');
+    var menuFrameLogged = false;
     final choice = await showModalBottomSheet<_MessageAttachment>(
       context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              key: const ValueKey('choose-message-photo'),
-              leading: const Icon(Icons.photo_outlined),
-              title: const Text('Photo'),
-              onTap: () => Navigator.pop(context, _MessageAttachment.photo),
+      requestFocus: false,
+      isScrollControlled: true,
+      sheetAnimationStyle: AnimationStyle.noAnimation,
+      builder: (context) {
+        if (!menuFrameLogged) {
+          menuFrameLogged = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            MessageInteractionTiming.mark(timing, 'attachment menu visible');
+          });
+        }
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  key: const ValueKey('choose-message-photo'),
+                  leading: const Icon(Icons.photo_outlined),
+                  title: const Text('Photo'),
+                  onTap: () => Navigator.pop(context, _MessageAttachment.photo),
+                ),
+                ListTile(
+                  key: const ValueKey('choose-message-gif-sticker'),
+                  leading: const Icon(Icons.gif_box_outlined),
+                  title: const Text('GIF or Sticker'),
+                  onTap: () =>
+                      Navigator.pop(context, _MessageAttachment.socialMedia),
+                ),
+              ],
             ),
-            ListTile(
-              key: const ValueKey('choose-message-gif-sticker'),
-              leading: const Icon(Icons.gif_box_outlined),
-              title: const Text('GIF or Sticker'),
-              onTap: () =>
-                  Navigator.pop(context, _MessageAttachment.socialMedia),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
     if (!mounted) return;
+    if (choice != null) _focus.unfocus();
     switch (choice) {
       case _MessageAttachment.photo:
         await _pickImage();
@@ -426,7 +445,17 @@ class _PrivateConversationScreenState
     final generation = _imageGeneration;
     final approved = List<ApprovedPrivateMessageImage?>.from(_approvedImages);
     final repository = ref.read(messageImageUploadRepositoryProvider);
+    final uploadTiming = MessageInteractionTiming.start('photo upload started');
     try {
+      setState(() {
+        _publishingImages = true;
+        _imageSendFailed = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && generation == _imageGeneration) {
+          MessageInteractionTiming.mark(uploadTiming, 'photo pending visible');
+        }
+      });
       if (approved.any((image) => image == null)) {
         setState(() {
           _uploadProgress = List.filled(selected.length, 0);
@@ -440,14 +469,8 @@ class _PrivateConversationScreenState
             approved[index] = await repository.upload(
               recipientPublicProfileId: widget.publicProfileId,
               image: selected[index],
-              onProgress: (progress) {
-                if (mounted && generation == _imageGeneration) {
-                  setState(() {
-                    final values = _uploadProgress;
-                    if (values != null) values[index] = progress.clamp(0, 1);
-                  });
-                }
-              },
+              onProgress: (progress) =>
+                  _queueUploadProgress(generation, index, progress.clamp(0, 1)),
               isCancelled: () => !mounted || generation != _imageGeneration,
             );
           }
@@ -457,11 +480,16 @@ class _PrivateConversationScreenState
           List.generate(selected.length.clamp(1, 3), (_) => uploadWorker()),
         );
         if (!mounted || generation != _imageGeneration) return;
+        _cancelQueuedUploadProgress();
+        MessageInteractionTiming.mark(uploadTiming, 'photo upload completed');
         setState(() {
           _approvedImages = approved;
           _uploadProgress = List.filled(selected.length, 1);
         });
       }
+      final acknowledgementTiming = MessageInteractionTiming.start(
+        'photo acknowledgement started',
+      );
       final message = await ref
           .read(privateConversationProvider(widget.publicProfileId).notifier)
           .sendImages(
@@ -471,10 +499,15 @@ class _PrivateConversationScreenState
                 .toList(growable: false),
             replyToMessageId: _replyingTo?.id,
           );
+      MessageInteractionTiming.mark(
+        acknowledgementTiming,
+        'photo acknowledgement completed',
+      );
       if (!mounted || generation != _imageGeneration || message == null) {
         if (mounted && generation == _imageGeneration) {
           setState(() {
             _uploadProgress = null;
+            _imageSendFailed = true;
             _imageError = 'Photos not sent. Tap Send to retry.';
           });
         }
@@ -485,33 +518,64 @@ class _PrivateConversationScreenState
       if (_replyingTo != null) setState(() => _replyingTo = null);
       _focus.requestFocus();
     } on MessageImageUploadCancelled {
+      _cancelQueuedUploadProgress();
       // The user removed the local selection; no message is created.
     } on MessageImageUploadFailure catch (error) {
+      _cancelQueuedUploadProgress();
       await _cancelApprovedImages(repository, approved);
       if (mounted && generation == _imageGeneration) {
         setState(() {
           _uploadProgress = null;
+          _imageSendFailed = true;
           _imageError = error.message;
         });
       }
     } catch (_) {
+      _cancelQueuedUploadProgress();
       await _cancelApprovedImages(repository, approved);
       if (mounted && generation == _imageGeneration) {
         setState(() {
           _uploadProgress = null;
+          _imageSendFailed = true;
           _imageError = 'Photos not sent. Check your connection and try again.';
         });
       }
     }
   }
 
+  void _queueUploadProgress(int generation, int index, double progress) {
+    if (!mounted || generation != _imageGeneration) return;
+    final visible = _uploadProgress;
+    if (visible == null) return;
+    final pending = _pendingUploadProgress ?? List<double>.from(visible);
+    pending[index] = progress;
+    _pendingUploadProgress = pending;
+    if (_uploadProgressTimer != null) return;
+    _uploadProgressTimer = Timer(const Duration(milliseconds: 16), () {
+      _uploadProgressTimer = null;
+      final next = _pendingUploadProgress;
+      _pendingUploadProgress = null;
+      if (!mounted || generation != _imageGeneration || next == null) return;
+      setState(() => _uploadProgress = next);
+    });
+  }
+
+  void _cancelQueuedUploadProgress() {
+    _uploadProgressTimer?.cancel();
+    _uploadProgressTimer = null;
+    _pendingUploadProgress = null;
+  }
+
   void _clearImage() {
     _imageGeneration++;
+    _cancelQueuedUploadProgress();
     _selectedImages = const [];
     _approvedImages = const [];
     _processingImage = false;
     _uploadProgress = null;
     _imageError = null;
+    _publishingImages = false;
+    _imageSendFailed = false;
   }
 
   Future<void> _cancelApprovedImages(
@@ -528,13 +592,20 @@ class _PrivateConversationScreenState
   void _removeSelectedImage(int index) {
     if (index < 0 || index >= _selectedImages.length) return;
     _imageGeneration++;
+    _cancelQueuedUploadProgress();
     setState(() {
       _selectedImages = [..._selectedImages]..removeAt(index);
       _approvedImages = List.filled(_selectedImages.length, null);
       _processingImage = false;
       _uploadProgress = null;
       _imageError = null;
+      _publishingImages = false;
+      _imageSendFailed = false;
     });
+  }
+
+  void _cancelPendingImages() {
+    setState(_clearImage);
   }
 
   void _clearContextualState() {
@@ -756,6 +827,7 @@ class _PrivateConversationScreenState
     _focus.removeListener(_handleComposerFocus);
     _text.removeListener(_handleDraftChange);
     _imageGeneration++;
+    _uploadProgressTimer?.cancel();
     _realtime.setActiveConversation(null);
     _historyScroll.dispose();
     _focus.dispose();
@@ -864,74 +936,93 @@ class _PrivateConversationScreenState
                   ),
                 ),
               Expanded(
-                child: ListView.builder(
-                  key: const ValueKey('private-message-history'),
-                  controller: _historyScroll,
-                  padding: const EdgeInsets.all(16),
-                  itemCount:
-                      state.items.length +
-                      (state.nextCursor != null ? 1 : 0) +
-                      (state.loaded && state.items.isEmpty ? 1 : 0),
-                  itemBuilder: (context, index) {
-                    final hasOlderControl = state.nextCursor != null;
-                    if (hasOlderControl && index == 0) {
-                      return TextButton(
-                        onPressed: state.loadingMore
-                            ? null
-                            : () => unawaited(_loadOlder(controller)),
-                        child: state.loadingMore
-                            ? const SizedBox.square(
-                                dimension: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text('Load older messages'),
+                child: RepaintBoundary(
+                  child: ListView.builder(
+                    key: const ValueKey('private-message-history'),
+                    controller: _historyScroll,
+                    reverse: true,
+                    padding: const EdgeInsets.all(16),
+                    itemCount:
+                        state.items.length +
+                        (_publishingImages ? 1 : 0) +
+                        (state.nextCursor != null ? 1 : 0) +
+                        (state.loaded &&
+                                state.items.isEmpty &&
+                                !_publishingImages
+                            ? 1
+                            : 0),
+                    itemBuilder: (context, index) {
+                      if (_publishingImages && index == 0) {
+                        return _PendingMessageImagesBubble(
+                          images: _selectedImages,
+                          progress: _uploadProgress,
+                          failed: _imageSendFailed,
+                          onRetry: _imageSendFailed && state.canSend
+                              ? () => unawaited(_sendImages())
+                              : null,
+                          onCancel: _cancelPendingImages,
+                        );
+                      }
+                      final contentIndex = index - (_publishingImages ? 1 : 0);
+                      final hasOlderControl = state.nextCursor != null;
+                      if (contentIndex < state.items.length) {
+                        final message = state.items[contentIndex];
+                        return _MessageBubble(
+                          key: ValueKey(message.id),
+                          message: message,
+                          receiptStatus: message.isMine
+                              ? state.peerReceipt.statusFor(message)
+                              : null,
+                          selected: _selectedMessageIds.contains(message.id),
+                          onTap: selecting
+                              ? () => setState(() {
+                                  if (!_selectedMessageIds.remove(message.id)) {
+                                    _selectedMessageIds.add(message.id);
+                                  }
+                                })
+                              : null,
+                          onLongPress: () => selecting
+                              ? setState(
+                                  () => _selectedMessageIds.add(message.id),
+                                )
+                              : unawaited(_showMessageActions(message, state)),
+                          onRetry:
+                              message.deliveryState ==
+                                  PrivateMessageDeliveryState.failed
+                              ? () => unawaited(
+                                  controller.send(
+                                    message.body,
+                                    replyToMessageId: message.replyTo?.id,
+                                  ),
+                                )
+                              : null,
+                        );
+                      }
+                      if (hasOlderControl &&
+                          contentIndex == state.items.length) {
+                        return TextButton(
+                          onPressed: state.loadingMore
+                              ? null
+                              : () => unawaited(_loadOlder(controller)),
+                          child: state.loadingMore
+                              ? const SizedBox.square(
+                                  dimension: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Text('Load older messages'),
+                        );
+                      }
+                      return const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          'Start the conversation.',
+                          textAlign: TextAlign.center,
+                        ),
                       );
-                    }
-                    final messageIndex = index - (hasOlderControl ? 1 : 0);
-                    if (messageIndex < state.items.length) {
-                      final message =
-                          state.items[state.items.length - 1 - messageIndex];
-                      return _MessageBubble(
-                        key: ValueKey(message.id),
-                        message: message,
-                        receiptStatus: message.isMine
-                            ? state.peerReceipt.statusFor(message)
-                            : null,
-                        selected: _selectedMessageIds.contains(message.id),
-                        onTap: selecting
-                            ? () => setState(() {
-                                if (!_selectedMessageIds.remove(message.id)) {
-                                  _selectedMessageIds.add(message.id);
-                                }
-                              })
-                            : null,
-                        onLongPress: () => selecting
-                            ? setState(
-                                () => _selectedMessageIds.add(message.id),
-                              )
-                            : unawaited(_showMessageActions(message, state)),
-                        onRetry:
-                            message.deliveryState ==
-                                PrivateMessageDeliveryState.failed
-                            ? () => unawaited(
-                                controller.send(
-                                  message.body,
-                                  replyToMessageId: message.replyTo?.id,
-                                ),
-                              )
-                            : null,
-                      );
-                    }
-                    return const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'Start the conversation.',
-                        textAlign: TextAlign.center,
-                      ),
-                    );
-                  },
+                    },
+                  ),
                 ),
               ),
               if (selecting)
@@ -984,7 +1075,7 @@ class _PrivateConversationScreenState
                               ? null
                               : () => setState(() => _selectedMedia = null),
                         ),
-                      if (_selectedImages.isNotEmpty)
+                      if (_selectedImages.isNotEmpty && !_publishingImages)
                         _SelectedMessageImages(
                           images: _selectedImages,
                           busy: imageBusy || state.sending,
@@ -1038,6 +1129,12 @@ class _PrivateConversationScreenState
                                 maxLength: 2000,
                                 minLines: 1,
                                 maxLines: 4,
+                                onTap: () {
+                                  _composerTapTiming ??=
+                                      MessageInteractionTiming.start(
+                                        'composer tapped',
+                                      );
+                                },
                                 decoration: const InputDecoration(
                                   hintText: 'Type a message...',
                                   counterText: '',
@@ -1522,6 +1619,68 @@ class _MessageGalleryViewerState extends State<_MessageGalleryViewer> {
   );
 }
 
+class _PendingMessageImagesBubble extends StatelessWidget {
+  const _PendingMessageImagesBubble({
+    required this.images,
+    required this.progress,
+    required this.failed,
+    required this.onCancel,
+    this.onRetry,
+  });
+
+  final List<PreparedPrivateMessageImage> images;
+  final List<double>? progress;
+  final bool failed;
+  final VoidCallback onCancel;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerRight,
+    child: Container(
+      key: const ValueKey('pending-message-images-bubble'),
+      constraints: const BoxConstraints(maxWidth: 360),
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+      decoration: BoxDecoration(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          _SelectedMessageImages(
+            images: images,
+            busy: true,
+            progress: progress,
+            onRemove: (_) => onCancel(),
+            onRetry: (_) {},
+          ),
+          const SizedBox(height: 4),
+          if (failed)
+            TextButton(
+              key: const ValueKey('pending-message-images-retry'),
+              onPressed: onRetry,
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.redAccent,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('Not sent · Retry'),
+            )
+          else
+            const Text(
+              'Sending',
+              key: ValueKey('pending-message-images-state'),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
 class _SelectedMessageImages extends StatelessWidget {
   const _SelectedMessageImages({
     required this.images,
@@ -1564,7 +1723,16 @@ class _SelectedMessageImages extends StatelessWidget {
                     width: 88,
                     height: 104,
                     child: images[index].preparationError == null
-                        ? Image.memory(images[index].bytes, fit: BoxFit.cover)
+                        ? Image.memory(
+                            images[index].bytes,
+                            cacheWidth:
+                                (88 * MediaQuery.devicePixelRatioOf(context))
+                                    .round(),
+                            cacheHeight:
+                                (104 * MediaQuery.devicePixelRatioOf(context))
+                                    .round(),
+                            fit: BoxFit.cover,
+                          )
                         : ColoredBox(
                             color: const Color(0xFF17191C),
                             child: Column(

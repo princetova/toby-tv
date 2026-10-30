@@ -24,6 +24,7 @@ class PreparedPrivateMessageImage {
     this.sourceName,
     this.preparationError,
     this.retryPreparation,
+    this.completePreparation,
   });
 
   final Uint8List bytes;
@@ -32,6 +33,9 @@ class PreparedPrivateMessageImage {
   final String? sourceName;
   final String? preparationError;
   final Future<PreparedPrivateMessageImage> Function()? retryPreparation;
+  final Future<PreparedPrivateMessageImage> Function()? completePreparation;
+
+  bool get isPreparationPending => completePreparation != null;
 }
 
 class ApprovedPrivateMessageImage {
@@ -79,23 +83,21 @@ class DevicePrivateMessageImagePicker
     if (files.length > 10) {
       throw const MessageImageUploadFailure('Choose up to 10 photos.');
     }
-    final prepared = <PreparedPrivateMessageImage>[];
+    final staged = <PreparedPrivateMessageImage>[];
     for (var index = 0; index < files.length; index++) {
       final file = files[index];
-      prepared.add(await _prepare(file, index));
+      staged.add(await _stage(file, index));
     }
-    return prepared;
+    return staged;
   }
 
-  Future<PreparedPrivateMessageImage> _prepare(
+  Future<PreparedPrivateMessageImage> _stage(
     PlatformFile file,
     int index,
   ) async {
     var stage = 'validate';
     int? size;
     String? mime;
-    int? sourceWidth;
-    int? sourceHeight;
     try {
       size = await file.length();
       if (!const {
@@ -112,8 +114,50 @@ class DevicePrivateMessageImagePicker
       stage = 'read bytes';
       final bytes = await file.readAsBytes();
       size = bytes.length;
-      mime = privateMessageImageMime(bytes);
       stage = 'decode/normalize';
+      final detectedMime = privateMessageImageMime(bytes);
+      mime = detectedMime;
+      if (detectedMime == null) {
+        throw const MessageImageUploadFailure(
+          'Choose a valid JPEG, PNG, or WebP photo.',
+        );
+      }
+      return PreparedPrivateMessageImage(
+        bytes: bytes,
+        width: 1,
+        height: 1,
+        sourceName: file.name,
+        completePreparation: () =>
+            _normalize(
+              file: file,
+              index: index,
+              bytes: bytes,
+              mime: detectedMime,
+            ),
+      );
+    } catch (error) {
+      onDiagnostic?.call({
+        'index': index,
+        'filename': file.name,
+        'extension': file.extension,
+        'mime': mime,
+        'bytes': size,
+        'stage': stage,
+        'exception': error.runtimeType.toString(),
+      });
+      return _failedImage(file, index, stage);
+    }
+  }
+
+  Future<PreparedPrivateMessageImage> _normalize({
+    required PlatformFile file,
+    required int index,
+    required Uint8List bytes,
+    required String mime,
+  }) async {
+    int? sourceWidth;
+    int? sourceHeight;
+    try {
       final image = await normalizePrivateMessageImage(
         bytes,
         onDimensions: (width, height) {
@@ -126,7 +170,7 @@ class DevicePrivateMessageImagePicker
         'filename': file.name,
         'extension': file.extension,
         'mime': mime,
-        'bytes': size,
+        'bytes': bytes.length,
         'width': image.width,
         'height': image.height,
         'sourceWidth': sourceWidth,
@@ -145,23 +189,32 @@ class DevicePrivateMessageImagePicker
         'filename': file.name,
         'extension': file.extension,
         'mime': mime,
-        'bytes': size,
-        'stage': stage,
+        'bytes': bytes.length,
+        'stage': 'decode/normalize',
         'sourceWidth': sourceWidth,
         'sourceHeight': sourceHeight,
         'exception': error.runtimeType.toString(),
       });
-      return PreparedPrivateMessageImage(
-        bytes: Uint8List(0),
-        width: 1,
-        height: 1,
-        sourceName: file.name,
-        preparationError:
-            'Photo ${index + 1} could not be processed ($stage). Remove it or retry.',
-        retryPreparation: () => _prepare(file, index),
-      );
+      return _failedImage(file, index, 'decode/normalize');
     }
   }
+
+  PreparedPrivateMessageImage _failedImage(
+    PlatformFile file,
+    int index,
+    String stage,
+  ) => PreparedPrivateMessageImage(
+    bytes: Uint8List(0),
+    width: 1,
+    height: 1,
+    sourceName: file.name,
+    preparationError:
+        'Photo ${index + 1} could not be processed ($stage). Remove it or retry.',
+    retryPreparation: () async {
+      final staged = await _stage(file, index);
+      return staged.completePreparation?.call() ?? staged;
+    },
+  );
 }
 
 String? privateMessageImageMime(Uint8List bytes) {

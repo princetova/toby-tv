@@ -40,15 +40,26 @@ void main() {
         ],
         onDiagnostic: events.add,
       );
-      final selected = await picker.pickMany();
+      final staged = await picker.pickMany();
+      expect(staged, everyElement(isA<PreparedPrivateMessageImage>()));
+      expect(staged.first.isPreparationPending, isTrue);
+      expect(staged.first.bytes, isNotEmpty);
+      final selected = <PreparedPrivateMessageImage>[];
+      for (final image in staged) {
+        selected.add(
+          await (image.completePreparation?.call() ?? Future.value(image)),
+        );
+      }
       expect(selected.length, 3);
       expect(selected.first.preparationError, isNull);
       expect(selected[1].preparationError, contains('decode/normalize'));
       expect(selected[1].bytes, isEmpty);
       expect(selected.last.preparationError, isNull);
-      expect(events[1]['filename'], 'screenshot.PNG');
-      expect(events[1]['stage'], 'decode/normalize');
-      expect(events[1]['exception'], isNotNull);
+      final brokenEvent = events.firstWhere(
+        (event) => event['filename'] == 'screenshot.PNG',
+      );
+      expect(brokenEvent['stage'], 'decode/normalize');
+      expect(brokenEvent['exception'], isNotNull);
       expect(jsonEncode(events), isNot(contains('blob:')));
       broken.bytes = png;
       final retry = await selected[1].retryPreparation!();

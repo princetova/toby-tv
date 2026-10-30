@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
@@ -34,6 +35,7 @@ enum LoginOutcome {
   authenticated,
   verificationRequired,
   accountSetupRequired,
+  reconnecting,
   superseded,
   failed,
 }
@@ -68,19 +70,23 @@ class AuthController extends AsyncNotifier<AuthState> {
         return AuthState.awaitingVerification(email: identity.email);
       }
       if (!await _isOnline()) {
-        return await _restoreOfflineSession(identity);
+        return await _restoreOrReconnect(identity);
       }
       try {
         return await _loadAndCacheCurrentUser(identity);
       } catch (error) {
-        if (_isNetworkFailure(error)) {
-          return _restoreOfflineSession(identity);
-        }
         if (_isAuthenticationRejection(error)) {
           await _offlineCache.clear();
           await _safeFirebaseSignOut();
+          return const AuthState.unauthenticated();
         }
-        return const AuthState.unauthenticated();
+        if (error is AuthApiException && error.code == 'PROFILE_NOT_FOUND') {
+          return AuthState.accountSetupRequired(
+            email: identity.email.trim().toLowerCase(),
+            firebaseUid: identity.uid,
+          );
+        }
+        return _restoreOrReconnect(identity, error: error);
       }
     } catch (_) {
       return const AuthState.unauthenticated();
@@ -213,6 +219,9 @@ class AuthController extends AsyncNotifier<AuthState> {
   }) async {
     FirebaseAuthIdentity? identity;
     var phase = 'password_submit';
+    final totalTimer = Stopwatch()..start();
+    Stopwatch? tokenTimer;
+    Stopwatch? apiTimer;
     try {
       _authLog('password submit started');
       if (!_isCurrentSignIn(contextId, normalizedEmail, generation)) {
@@ -230,8 +239,11 @@ class AuthController extends AsyncNotifier<AuthState> {
       }
       phase = 'firebase_sign_in';
       _authLog('firebase sign-in started');
+      final firebaseTimer = Stopwatch()..start();
       identity = await _firebase.signIn(email: email, password: password);
+      firebaseTimer.stop();
       _authLog('firebase sign-in success');
+      _authTimingLog('firebase sign-in', firebaseTimer.elapsed);
       if (!_isCurrentSignIn(contextId, normalizedEmail, generation)) {
         await _safeFirebaseSignOut();
         return LoginOutcome.superseded;
@@ -245,18 +257,36 @@ class AuthController extends AsyncNotifier<AuthState> {
       phase = 'firebase_token';
       final user = await _loadCurrentUserWithTokenRefresh(
         forceRefresh: true,
-        onTokenRequestStarted: () => _authLog('firebase token request started'),
-        onTokenAcquired: () => _authLog('firebase token acquired'),
-        onApiBootstrapStarted: () => _authLog('api bootstrap started'),
-        onApiBootstrapStatus: (status) =>
-            _authLog('api bootstrap status=$status'),
+        onTokenRequestStarted: () {
+          phase = 'firebase_token';
+          tokenTimer = Stopwatch()..start();
+          _authLog('firebase token request started');
+        },
+        onTokenAcquired: () {
+          tokenTimer?.stop();
+          _authLog('firebase token acquired');
+          _authTimingLog('firebase token', tokenTimer?.elapsed);
+        },
+        onApiBootstrapStarted: () {
+          phase = 'api_bootstrap';
+          apiTimer = Stopwatch()..start();
+          _authLog('api bootstrap started');
+        },
+        onApiBootstrapStatus: (status) {
+          apiTimer?.stop();
+          _authLog('api bootstrap status=$status');
+          _authTimingLog('/auth/me', apiTimer?.elapsed, statusCode: status);
+        },
       );
       if (!_isCurrentSignIn(contextId, normalizedEmail, generation)) {
         await _safeFirebaseSignOut();
         return LoginOutcome.superseded;
       }
       phase = 'session_cache';
+      final cacheTimer = Stopwatch()..start();
       await _offlineCache.saveIdentity(firebaseUid: identity.uid, user: user);
+      cacheTimer.stop();
+      _authTimingLog('offline session cache', cacheTimer.elapsed);
       if (!_isCurrentSignIn(contextId, normalizedEmail, generation)) {
         await _offlineCache.clear();
         await _safeFirebaseSignOut();
@@ -267,8 +297,12 @@ class AuthController extends AsyncNotifier<AuthState> {
         AuthState.authenticated(user, firebaseUid: identity.uid),
       );
       _authLog('navigation ready');
+      totalTimer.stop();
+      _authTimingLog('navigation ready total', totalTimer.elapsed);
       return LoginOutcome.authenticated;
     } catch (error, stackTrace) {
+      totalTimer.stop();
+      _authTimingLog('failed total', totalTimer.elapsed);
       _authLog('failure phase=$phase; type=${_classifyAuthFailure(error)}');
       if (!_isCurrentSignIn(contextId, normalizedEmail, generation)) {
         if (identity != null) await _safeFirebaseSignOut();
@@ -289,6 +323,10 @@ class AuthController extends AsyncNotifier<AuthState> {
       }
       if (_isAuthenticationRejection(error)) {
         await _safeFirebaseSignOut();
+      } else if (identity != null && identity.emailVerified) {
+        _signInError = null;
+        state = AsyncData(_reconnectingState(identity, error));
+        return LoginOutcome.reconnecting;
       }
       final visibleError = _visibleLoginError(error);
       _signInError = visibleError;
@@ -421,6 +459,45 @@ class AuthController extends AsyncNotifier<AuthState> {
     state = const AsyncData(AuthState.unauthenticated());
   }
 
+  Future<void> retryBackendBootstrap() async {
+    final reconnecting = switch (state) {
+      AsyncData(:final value) when value.isReconnecting => value,
+      _ => null,
+    };
+    if (reconnecting == null) return;
+    state = const AsyncLoading();
+    try {
+      final identity = await _firebase.waitForInitialUser();
+      if (identity == null) {
+        await _offlineCache.clear();
+        state = const AsyncData(AuthState.unauthenticated());
+        return;
+      }
+      if (!identity.emailVerified) {
+        state = AsyncData(
+          AuthState.awaitingVerification(email: identity.email),
+        );
+        return;
+      }
+      final ready = await _loadAndCacheCurrentUser(identity);
+      state = AsyncData(ready);
+    } catch (error) {
+      if (_isAuthenticationRejection(error)) {
+        await _offlineCache.clear();
+        await _safeFirebaseSignOut();
+        state = const AsyncData(AuthState.unauthenticated());
+        return;
+      }
+      final identity = await _firebase.waitForInitialUser();
+      if (identity == null) {
+        await _offlineCache.clear();
+        state = const AsyncData(AuthState.unauthenticated());
+        return;
+      }
+      state = AsyncData(_reconnectingState(identity, error));
+    }
+  }
+
   Future<void> deleteAccount({
     Future<void> Function()? clearLocalAccountData,
   }) async {
@@ -519,7 +596,15 @@ class AuthController extends AsyncNotifier<AuthState> {
     return AuthState.authenticated(user, firebaseUid: identity.uid);
   }
 
-  Future<AuthState> _restoreOfflineSession(
+  Future<AuthState> _restoreOrReconnect(
+    FirebaseAuthIdentity identity, {
+    Object? error,
+  }) async {
+    final restored = await _restoreOfflineSession(identity);
+    return restored ?? _reconnectingState(identity, error);
+  }
+
+  Future<AuthState?> _restoreOfflineSession(
     FirebaseAuthIdentity identity,
   ) async {
     final cached = await _offlineCache.read();
@@ -529,13 +614,24 @@ class AuthController extends AsyncNotifier<AuthState> {
         identity.email.trim().toLowerCase();
     if (!sameFirebaseUser || !sameEmail) {
       await _offlineCache.clear();
-      return const AuthState.unauthenticated();
+      return null;
     }
     _usingOfflineSession = true;
     return AuthState.authenticated(
       cached!.user,
       firebaseUid: identity.uid,
       isOffline: true,
+    );
+  }
+
+  AuthState _reconnectingState(FirebaseAuthIdentity identity, [Object? error]) {
+    final message = _isNetworkFailure(error ?? const Object())
+        ? 'TOBY TV is taking longer than usual to respond.'
+        : 'TOBY TV could not finish connecting your account.';
+    return AuthState.reconnecting(
+      email: identity.email.trim().toLowerCase(),
+      firebaseUid: identity.uid,
+      message: message,
     );
   }
 
@@ -656,6 +752,15 @@ class AuthController extends AsyncNotifier<AuthState> {
 
   void _authLog(String message) {
     developer.log(message, name: 'TOBY TV auth');
+  }
+
+  void _authTimingLog(String operation, Duration? elapsed, {int? statusCode}) {
+    if (!kDebugMode || elapsed == null) return;
+    final status = statusCode == null ? '' : '; status=$statusCode';
+    developer.log(
+      'timing operation=$operation; durationMs=${elapsed.inMilliseconds}$status',
+      name: 'TOBY TV auth',
+    );
   }
 
   String _normalizeEmail(String email) => email.trim().toLowerCase();

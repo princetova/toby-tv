@@ -13,6 +13,7 @@ import 'package:toby_tv/features/discovery/presentation/home_screen.dart';
 import 'package:toby_tv/features/notifications/application/notification_controller.dart';
 import 'package:toby_tv/features/notifications/data/notification_repository.dart';
 import 'package:toby_tv/features/notifications/domain/notification_models.dart';
+import 'package:toby_tv/features/product/application/local_preferences.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 
 import '../discovery/discovery_test_repository.dart';
@@ -67,9 +68,11 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          homeDiscoveryOwnerProvider.overrideWithValue('account-a'),
           discoveryRepositoryProvider.overrideWithValue(
             FakeDiscoveryRepository(titles: const [testDiscoveryMovie]),
           ),
+          localPreferenceStoreProvider.overrideWithValue(_MemoryPreferences()),
           notificationRepositoryProvider.overrideWithValue(
             _FakeNotificationRepository(),
           ),
@@ -374,4 +377,29 @@ class _FakeNotificationRepository implements NotificationRepository {
 
   @override
   Future<int> unreadCount() async => 0;
+}
+
+class _MemoryPreferences implements LocalPreferenceStore {
+  final _values = <String, Object>{};
+
+  @override
+  Future<bool?> getBool(String key) async => _values[key] as bool?;
+
+  @override
+  Future<String?> getString(String key) async => _values[key] as String?;
+
+  @override
+  Future<Set<String>> getStringSet(String key) async =>
+      (_values[key] as Set<String>?) ?? const <String>{};
+
+  @override
+  Future<void> setBool(String key, bool value) async => _values[key] = value;
+
+  @override
+  Future<void> setString(String key, String value) async =>
+      _values[key] = value;
+
+  @override
+  Future<void> setStringSet(String key, Set<String> value) async =>
+      _values[key] = Set<String>.of(value);
 }

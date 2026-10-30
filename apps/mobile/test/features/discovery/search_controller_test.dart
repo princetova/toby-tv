@@ -446,6 +446,10 @@ void main() {
           find.byKey(const ValueKey('catalogue-search-field')),
           findsOneWidget,
         );
+        expect(
+          find.byKey(const ValueKey('catalogue-search-hero')),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       },
     );

@@ -5,6 +5,7 @@ import type { AdminIdentity } from "../admin/domain/admin.models.js";
 import { hasAdminCapability } from "../admin/domain/admin.models.js";
 import type { FirebaseIdentity } from "../auth/domain/auth.models.js";
 import { ApiHttpException } from "../common/http/api-http.exception.js";
+import type { PushPlatform } from "../generated/prisma/client.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import type { NotificationPageInput } from "./notification.models.js";
 
@@ -163,6 +164,38 @@ export class NotificationService {
     return { readCount: result.count };
   }
 
+  async registerDevice(
+    identity: FirebaseIdentity,
+    token: string,
+    platform: PushPlatform,
+  ) {
+    const account = await this.account(identity);
+    const now = new Date();
+    await this.prisma.pushNotificationDevice.upsert({
+      where: { token },
+      create: {
+        userId: account.id,
+        token,
+        platform,
+        lastSeenAt: now,
+      },
+      update: {
+        userId: account.id,
+        platform,
+        lastSeenAt: now,
+      },
+    });
+    return { registered: true };
+  }
+
+  async unregisterDevice(identity: FirebaseIdentity, token: string) {
+    const account = await this.account(identity);
+    await this.prisma.pushNotificationDevice.deleteMany({
+      where: { token, userId: account.id },
+    });
+    return { registered: false };
+  }
+
   async announce(actor: AdminIdentity, title: string, body: string) {
     if (!hasAdminCapability(actor.role, "PUBLISH_NOTIFICATIONS")) {
       throw new ApiHttpException("FORBIDDEN", "Access is forbidden.", 403);
@@ -216,6 +249,20 @@ export class NotificationService {
     if (!profile)
       throw new ApiHttpException("FORBIDDEN", "Access is forbidden.", 403);
     return profile;
+  }
+
+  private async account(identity: FirebaseIdentity) {
+    if (!identity.emailVerified) {
+      throw new ApiHttpException("FORBIDDEN", "Access is forbidden.", 403);
+    }
+    const account = await this.prisma.user.findFirst({
+      where: { ...activeUser, firebaseUid: identity.uid },
+      select: { id: true },
+    });
+    if (!account) {
+      throw new ApiHttpException("FORBIDDEN", "Access is forbidden.", 403);
+    }
+    return account;
   }
 
   private present(row: {

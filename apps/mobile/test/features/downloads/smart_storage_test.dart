@@ -452,6 +452,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const ValueKey('storage-overview-hero')), findsOneWidget);
     expect(find.text('TOBY TV Storage'), findsOneWidget);
     expect(find.text('720p • 1 KB'), findsOneWidget);
     expect(find.text('Never automatically remove downloads'), findsOneWidget);

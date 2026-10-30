@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/product/application/app_settings_controller.dart';
+import '../features/notifications/application/push_notification_coordinator.dart';
 import 'navigation/app_router.dart';
 import 'theme/app_theme.dart';
 
@@ -22,39 +23,42 @@ class TobyTvApp extends ConsumerWidget {
       _ => ThemeMode.system,
     };
 
-    return MaterialApp.router(
-      title: 'TOBY TV',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
-      themeMode: themeMode,
-      routerConfig: router,
-      builder: (context, child) {
-        Widget content = child ?? const SizedBox.shrink();
-        if (textPreference != null && textPreference != TextPreference.system) {
-          final systemScale = MediaQuery.textScalerOf(context).scale(1);
-          final minimumScale = textPreference == TextPreference.large
-              ? 1.3
-              : 1.15;
-          content = MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(
-                math.max(systemScale, minimumScale),
+    return PushNotificationCoordinator(
+      child: MaterialApp.router(
+        title: 'TOBY TV',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: themeMode,
+        routerConfig: router,
+        builder: (context, child) {
+          Widget content = child ?? const SizedBox.shrink();
+          if (textPreference != null &&
+              textPreference != TextPreference.system) {
+            final systemScale = MediaQuery.textScalerOf(context).scale(1);
+            final minimumScale = textPreference == TextPreference.large
+                ? 1.3
+                : 1.15;
+            content = MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(
+                  math.max(systemScale, minimumScale),
+                ),
               ),
+              child: content,
+            );
+          }
+          final theme = Theme.of(context);
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            key: const ValueKey('app-system-ui-overlay'),
+            value: tobySystemUiOverlayStyle(theme),
+            child: ColoredBox(
+              color: theme.scaffoldBackgroundColor,
+              child: content,
             ),
-            child: content,
           );
-        }
-        final theme = Theme.of(context);
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          key: const ValueKey('app-system-ui-overlay'),
-          value: tobySystemUiOverlayStyle(theme),
-          child: ColoredBox(
-            color: theme.scaffoldBackgroundColor,
-            child: content,
-          ),
-        );
-      },
+        },
+      ),
     );
   }
 }

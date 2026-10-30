@@ -931,6 +931,14 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('send-message')));
       await tester.pump();
       expect(
+        find.byKey(const ValueKey('pending-message-images-bubble')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('pending-message-images-state')),
+        findsOneWidget,
+      );
+      expect(
         find.byKey(const ValueKey('message-image-upload-progress')),
         findsOneWidget,
       );
@@ -1131,35 +1139,54 @@ void main() {
     },
   );
 
-  testWidgets('blocked final IMAGE commit fails truthfully without a bubble', (
-    tester,
-  ) async {
-    final repository = FakeMessageRepository()
-      ..onSendImage = (_, _, _) async => throw const AuthApiException(
-        code: 'MESSAGING_UNAVAILABLE',
-        message: 'Unavailable',
-        statusCode: 403,
+  testWidgets(
+    'blocked final IMAGE commit leaves a truthful failed local bubble',
+    (tester) async {
+      final repository = FakeMessageRepository()
+        ..onSendImage = (_, _, _) async => throw const AuthApiException(
+          code: 'MESSAGING_UNAVAILABLE',
+          message: 'Unavailable',
+          statusCode: 403,
+        );
+      await _pumpConversation(
+        tester,
+        repository,
+        imagePicker: _MessageImagePicker(),
+        imageUpload: _MessageImageUpload(),
       );
-    await _pumpConversation(
-      tester,
-      repository,
-      imagePicker: _MessageImagePicker(),
-      imageUpload: _MessageImageUpload(),
-    );
-    await tester.tap(find.byKey(const ValueKey('message-media-picker')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('choose-message-photo')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('send-message')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('messaging-restricted')), findsOneWidget);
-    expect(find.byKey(const ValueKey('selected-message-image')), findsNothing);
-    expect(
-      find.byKey(const ValueKey('private-message-image-message-1')),
-      findsNothing,
-    );
-    expect(repository.sentImageUploads, ['approved-upload']);
-  });
+      await tester.tap(find.byKey(const ValueKey('message-media-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('choose-message-photo')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('send-message')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('messaging-restricted')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('pending-message-images-bubble')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('pending-message-images-retry')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextButton>(
+              find.byKey(const ValueKey('pending-message-images-retry')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        find.byKey(const ValueKey('private-message-image-message-1')),
+        findsNothing,
+      );
+      expect(repository.sentImageUploads, ['approved-upload']);
+    },
+  );
 
   testWidgets(
     'composer focus follows keyboard resize and promptly anchors the latest message',
@@ -1172,7 +1199,7 @@ void main() {
         );
       await _pumpConversation(tester, repository);
       final scroll = _historyController(tester);
-      scroll.jumpTo(scroll.position.minScrollExtent);
+      scroll.jumpTo(scroll.position.maxScrollExtent);
       await tester.pump();
 
       await tester.tap(find.byKey(const ValueKey('message-composer')));
@@ -1183,7 +1210,7 @@ void main() {
 
       expect(
         scroll.position.pixels,
-        closeTo(scroll.position.maxScrollExtent, 1),
+        closeTo(scroll.position.minScrollExtent, 1),
       );
       await tester.pumpAndSettle();
       final latest = tester.getRect(find.byKey(const ValueKey('focus-29')));
@@ -1208,7 +1235,7 @@ void main() {
       );
     await _pumpConversation(tester, repository);
     final scroll = _historyController(tester);
-    expect(scroll.position.pixels, closeTo(scroll.position.maxScrollExtent, 1));
+    expect(scroll.position.pixels, closeTo(scroll.position.minScrollExtent, 1));
 
     await tester.enterText(
       find.byKey(const ValueKey('message-composer')),
@@ -1219,7 +1246,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Newest outgoing'), findsOneWidget);
-    expect(scroll.position.pixels, closeTo(scroll.position.maxScrollExtent, 1));
+    expect(scroll.position.pixels, closeTo(scroll.position.minScrollExtent, 1));
   });
 
   testWidgets('keyboard resize frames stay anchored and dismissal is stable', (
@@ -1241,7 +1268,7 @@ void main() {
       await tester.pump();
       expect(
         scroll.position.pixels,
-        closeTo(scroll.position.maxScrollExtent, 1),
+        closeTo(scroll.position.minScrollExtent, 1),
       );
     }
 
@@ -1249,12 +1276,9 @@ void main() {
     addTearDown(tester.view.resetViewInsets);
     await tester.pumpAndSettle();
 
+    expect(scroll.position.pixels, greaterThanOrEqualTo(0));
     expect(
-      scroll.position.pixels,
-      lessThanOrEqualTo(scroll.position.maxScrollExtent),
-    );
-    expect(
-      scroll.position.maxScrollExtent - scroll.position.pixels,
+      scroll.position.pixels - scroll.position.minScrollExtent,
       lessThanOrEqualTo(1),
     );
     expect(tester.takeException(), isNull);
@@ -1303,9 +1327,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(scroll.position.pixels, closeTo(scroll.position.maxScrollExtent, 1));
+    expect(scroll.position.pixels, closeTo(scroll.position.minScrollExtent, 1));
 
-    scroll.jumpTo(scroll.position.maxScrollExtent - 300);
+    scroll.jumpTo(scroll.position.minScrollExtent + 300);
     await tester.pump();
     final readingPosition = scroll.position.pixels;
     repository.realtime.add(
@@ -1323,8 +1347,8 @@ void main() {
 
     expect(scroll.position.pixels, closeTo(readingPosition, 1));
     expect(
-      scroll.position.maxScrollExtent - scroll.position.pixels,
-      greaterThan(300),
+      scroll.position.pixels - scroll.position.minScrollExtent,
+      greaterThanOrEqualTo(300),
     );
   });
 
@@ -1342,7 +1366,7 @@ void main() {
       );
     await _pumpConversation(tester, repository);
     final scroll = _historyController(tester);
-    scroll.jumpTo(scroll.position.minScrollExtent);
+    scroll.jumpTo(scroll.position.maxScrollExtent);
     await tester.pump();
     final loadOlder = tester
         .widget<TextButton>(
@@ -1358,9 +1382,47 @@ void main() {
     await tester.pumpAndSettle();
 
     final insertedExtent = scroll.position.maxScrollExtent - oldMaxExtent;
-    expect(insertedExtent, greaterThan(0));
-    expect(scroll.position.pixels, closeTo(oldPixels + insertedExtent, 1));
+    expect(insertedExtent, greaterThanOrEqualTo(0));
+    expect(scroll.position.pixels, closeTo(oldPixels, 1));
     expect(repository.historyCalls, 2);
+  });
+
+  testWidgets('attachment choices appear on the first rendered frame', (
+    tester,
+  ) async {
+    final repository = FakeMessageRepository();
+    await _pumpConversation(tester, repository);
+
+    await tester.tap(find.byKey(const ValueKey('message-media-picker')));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('choose-message-photo')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('choose-message-gif-sticker')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('attachment choices do not dismiss an active keyboard', (
+    tester,
+  ) async {
+    final repository = FakeMessageRepository();
+    await _pumpConversation(tester, repository);
+    final composer = tester.widget<TextField>(
+      find.byKey(const ValueKey('message-composer')),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('message-composer')));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pump();
+    expect(composer.focusNode!.hasFocus, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('message-media-picker')));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('choose-message-photo')), findsOneWidget);
+    expect(composer.focusNode!.hasFocus, isTrue);
   });
 
   testWidgets('selected media and keyboard keep latest history stable', (
@@ -1387,7 +1449,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final scroll = _historyController(tester);
-    scroll.jumpTo(scroll.position.minScrollExtent);
+    scroll.jumpTo(scroll.position.maxScrollExtent);
     await tester.tap(find.byKey(const ValueKey('message-composer')));
     tester.view.viewInsets = const FakeViewPadding(bottom: 260);
     addTearDown(tester.view.resetViewInsets);
@@ -1398,7 +1460,7 @@ void main() {
       find.byKey(const ValueKey('selected-message-media-keyboard-gif')),
       findsOneWidget,
     );
-    expect(scroll.position.pixels, closeTo(scroll.position.maxScrollExtent, 1));
+    expect(scroll.position.pixels, closeTo(scroll.position.minScrollExtent, 1));
   });
 
   testWidgets('pending focus scroll is cancelled safely on dispose', (

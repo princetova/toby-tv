@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
   Post,
   Query,
@@ -12,6 +14,7 @@ import { Throttle, minutes } from "@nestjs/throttler";
 import { Type } from "class-transformer";
 import {
   IsInt,
+  IsIn,
   IsOptional,
   IsString,
   IsUUID,
@@ -41,6 +44,11 @@ export class AnnouncementDto {
   @IsString() @MinLength(1) @MaxLength(120) title!: string;
   @IsString() @MinLength(1) @MaxLength(300) message!: string;
 }
+export class PushDeviceDto {
+  @IsString() @MinLength(20) @MaxLength(512) token!: string;
+  @IsIn(["ANDROID", "IOS", "WEB"])
+  platform!: "ANDROID" | "IOS" | "WEB";
+}
 
 @Controller("notifications")
 @UseGuards(AccessTokenGuard)
@@ -69,6 +77,21 @@ export class NotificationController {
   @Post("read-all")
   markAllRead(@CurrentFirebaseUser() identity: FirebaseIdentity) {
     return this.notifications.markAllRead(identity);
+  }
+  @Post("devices")
+  registerDevice(
+    @CurrentFirebaseUser() identity: FirebaseIdentity,
+    @Body() body: PushDeviceDto,
+  ) {
+    return this.notifications.registerDevice(identity, body.token, body.platform);
+  }
+  @Delete("devices")
+  @HttpCode(200)
+  unregisterDevice(
+    @CurrentFirebaseUser() identity: FirebaseIdentity,
+    @Body() body: PushDeviceDto,
+  ) {
+    return this.notifications.unregisterDevice(identity, body.token);
   }
 }
 

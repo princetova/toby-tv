@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_theme.dart';
+import '../../../../design_system/tokens/app_colors.dart';
 import '../../../../design_system/tokens/app_radius.dart';
 import '../../../../design_system/tokens/app_spacing.dart';
 import '../../domain/catalogue_models.dart';
@@ -67,33 +68,12 @@ class CatalogueDetailLayout extends StatelessWidget {
                       horizontal,
                       64,
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _TitleMetadata(title: title),
-                        const SizedBox(height: AppSpacing.medium),
-                        _Genres(title: title),
-                        const SizedBox(height: AppSpacing.large),
-                        Semantics(
-                          container: true,
-                          label: actionSemanticLabel,
-                          child: action,
-                        ),
-                        const SizedBox(height: AppSpacing.extraLarge),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 720),
-                          child: Text(
-                            title.synopsis,
-                            key: const ValueKey('movie-details-synopsis'),
-                            style: Theme.of(context).textTheme.bodyLarge
-                                ?.copyWith(
-                                  height: 1.62,
-                                  color: context.tobyColors.primaryText,
-                                ),
-                          ),
-                        ),
-                        ...children,
-                      ],
+                    child: _CinematicDetailBody(
+                      title: title,
+                      action: action,
+                      actionSemanticLabel: actionSemanticLabel,
+                      desktop: desktop,
+                      children: children,
                     ),
                   ),
                 ),
@@ -102,6 +82,112 @@ class CatalogueDetailLayout extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _CinematicDetailBody extends StatelessWidget {
+  const _CinematicDetailBody({
+    required this.title,
+    required this.action,
+    required this.actionSemanticLabel,
+    required this.desktop,
+    required this.children,
+  });
+
+  final CatalogueTitle title;
+  final Widget action;
+  final String actionSemanticLabel;
+  final bool desktop;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final overview = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _TitleMetadata(title: title),
+        const SizedBox(height: AppSpacing.compact),
+        _Genres(title: title),
+        const SizedBox(height: AppSpacing.extraLarge),
+        Text(
+          'About',
+          style: Theme.of(
+            context,
+          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: AppSpacing.small),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Text(
+            title.synopsis,
+            key: const ValueKey('movie-details-synopsis'),
+            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              height: 1.62,
+              color: context.tobyColors.primaryText,
+            ),
+          ),
+        ),
+      ],
+    );
+    final actions = Container(
+      key: const ValueKey('catalogue-details-actions-panel'),
+      padding: const EdgeInsets.all(AppSpacing.medium),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.large),
+        border: Border.all(color: context.tobyColors.outline),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            context.tobyColors.elevatedSurface,
+            context.tobyColors.layeredSurface,
+          ],
+        ),
+      ),
+      child: Semantics(
+        container: true,
+        label: actionSemanticLabel,
+        child: action,
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (desktop)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: overview),
+              const SizedBox(width: AppSpacing.extraLarge),
+              SizedBox(width: 340, child: actions),
+            ],
+          )
+        else ...[
+          _TitleMetadata(title: title),
+          const SizedBox(height: AppSpacing.compact),
+          _Genres(title: title),
+          const SizedBox(height: AppSpacing.large),
+          actions,
+          const SizedBox(height: AppSpacing.extraLarge),
+          Text(
+            'About',
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: AppSpacing.small),
+          Text(
+            title.synopsis,
+            key: const ValueKey('movie-details-synopsis'),
+            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              height: 1.62,
+              color: context.tobyColors.primaryText,
+            ),
+          ),
+        ],
+        ...children,
+      ],
     );
   }
 }
@@ -186,7 +272,7 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
     height: desktop
-        ? 500
+        ? 540
         : legacy
         ? 350
         : 370,
@@ -235,40 +321,24 @@ class _Hero extends StatelessWidget {
             ),
           ),
         ),
+        DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [
+                Color(0x9E02050A),
+                Color(0x2202050A),
+                Colors.transparent,
+              ],
+              stops: [0, 0.48, 1],
+            ),
+          ),
+        ),
         if (showPoster && desktop)
           Align(
             alignment: const Alignment(-0.72, 0.72),
-            child: Semantics(
-              image: true,
-              label: '${title.title} poster',
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadius.large),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x99000000),
-                      blurRadius: 28,
-                      offset: Offset(0, 12),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.large),
-                  child: SizedBox(
-                    width: 190,
-                    child: AspectRatio(
-                      key: const ValueKey('catalogue-details-poster-ratio'),
-                      aspectRatio: CatalogueArtworkVariant.poster.aspectRatio,
-                      child: CatalogueArtwork(
-                        reference: title.posterRef,
-                        expiresAt: title.posterArtworkExpiresAt,
-                        variant: CatalogueArtworkVariant.poster,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            child: _DetailPoster(title: title, width: 190),
           ),
         SafeArea(
           child: Align(
@@ -299,22 +369,95 @@ class _Hero extends StatelessWidget {
               AppSpacing.large,
             ),
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: desktop ? 570 : 420),
-              child: Text(
-                title.title,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
-                  height: 0.98,
-                  shadows: const [Shadow(blurRadius: 18, color: Colors.black)],
-                ),
+              constraints: BoxConstraints(maxWidth: desktop ? 570 : 520),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (showPoster && !desktop) ...[
+                    _DetailPoster(title: title, width: 84),
+                    const SizedBox(width: AppSpacing.medium),
+                  ],
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title.kind == CatalogueKind.movie
+                              ? 'TOBY TV MOVIE'
+                              : 'TOBY TV SERIES',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: AppColors.blueHighlight,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.25,
+                              ),
+                        ),
+                        const SizedBox(height: AppSpacing.extraSmall),
+                        Text(
+                          title.title,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.displaySmall
+                              ?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                height: 0.98,
+                                shadows: const [
+                                  Shadow(blurRadius: 18, color: Colors.black),
+                                ],
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
       ],
+    ),
+  );
+}
+
+class _DetailPoster extends StatelessWidget {
+  const _DetailPoster({required this.title, required this.width});
+
+  final CatalogueTitle title;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    image: true,
+    label: '${title.title} poster',
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.large),
+        border: Border.all(color: const Color(0x66FFFFFF)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x99000000),
+            blurRadius: 28,
+            offset: Offset(0, 12),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.large),
+        child: SizedBox(
+          width: width,
+          child: AspectRatio(
+            key: const ValueKey('catalogue-details-poster-ratio'),
+            aspectRatio: CatalogueArtworkVariant.poster.aspectRatio,
+            child: CatalogueArtwork(
+              reference: title.posterRef,
+              expiresAt: title.posterArtworkExpiresAt,
+              variant: CatalogueArtworkVariant.poster,
+            ),
+          ),
+        ),
+      ),
     ),
   );
 }
@@ -360,11 +503,19 @@ class _Genres extends StatelessWidget {
     runSpacing: 7,
     children: [
       for (final genre in title.genres)
-        Text(
-          genre.name,
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-            color: context.tobyColors.primaryText,
-            fontWeight: FontWeight.w700,
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: context.tobyColors.elevatedSurface,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: context.tobyColors.outline),
+          ),
+          child: Text(
+            genre.name,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: context.tobyColors.primaryText,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
     ],

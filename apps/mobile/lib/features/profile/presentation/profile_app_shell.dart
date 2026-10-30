@@ -13,6 +13,8 @@ import '../../discovery/presentation/search_screen.dart';
 import '../../downloads/application/local_download_manager.dart';
 import '../../messaging/presentation/messages_screen.dart';
 import '../../messaging/application/message_controller.dart';
+import '../../notifications/application/push_notification_coordinator.dart';
+import '../../notifications/presentation/notifications_screen.dart';
 import '../../product/presentation/offline_banner.dart';
 import '../../profile_blocks/presentation/blocked_viewers_screen.dart';
 import '../domain/viewing_profile.dart';
@@ -47,18 +49,46 @@ class _ProfileAppShellState extends ConsumerState<ProfileAppShell>
   var _showCatalogueBrowse = false;
   var _openingMore = false;
   final _visitedDestinations = <int>{0};
+  late final ProviderSubscription<PushOpenRequest?> _pushOpenSubscription;
+  var _openingPushNotification = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     ref.read(localDownloadManagerProvider);
+    _pushOpenSubscription = ref.listenManual<PushOpenRequest?>(
+      pushOpenRequestProvider,
+      (_, request) {
+        if (request == null) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openPushNotification(request);
+        });
+      },
+      fireImmediately: true,
+    );
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _pushOpenSubscription.close();
     super.dispose();
+  }
+
+  Future<void> _openPushNotification(PushOpenRequest request) async {
+    if (_openingPushNotification || !mounted) return;
+    _openingPushNotification = true;
+    ref.read(pushOpenRequestProvider.notifier).consume(request.sequence);
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => NotificationsScreen(profileId: widget.profile.id),
+        ),
+      );
+    } finally {
+      _openingPushNotification = false;
+    }
   }
 
   @override

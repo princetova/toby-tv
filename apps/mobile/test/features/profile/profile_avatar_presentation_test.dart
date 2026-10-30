@@ -131,10 +131,11 @@ void main() {
       await tester.pumpWidget(view('https://example.test/old', 'Old name'));
       expect(
         find.byKey(const ValueKey('profile-avatar-initials')),
-        findsNothing,
+        findsOneWidget,
       );
+      expect(find.text('O'), findsOneWidget);
       old.ready.complete(ImageInfo(image: oldImage));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(tester.widget<RawImage>(find.byType(RawImage)).image!.width, 2);
       await tester.pumpWidget(view('https://example.test/new', 'New name'));
       expect(tester.widget<RawImage>(find.byType(RawImage)).image!.width, 2);
@@ -168,12 +169,17 @@ void main() {
       );
       await tester.pumpWidget(view('A', 'https://example.test/a'));
       old.ready.complete(ImageInfo(image: oldImage));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(tester.widget<RawImage>(find.byType(RawImage)).image!.width, 2);
       await tester.pumpWidget(view('B', 'https://example.test/b'));
       expect(find.byType(RawImage), findsNothing);
+      expect(
+        find.byKey(const ValueKey('profile-avatar-initials')),
+        findsOneWidget,
+      );
+      expect(find.text('B'), findsOneWidget);
       next.ready.complete(ImageInfo(image: nextImage));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(tester.widget<RawImage>(find.byType(RawImage)).image!.width, 3);
       await tester.pumpWidget(view('B', null));
       expect(

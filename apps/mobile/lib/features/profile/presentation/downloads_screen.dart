@@ -4,8 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/surfaces/toby_presentation.dart';
+import '../../../design_system/tokens/app_colors.dart';
+import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
+import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
 import '../../downloads/application/local_download_manager.dart';
+import '../../downloads/application/smart_storage_controller.dart';
 import '../../downloads/domain/local_download.dart';
 import '../../downloads/domain/smart_storage.dart';
 import '../../downloads/presentation/offline_movie_player_screen.dart';
@@ -24,6 +28,7 @@ class DownloadsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final downloads = ref.watch(localDownloadManagerProvider);
+    final storage = ref.watch(smartStorageControllerProvider);
     final manager = ref.read(localDownloadManagerProvider.notifier);
     return TobyPresentation(
       builder: (context) {
@@ -45,34 +50,14 @@ class DownloadsScreen extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Downloads',
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.headlineMedium,
-                              ),
+                        _DownloadsHero(
+                          storage: storage,
+                          downloadCount: downloads.records.length,
+                          onOpenStorage: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => const SmartStorageScreen(),
                             ),
-                            TextButton.icon(
-                              key: const ValueKey('downloads-open-storage'),
-                              onPressed: () => Navigator.of(context).push<void>(
-                                MaterialPageRoute(
-                                  builder: (_) => const SmartStorageScreen(),
-                                ),
-                              ),
-                              icon: const Icon(Icons.storage_rounded),
-                              label: const Text('Storage'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.small),
-                        const TobySectionIntro(
-                          eyebrow: 'Your offline collection',
-                          title: 'Stories to take with you',
-                          description:
-                              'Ready on your device. Even when you’re offline.',
+                          ),
                         ),
                         const SizedBox(height: AppSpacing.large),
                         if (!downloads.supported) const _CapabilityNotice(),
@@ -85,7 +70,9 @@ class DownloadsScreen extends ConsumerWidget {
                           )
                         else if (downloads.records.isEmpty)
                           const _EmptyDownloads()
-                        else
+                        else ...[
+                          _CollectionHeading(count: downloads.records.length),
+                          const SizedBox(height: AppSpacing.compact),
                           for (final item in downloads.records)
                             _DownloadCard(
                               key: ValueKey(item.id),
@@ -97,6 +84,7 @@ class DownloadsScreen extends ConsumerWidget {
                               onDelete: () =>
                                   _confirmDelete(context, manager, item),
                             ),
+                        ],
                       ],
                     ),
                   ),
@@ -133,6 +121,224 @@ class DownloadsScreen extends ConsumerWidget {
     );
     if (remove == true) await manager.delete(item.id);
   }
+}
+
+class _DownloadsHero extends StatelessWidget {
+  const _DownloadsHero({
+    required this.storage,
+    required this.downloadCount,
+    required this.onOpenStorage,
+  });
+
+  final AsyncValue<SmartStorageSnapshot> storage;
+  final int downloadCount;
+  final VoidCallback onOpenStorage;
+
+  @override
+  Widget build(BuildContext context) {
+    final snapshot = storage.value;
+    final totalBytes = snapshot?.totalBytes ?? 0;
+    final downloadBytes = snapshot?.downloadBytes ?? 0;
+    final temporaryBytes = snapshot?.temporaryBytes ?? 0;
+    return Container(
+      key: const ValueKey('downloads-hero'),
+      padding: const EdgeInsets.all(AppSpacing.large),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.hero),
+        border: Border.all(color: const Color(0x553B9DFF)),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF10243F), Color(0xFF07111F), Color(0xFF05070B)],
+          stops: [0, 0.58, 1],
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x330A84E8),
+            blurRadius: 34,
+            offset: Offset(0, 16),
+          ),
+        ],
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 620;
+          final intro = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'OFFLINE LIBRARY',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: AppColors.blueHighlight,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.4,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.small),
+              Text(
+                'Downloads',
+                style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  height: 1,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.small),
+              Text(
+                downloadCount == 0
+                    ? 'Your saved stories will stay ready here.'
+                    : '$downloadCount ${downloadCount == 1 ? 'title' : 'titles'} ready for travel, commutes and quiet moments.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: const Color(0xFFC3CDDC),
+                  height: 1.45,
+                ),
+              ),
+            ],
+          );
+          final storagePanel = _StorageSnapshot(
+            loading: storage.isLoading,
+            failed: storage.hasError,
+            totalBytes: totalBytes,
+            downloadBytes: downloadBytes,
+            temporaryBytes: temporaryBytes,
+            onOpenStorage: onOpenStorage,
+          );
+          if (!wide) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                intro,
+                const SizedBox(height: AppSpacing.large),
+                storagePanel,
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: intro),
+              const SizedBox(width: AppSpacing.extraLarge),
+              SizedBox(width: 300, child: storagePanel),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _StorageSnapshot extends StatelessWidget {
+  const _StorageSnapshot({
+    required this.loading,
+    required this.failed,
+    required this.totalBytes,
+    required this.downloadBytes,
+    required this.temporaryBytes,
+    required this.onOpenStorage,
+  });
+
+  final bool loading;
+  final bool failed;
+  final int totalBytes;
+  final int downloadBytes;
+  final int temporaryBytes;
+  final VoidCallback onOpenStorage;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: const Color(0xB30B1727),
+    borderRadius: BorderRadius.circular(AppRadius.large),
+    child: InkWell(
+      key: const ValueKey('downloads-open-storage'),
+      borderRadius: BorderRadius.circular(AppRadius.large),
+      onTap: onOpenStorage,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.medium),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.storage_rounded,
+                  color: AppColors.blueHighlight,
+                ),
+                const SizedBox(width: AppSpacing.small),
+                const Expanded(
+                  child: Text(
+                    'Device storage',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.arrow_forward_rounded, color: Colors.white70),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.medium),
+            Text(
+              loading
+                  ? 'Calculating…'
+                  : failed
+                  ? 'Tap to review storage'
+                  : formatStorageBytes(totalBytes),
+              key: const ValueKey('downloads-storage-total'),
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.small),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                minHeight: 5,
+                value: loading || totalBytes <= 0
+                    ? 0
+                    : downloadBytes / totalBytes,
+                backgroundColor: Colors.white12,
+                color: AppColors.brandBlue,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.small),
+            Text(
+              failed
+                  ? 'Storage details are temporarily unavailable.'
+                  : 'Downloads ${formatStorageBytes(downloadBytes)}  •  Temporary ${formatStorageBytes(temporaryBytes)}',
+              style: Theme.of(
+                context,
+              ).textTheme.labelSmall?.copyWith(color: const Color(0xFFB4C1D2)),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _CollectionHeading extends StatelessWidget {
+  const _CollectionHeading({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Text(
+          'On this device',
+          style: Theme.of(
+            context,
+          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+        ),
+      ),
+      Text(
+        '$count ${count == 1 ? 'download' : 'downloads'}',
+        style: TextStyle(color: context.tobyColors.secondaryText),
+      ),
+    ],
+  );
 }
 
 class _CapabilityNotice extends StatelessWidget {
@@ -259,10 +465,20 @@ class _DownloadCardState extends State<_DownloadCard> {
     return Semantics(
       container: true,
       label: _semanticsLabel(item),
-      child: Card(
-        elevation: 0,
-        color: context.tobyColors.layeredSurface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: AppSpacing.compact),
+        decoration: BoxDecoration(
+          color: context.tobyColors.layeredSurface,
+          borderRadius: BorderRadius.circular(AppRadius.large),
+          border: Border.all(color: context.tobyColors.outline),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x22000000),
+              blurRadius: 20,
+              offset: Offset(0, 10),
+            ),
+          ],
+        ),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.medium),
           child: Column(
@@ -271,28 +487,33 @@ class _DownloadCardState extends State<_DownloadCard> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 54,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      color: context.tobyColors.elevatedSurface,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      item.status == LocalDownloadStatus.complete
-                          ? Icons.offline_pin_outlined
-                          : Icons.movie_outlined,
-                      color: Theme.of(context).colorScheme.primary,
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.medium),
+                    child: SizedBox(
+                      key: ValueKey('download-artwork-${item.id}'),
+                      width: 118,
+                      height: 72,
+                      child: CatalogueArtwork(
+                        reference: item.artworkRef,
+                        variant: CatalogueArtworkVariant.backdrop,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        item.title,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _DownloadStatusBadge(status: item.status),
+                        const SizedBox(height: AppSpacing.small),
+                        Text(
+                          item.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w900),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -451,6 +672,66 @@ class _DownloadCardState extends State<_DownloadCard> {
     } finally {
       if (mounted) setState(() => _openingPlayback = false);
     }
+  }
+}
+
+class _DownloadStatusBadge extends StatelessWidget {
+  const _DownloadStatusBadge({required this.status});
+
+  final LocalDownloadStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, icon, color) = switch (status) {
+      LocalDownloadStatus.complete => (
+        'READY OFFLINE',
+        Icons.offline_pin_rounded,
+        const Color(0xFF63D9A6),
+      ),
+      LocalDownloadStatus.downloading => (
+        'DOWNLOADING',
+        Icons.downloading_rounded,
+        AppColors.blueHighlight,
+      ),
+      LocalDownloadStatus.queued => (
+        'QUEUED',
+        Icons.schedule_rounded,
+        AppColors.blueHighlight,
+      ),
+      LocalDownloadStatus.failed => (
+        'NEEDS ATTENTION',
+        Icons.error_outline_rounded,
+        Theme.of(context).colorScheme.error,
+      ),
+      LocalDownloadStatus.checkAgain => (
+        'CHECK STATUS',
+        Icons.sync_rounded,
+        const Color(0xFFFFCC80),
+      ),
+      LocalDownloadStatus.unavailable => (
+        'UNAVAILABLE',
+        Icons.block_rounded,
+        context.tobyColors.secondaryText,
+      ),
+    };
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.8,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 

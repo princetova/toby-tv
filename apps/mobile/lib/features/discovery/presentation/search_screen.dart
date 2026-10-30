@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/surfaces/toby_presentation.dart';
+import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../catalogue/domain/catalogue_models.dart';
@@ -99,66 +100,29 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(
                       AppSpacing.screenHorizontal,
-                      AppSpacing.large,
+                      AppSpacing.medium,
                       AppSpacing.screenHorizontal,
-                      AppSpacing.small,
+                      AppSpacing.compact,
                     ),
-                    child: const TobySectionIntro(
-                      eyebrow: 'Search',
-                      title: 'Search TOBY TV',
-                      description:
-                          'Find movies and series in the available catalogue.',
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.screenHorizontal,
-                    ),
-                    child: TextField(
-                      key: const ValueKey('catalogue-search-field'),
+                    child: _SearchHero(
                       controller: _controller,
                       onChanged: _queueSearch,
                       onSubmitted: _submitSearch,
-                      textInputAction: TextInputAction.search,
-                      maxLength: 100,
-                      decoration: InputDecoration(
-                        counterText: '',
-                        hintText: 'Search movies and series',
-                        prefixIcon: const Icon(Icons.search_rounded),
-                        suffixIcon: _controller.text.isEmpty
-                            ? null
-                            : IconButton(
-                                key: const ValueKey('catalogue-search-clear'),
-                                tooltip: 'Clear search',
-                                onPressed: _clearSearch,
-                                icon: const Icon(Icons.close_rounded),
-                              ),
-                        filled: true,
-                        fillColor: context.tobyColors.elevatedSurface,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(AppRadius.medium),
-                          borderSide: BorderSide.none,
+                      onClear: _controller.text.isEmpty ? null : _clearSearch,
+                      filters: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _filterChip('All', null),
+                            const SizedBox(width: 8),
+                            _filterChip('Movies', CatalogueKind.movie),
+                            const SizedBox(width: 8),
+                            _filterChip('Series', CatalogueKind.series),
+                          ],
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.screenHorizontal,
-                    ),
-                    child: Row(
-                      children: [
-                        _filterChip('All', null),
-                        const SizedBox(width: 8),
-                        _filterChip('Movies', CatalogueKind.movie),
-                        const SizedBox(width: 8),
-                        _filterChip('Series', CatalogueKind.series),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
                   Expanded(
                     child: Consumer(
                       builder: (context, ref, _) =>
@@ -208,59 +172,90 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               error: state.refreshError!,
               onRetry: () => ref.read(catalogueSearchProvider.notifier).retry(),
             ),
-          Expanded(
-            child: ListView.separated(
-              key: const ValueKey('catalogue-search-results'),
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.screenHorizontal,
-                8,
-                AppSpacing.screenHorizontal,
-                110,
-              ),
-              itemCount:
-                  state.items.length + (state.nextCursor == null ? 0 : 1),
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                if (index == state.items.length) {
-                  return Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (state.hasLoadMoreError)
-                          Text(
-                            _searchFailurePresentation(
-                              state.loadMoreError!,
-                            ).refreshMessage,
-                            textAlign: TextAlign.center,
-                          ),
-                        TextButton(
-                          onPressed: state.isLoadingMore
-                              ? null
-                              : () => ref
-                                    .read(catalogueSearchProvider.notifier)
-                                    .loadMore(),
-                          child: Text(
-                            state.isLoadingMore
-                                ? 'Loading…'
-                                : state.hasLoadMoreError
-                                ? 'Retry more results'
-                                : 'More results',
-                          ),
-                        ),
-                      ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.screenHorizontal,
+              AppSpacing.small,
+              AppSpacing.screenHorizontal,
+              0,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Results for “${state.query}”',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w900,
                     ),
-                  );
-                }
-                final title = state.items[index];
-                return SizedBox(
-                  height: 132,
-                  child: DiscoveryTitleTile(
-                    title: title,
-                    wide: true,
-                    onTap: () => _openTitle(title),
                   ),
-                );
-              },
+                ),
+                Text(
+                  '${state.items.length} found',
+                  style: TextStyle(color: context.tobyColors.secondaryText),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 980),
+                child: ListView.separated(
+                  key: const ValueKey('catalogue-search-results'),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.screenHorizontal,
+                    AppSpacing.compact,
+                    AppSpacing.screenHorizontal,
+                    110,
+                  ),
+                  itemCount:
+                      state.items.length + (state.nextCursor == null ? 0 : 1),
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) {
+                    if (index == state.items.length) {
+                      return Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (state.hasLoadMoreError)
+                              Text(
+                                _searchFailurePresentation(
+                                  state.loadMoreError!,
+                                ).refreshMessage,
+                                textAlign: TextAlign.center,
+                              ),
+                            TextButton(
+                              onPressed: state.isLoadingMore
+                                  ? null
+                                  : () => ref
+                                        .read(catalogueSearchProvider.notifier)
+                                        .loadMore(),
+                              child: Text(
+                                state.isLoadingMore
+                                    ? 'Loading…'
+                                    : state.hasLoadMoreError
+                                    ? 'Retry more results'
+                                    : 'More results',
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+                    final title = state.items[index];
+                    return SizedBox(
+                      height: 148,
+                      child: DiscoveryTitleTile(
+                        title: title,
+                        wide: true,
+                        onTap: () => _openTitle(title),
+                      ),
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ],
@@ -284,26 +279,140 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         110,
       ),
       children: [
-        const Text(
+        Text(
           'Recent searches',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          style: Theme.of(
+            context,
+          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
         ),
-        const SizedBox(height: 8),
-        for (final query in _recentSearches)
-          ListTile(
-            leading: const Icon(Icons.history_rounded),
-            title: Text(query),
-            onTap: () {
-              _controller.text = query;
-              _controller.selection = TextSelection.collapsed(
-                offset: query.length,
-              );
-              _submitSearch(query);
-            },
-          ),
+        const SizedBox(height: AppSpacing.compact),
+        Wrap(
+          spacing: AppSpacing.small,
+          runSpacing: AppSpacing.small,
+          children: [
+            for (final query in _recentSearches)
+              ActionChip(
+                avatar: const Icon(Icons.history_rounded, size: 18),
+                label: Text(query),
+                onPressed: () {
+                  _controller.text = query;
+                  _controller.selection = TextSelection.collapsed(
+                    offset: query.length,
+                  );
+                  _submitSearch(query);
+                },
+              ),
+          ],
+        ),
       ],
     );
   }
+}
+
+class _SearchHero extends StatelessWidget {
+  const _SearchHero({
+    required this.controller,
+    required this.onChanged,
+    required this.onSubmitted,
+    required this.onClear,
+    required this.filters,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String> onSubmitted;
+  final VoidCallback? onClear;
+  final Widget filters;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('catalogue-search-hero'),
+    padding: const EdgeInsets.all(AppSpacing.large),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(AppRadius.hero),
+      border: Border.all(color: const Color(0x553B9DFF)),
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF123158), Color(0xFF081525), Color(0xFF05070B)],
+      ),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x290A84E8),
+          blurRadius: 32,
+          offset: Offset(0, 14),
+        ),
+      ],
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'DISCOVER YOUR NEXT STORY',
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+            color: AppColors.blueHighlight,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1.35,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.small),
+        Text(
+          'Search TOBY TV',
+          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+            color: Colors.white,
+            fontWeight: FontWeight.w900,
+            height: 1,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.compact),
+        TextField(
+          key: const ValueKey('catalogue-search-field'),
+          controller: controller,
+          onChanged: onChanged,
+          onSubmitted: onSubmitted,
+          textInputAction: TextInputAction.search,
+          maxLength: 100,
+          style: const TextStyle(color: Colors.white),
+          decoration: InputDecoration(
+            counterText: '',
+            hintText: 'Titles, genres and stories',
+            hintStyle: const TextStyle(color: Color(0xFF9EABBC)),
+            prefixIcon: const Icon(
+              Icons.search_rounded,
+              color: AppColors.blueHighlight,
+            ),
+            suffixIcon: onClear == null
+                ? null
+                : IconButton(
+                    key: const ValueKey('catalogue-search-clear'),
+                    tooltip: 'Clear search',
+                    onPressed: onClear,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+            filled: true,
+            fillColor: const Color(0xD90B1018),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.large),
+              borderSide: const BorderSide(color: Color(0x663B9DFF)),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.large),
+              borderSide: const BorderSide(color: Color(0x663B9DFF)),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.large),
+              borderSide: const BorderSide(
+                color: AppColors.blueHighlight,
+                width: 1.5,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.compact),
+        filters,
+      ],
+    ),
+  );
 }
 
 class _SearchRefreshFailure extends StatelessWidget {

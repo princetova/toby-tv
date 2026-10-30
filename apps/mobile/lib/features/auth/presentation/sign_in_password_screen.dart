@@ -113,6 +113,7 @@ class _SignInPasswordScreenState extends ConsumerState<SignInPasswordScreen> {
           widget.onVerificationRequired(widget.email);
         case LoginOutcome.accountSetupRequired:
           widget.onAccountSetupRequired(widget.email);
+        case LoginOutcome.reconnecting:
         case LoginOutcome.superseded:
         case LoginOutcome.failed:
           break;

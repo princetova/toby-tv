@@ -136,26 +136,33 @@ void main() {
     },
   );
 
-  test('offline cache is rejected when Firebase user does not match', () async {
-    final firebase = _Firebase(initialUser: _identity);
-    final container = _container(
-      firebase: firebase,
-      cache: _MemoryOfflineSessionCache(
-        const OfflineSessionSnapshot(
-          firebaseUid: 'different-firebase-user',
-          user: _user,
+  test(
+    'mismatched cache is rejected without discarding Firebase login',
+    () async {
+      final firebase = _Firebase(initialUser: _identity);
+      final container = _container(
+        firebase: firebase,
+        cache: _MemoryOfflineSessionCache(
+          const OfflineSessionSnapshot(
+            firebaseUid: 'different-firebase-user',
+            user: _user,
+          ),
         ),
-      ),
-      online: false,
-      client: MockClient((_) async => throw StateError('Unexpected API call')),
-    );
-    addTearDown(container.dispose);
+        online: false,
+        client: MockClient(
+          (_) async => throw StateError('Unexpected API call'),
+        ),
+      );
+      addTearDown(container.dispose);
 
-    final state = await container.read(authControllerProvider.future);
+      final state = await container.read(authControllerProvider.future);
 
-    expect(state.status, AuthStatus.unauthenticated);
-    expect(firebase.tokenRequests, 0);
-  });
+      expect(state.status, AuthStatus.reconnecting);
+      expect(state.firebaseUid, _identity.uid);
+      expect(firebase.tokenRequests, 0);
+      expect(firebase.signOuts, 0);
+    },
+  );
 
   test(
     'connectivity restoration resumes normal Firebase and API validation',

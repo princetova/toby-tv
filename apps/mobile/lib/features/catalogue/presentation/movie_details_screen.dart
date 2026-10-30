@@ -187,6 +187,7 @@ class MovieDetailsScreen extends ConsumerWidget {
       title: value.title,
       enabled: playbackAvailable,
       repository: downloadRepository,
+      artworkRef: value.posterRef ?? value.backdropRef,
     );
     final myListEnabled =
         discoveryRepository != null || myListRepository != null;

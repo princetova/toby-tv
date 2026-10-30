@@ -1,18 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import {
-  applicationDefault,
-  getApps,
-  initializeApp,
-  type App,
-} from 'firebase-admin/app';
 import { getAuth, type Auth, type FirebaseAuthError } from 'firebase-admin/auth';
 
 import { APP_CONFIG, type AppConfig } from '../../config/app-config.js';
 import type { FirebaseIdentity } from '../domain/auth.models.js';
 import type { FirebaseTokenVerifier } from '../domain/auth.ports.js';
 import type { FirebaseAccountAdmin } from '../domain/auth.ports.js';
-
-const firebaseAdminAppName = 'toby-tv-api';
+import { firebaseAdminApp } from './firebase-admin-app.js';
 
 @Injectable()
 export class FirebaseAdminTokenVerifier
@@ -21,16 +14,7 @@ export class FirebaseAdminTokenVerifier
   private readonly auth: Auth;
 
   constructor(@Inject(APP_CONFIG) config: AppConfig) {
-    const app =
-      getApps().find((candidate) => candidate.name === firebaseAdminAppName) ??
-      initializeApp(
-        {
-          credential: applicationDefault(),
-          projectId: config.firebase.projectId,
-        },
-        firebaseAdminAppName,
-      );
-    this.auth = getAuth(app as App);
+    this.auth = getAuth(firebaseAdminApp(config));
   }
 
   async verifyIdToken(token: string): Promise<FirebaseIdentity> {

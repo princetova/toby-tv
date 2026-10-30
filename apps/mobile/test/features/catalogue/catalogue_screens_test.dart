@@ -508,6 +508,10 @@ void main() {
       expect(tester.getSize(poster), const Size(190, 285));
       expect(find.byKey(const ValueKey('movie-details-play')), findsOneWidget);
       expect(
+        find.byKey(const ValueKey('catalogue-details-actions-panel')),
+        findsOneWidget,
+      );
+      expect(
         find.byKey(const ValueKey('movie-download-action')),
         findsOneWidget,
       );
@@ -824,7 +828,9 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.byKey(const ValueKey('series-details-play')));
+      final play = find.byKey(const ValueKey('series-details-play'));
+      await tester.ensureVisible(play);
+      await tester.tap(play);
       await tester.pumpAndSettle();
       expect(find.byType(EpisodeInformationScreen), findsOneWidget);
       expect(find.text('S1 E2'), findsOneWidget);

@@ -8,6 +8,7 @@ import '../../features/auth/application/auth_controller.dart';
 import '../../features/auth/application/create_account_draft_controller.dart';
 import '../../features/auth/domain/auth_models.dart';
 import '../../features/auth/presentation/account_details_screen.dart';
+import '../../features/auth/presentation/auth_reconnecting_screen.dart';
 import '../../features/auth/presentation/finish_sign_up_screen.dart';
 import '../../features/auth/presentation/notification_invitation_screen.dart';
 import '../../features/auth/presentation/password_recovery_flow.dart';
@@ -17,6 +18,7 @@ import '../../features/auth/presentation/sign_in_password_screen.dart';
 import '../../features/auth/presentation/verify_email_screen.dart';
 import '../../features/foundation/presentation/foundation_screen.dart';
 import '../../features/onboarding/presentation/onboarding_screen.dart';
+import '../../features/notifications/application/push_notification_coordinator.dart';
 import '../../features/splash/presentation/splash_screen.dart';
 
 abstract final class AppRoutes {
@@ -36,6 +38,8 @@ abstract final class AppRoutes {
   static const signInPasswordPath = '/auth/sign-in/password';
   static const passwordRecoveryName = 'password-recovery';
   static const passwordRecoveryPath = '/auth/recovery';
+  static const reconnectingName = 'auth-reconnecting';
+  static const reconnectingPath = '/auth/reconnecting';
   static const notificationInvitationName = 'notification-invitation';
   static const notificationInvitationPath = '/welcome/notifications';
   static const profileEducationName = 'profile-education';
@@ -74,11 +78,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         AsyncData(:final value) => value,
         _ => const AuthState.unauthenticated(),
       };
+      if (authState.isReconnecting &&
+          path != AppRoutes.splashPath &&
+          path != AppRoutes.reconnectingPath) {
+        return AppRoutes.reconnectingPath;
+      }
+      if (path == AppRoutes.reconnectingPath) {
+        if (authState.isAuthenticated) return AppRoutes.foundationPath;
+        if (!authState.isReconnecting) return AppRoutes.onboardingPath;
+      }
       if (path == AppRoutes.splashPath &&
           state.uri.queryParameters[_resumeAfterAuthenticationQuery] ==
               AppRoutes.foundationName) {
         return authState.isAuthenticated
             ? AppRoutes.foundationPath
+            : authState.isReconnecting
+            ? AppRoutes.reconnectingPath
             : AppRoutes.onboardingPath;
       }
       final isAuthenticationPath =
@@ -107,17 +122,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => SplashScreen(
           onCompleted: () {
             final snapshot = ref.read(authControllerProvider);
-            final isAuthenticated = switch (snapshot) {
-              AsyncData(:final value) => value.isAuthenticated,
-              _ => false,
+            final destination = switch (snapshot) {
+              AsyncData(:final value) when value.isAuthenticated =>
+                AppRoutes.foundationName,
+              AsyncData(:final value) when value.isReconnecting =>
+                AppRoutes.reconnectingName,
+              _ => AppRoutes.onboardingName,
             };
-            context.goNamed(
-              isAuthenticated
-                  ? AppRoutes.foundationName
-                  : AppRoutes.onboardingName,
-            );
+            context.goNamed(destination);
           },
         ),
+      ),
+      GoRoute(
+        name: AppRoutes.reconnectingName,
+        path: AppRoutes.reconnectingPath,
+        builder: (context, state) => const AuthReconnectingScreen(),
       ),
       GoRoute(
         name: AppRoutes.onboardingName,
@@ -267,6 +286,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             extra: ref.read(createAccountDraftProvider).email,
           ),
           onContinue: () => context.goNamed(AppRoutes.profileEducationName),
+          onRequestPermission: () async {
+            await ref
+                .read(pushNotificationManagerProvider)
+                .enableCurrentSession();
+          },
         ),
       ),
       GoRoute(

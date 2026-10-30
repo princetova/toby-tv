@@ -50,6 +50,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.byKey(const ValueKey('downloads-hero')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('downloads-storage-total')),
+        findsOneWidget,
+      );
       expect(find.text('Offline Test Movie'), findsOneWidget);
       expect(find.textContaining(quality.label), findsOneWidget);
       expect(find.text('Available offline'), findsOneWidget);
@@ -112,7 +117,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('The Crown • S1 E1'), findsOneWidget);
-      await tester.tap(find.text('Play'));
+      final play = find.text('Play');
+      await tester.ensureVisible(play);
+      await tester.pump();
+      await tester.tap(play);
       for (var index = 0; index < 12; index++) {
         await tester.pump(const Duration(milliseconds: 40));
       }
@@ -206,12 +214,18 @@ void main() {
       find.text('Detail: ClientException: Connection closed'),
       findsOneWidget,
     );
-    await tester.tap(find.text('Retry'));
+    final retry = find.text('Retry');
+    await tester.ensureVisible(retry);
+    await tester.pump();
+    await tester.tap(retry);
     await tester.pumpAndSettle();
     expect(find.text('Available offline'), findsOneWidget);
     expect(find.textContaining('Debug:'), findsNothing);
 
-    await tester.tap(find.text('Delete'));
+    final delete = find.text('Delete');
+    await tester.ensureVisible(delete);
+    await tester.pump();
+    await tester.tap(delete);
     await tester.pumpAndSettle();
     expect(find.text('Remove download?'), findsOneWidget);
     await tester.tap(find.text('Remove'));

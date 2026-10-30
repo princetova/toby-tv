@@ -26,3 +26,21 @@ class MessageSendTiming {
     'message-send $boundary +${_clock.elapsedMicroseconds / 1000}ms',
   );
 }
+
+/// Debug-only interaction timing that never records message content, identity,
+/// URLs, tokens, or upload credentials.
+class MessageInteractionTiming {
+  static Stopwatch? start(String boundary) {
+    if (!kDebugMode) return null;
+    final clock = Stopwatch()..start();
+    debugPrint('message-interaction $boundary +0ms');
+    return clock;
+  }
+
+  static void mark(Stopwatch? clock, String boundary) {
+    if (!kDebugMode || clock == null) return;
+    debugPrint(
+      'message-interaction $boundary +${clock.elapsedMicroseconds / 1000}ms',
+    );
+  }
+}

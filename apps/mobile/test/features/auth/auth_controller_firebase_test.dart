@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -263,6 +265,83 @@ void main() {
   });
 
   test(
+    'restored Firebase user stays signed in when backend bootstrap times out',
+    () async {
+      final firebase = _FakeFirebaseGateway(
+        initialUser: const FirebaseAuthIdentity(
+          uid: 'uid',
+          email: 'viewer@example.com',
+          emailVerified: true,
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          firebaseAuthGatewayProvider.overrideWithValue(firebase),
+          authApiClientProvider.overrideWithValue(
+            AuthApiClient(
+              client: MockClient((_) async => throw TimeoutException('slow')),
+              baseUri: Uri.parse('https://example.test/api/v1/'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final restored = await container.read(authControllerProvider.future);
+
+      expect(restored.status, AuthStatus.reconnecting);
+      expect(restored.firebaseUid, 'uid');
+      expect(firebase.signOuts, 0);
+    },
+  );
+
+  test('backend retry completes a preserved Firebase session', () async {
+    final firebase = _FakeFirebaseGateway(
+      initialUser: const FirebaseAuthIdentity(
+        uid: 'uid',
+        email: 'viewer@example.com',
+        emailVerified: true,
+      ),
+    );
+    var requests = 0;
+    final container = ProviderContainer(
+      overrides: [
+        firebaseAuthGatewayProvider.overrideWithValue(firebase),
+        authApiClientProvider.overrideWithValue(
+          AuthApiClient(
+            client: MockClient((_) async {
+              requests++;
+              if (requests == 1) throw TimeoutException('cold start');
+              return http.Response(
+                '{"id":"profile-1","displayName":"Toby Viewer","email":"viewer@example.com"}',
+                200,
+                headers: {'content-type': 'application/json'},
+              );
+            }),
+            baseUri: Uri.parse('https://example.test/api/v1/'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    expect(
+      (await container.read(authControllerProvider.future)).status,
+      AuthStatus.reconnecting,
+    );
+
+    await container
+        .read(authControllerProvider.notifier)
+        .retryBackendBootstrap();
+
+    expect(
+      container.read(authControllerProvider).value?.status,
+      AuthStatus.authenticated,
+    );
+    expect(requests, 2);
+    expect(firebase.signOuts, 0);
+  });
+
+  test(
     'login force-refreshes its Firebase token for protected NestJS lookup',
     () async {
       final firebase = _FakeFirebaseGateway();
@@ -396,7 +475,7 @@ void main() {
     expect(firebase.signOuts, 1);
   });
 
-  test('reachable network API failure is not misreported as offline', () async {
+  test('reachable API failure preserves Firebase session for retry', () async {
     final firebase = _FakeFirebaseGateway();
     final container = ProviderContainer(
       overrides: [
@@ -421,14 +500,47 @@ void main() {
           password: 'a long memorable passphrase',
         );
 
-    expect(outcome, LoginOutcome.failed);
-    final error =
-        container.read(authControllerProvider).error as AuthApiException;
-    expect(error.code, 'SERVICE_UNAVAILABLE');
-    expect(error.message, 'TOBY TV could not be reached. Try again shortly.');
-    expect(error.message, isNot(contains('offline')));
+    expect(outcome, LoginOutcome.reconnecting);
+    final restored = container.read(authControllerProvider).value!;
+    expect(restored.status, AuthStatus.reconnecting);
+    expect(restored.reconnectMessage, isNot(contains('offline')));
     expect(firebase.forceRefreshValues, [true]);
+    expect(firebase.signOuts, 0);
   });
+
+  test(
+    'successful Firebase login with backend timeout opens reconnecting state',
+    () async {
+      final firebase = _FakeFirebaseGateway();
+      final container = ProviderContainer(
+        overrides: [
+          firebaseAuthGatewayProvider.overrideWithValue(firebase),
+          authApiClientProvider.overrideWithValue(
+            AuthApiClient(
+              client: MockClient((_) async => throw TimeoutException('slow')),
+              baseUri: Uri.parse('https://example.test/api/v1/'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.future);
+
+      final outcome = await container
+          .read(authControllerProvider.notifier)
+          .login(
+            email: 'viewer@example.com',
+            password: 'a long memorable passphrase',
+          );
+
+      expect(outcome, LoginOutcome.reconnecting);
+      expect(
+        container.read(authControllerProvider).value?.status,
+        AuthStatus.reconnecting,
+      );
+      expect(firebase.signOuts, 0);
+    },
+  );
 
   test('sign out clears authenticated application state', () async {
     final firebase = _FakeFirebaseGateway(

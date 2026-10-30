@@ -83,7 +83,11 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('offline-player-settings')));
     await _pumpUi(tester);
-    expect(find.text('Quality'), findsNothing);
+    expect(find.text('Quality'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('offline-player-settings-speed')),
+    );
+    await _pumpUi(tester);
     await tester.tap(find.byKey(const ValueKey('offline-player-speed-1.5')));
     await _pumpUi(tester);
     expect(driver.speedValues.last, 1.5);
@@ -188,6 +192,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('offline-player-settings')));
     await _pumpUi(tester);
     expect(find.text('Display'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('offline-player-settings-display')),
+    );
+    await _pumpUi(tester);
     await tester.tap(
       find.byKey(const ValueKey('offline-player-display-standard')),
     );
