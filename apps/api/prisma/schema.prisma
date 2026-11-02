@@ -12,6 +12,8 @@ enum UserStatus {
   PENDING_VERIFICATION
   ACTIVE
   DISABLED
+  DELETION_PENDING
+  DELETED
 }
 
 enum CatalogueKind {
@@ -50,77 +52,378 @@ enum MediaIngestionState {
   CANCELLED
 }
 
+enum CaptionTrackStatus {
+  UPLOADING
+  PREPARING
+  READY
+  ERRORED
+}
+
+enum CaptionTrackSource {
+  UPLOADED
+  GENERATED
+  TRANSLATED
+}
+
 enum PlaybackProvider {
   MUX
 }
 
+enum CatalogueArtworkType {
+  POSTER
+  BACKDROP
+}
+
+enum CommentModerationState {
+  VISIBLE
+  DELETED
+  MODERATED
+}
+
+enum CommentReportReason {
+  SPAM
+  HARASSMENT
+  HATE_ABUSE
+  SEXUAL_INAPPROPRIATE
+  OTHER
+}
+
+enum CommentReportState {
+  PENDING
+  REVIEWED
+  DISMISSED
+}
+
+enum SocialMediaAssetType {
+  GIF
+  STICKER
+}
+
+enum SocialMediaSource {
+  TENOR
+  TOBY_TV
+}
+
+enum NotificationType {
+  CHAT_REQUEST_RECEIVED
+  CHAT_REQUEST_ACCEPTED
+  COMMENT_REPLY
+  COMMENT_LIKE
+  SYSTEM_ANNOUNCEMENT
+  MESSAGE_RECEIVED
+  TITLE_RELEASED
+}
+
+enum PushPlatform {
+  ANDROID
+  IOS
+  WEB
+}
+
+enum PrivateMessageType {
+  TEXT
+  IMAGE
+  GIF
+  STICKER
+}
+
 model User {
-  id               String                 @id @default(uuid()) @db.Uuid
-  firebaseUid      String?                @unique @map("firebase_uid") @db.VarChar(128)
-  displayName      String                 @map("display_name") @db.VarChar(80)
-  email            String                 @unique @db.VarChar(254)
-  passwordHash     String?                @map("password_hash") @db.Text
-  status           UserStatus             @default(PENDING_VERIFICATION)
-  emailVerifiedAt  DateTime?              @map("email_verified_at") @db.Timestamptz(3)
-  termsVersion     String                 @map("terms_version") @db.VarChar(32)
-  termsAcceptedAt  DateTime               @map("terms_accepted_at") @db.Timestamptz(3)
-  marketingOptIn   Boolean                @default(false) @map("marketing_opt_in")
-  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
-  verificationCode EmailVerificationCode?
-  sessions         AuthSession[]
-  viewingProfile   ViewingProfile?
-  administrator    Administrator?
+  id                  String                 @id @default(uuid()) @db.Uuid
+  firebaseUid         String?                @unique @map("firebase_uid") @db.VarChar(128)
+  displayName         String                 @map("display_name") @db.VarChar(80)
+  email               String                 @unique @db.VarChar(254)
+  passwordHash        String?                @map("password_hash") @db.Text
+  status              UserStatus             @default(PENDING_VERIFICATION)
+  emailVerifiedAt     DateTime?              @map("email_verified_at") @db.Timestamptz(3)
+  termsVersion        String                 @map("terms_version") @db.VarChar(32)
+  termsAcceptedAt     DateTime               @map("terms_accepted_at") @db.Timestamptz(3)
+  marketingOptIn      Boolean                @default(false) @map("marketing_opt_in")
+  deletionRequestedAt DateTime?              @map("deletion_requested_at") @db.Timestamptz(3)
+  deletedAt           DateTime?              @map("deleted_at") @db.Timestamptz(3)
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  verificationCode    EmailVerificationCode?
+  sessions            AuthSession[]
+  viewingProfile      ViewingProfile?
+  administrator       Administrator?
+  pushDevices         PushNotificationDevice[]
 
   @@map("users")
 }
 
 model ViewingProfile {
-  id            String          @id @default(uuid()) @db.Uuid
-  userId        String          @unique @map("user_id") @db.Uuid
-  name          String          @db.VarChar(80)
-  avatarKey     String?         @map("avatar_key") @db.VarChar(64)
-  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
-  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  myListEntries MyListEntry[]
-  watchProgress WatchProgress[]
+  id                        String                           @id @default(uuid()) @db.Uuid
+  userId                    String                           @unique @map("user_id") @db.Uuid
+  publicId                  String                           @unique @default(uuid()) @map("public_id") @db.Uuid
+  name                      String                           @db.VarChar(80)
+  avatarKey                 String?                          @map("avatar_key") @db.VarChar(2048)
+  publicBio                 String?                          @map("public_bio") @db.VarChar(200)
+  createdAt                 DateTime                         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                 DateTime                         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user                      User                             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  myListEntries             MyListEntry[]
+  watchProgress             WatchProgress[]
+  comments                  Comment[]
+  commentLikes              CommentLike[]
+  commentReports            CommentReport[]
+  avatarUploads             ProfileAvatarUpload[]
+  sentChatRequests          ChatRequest[]                    @relation("ChatSender")
+  receivedChatRequests      ChatRequest[]                    @relation("ChatRecipient")
+  receivedNotifications     Notification[]                   @relation("NotificationRecipient")
+  actorNotifications        Notification[]                   @relation("NotificationActor")
+  blockedProfiles           ProfileBlock[]                   @relation("ProfileBlocker")
+  blockedByProfiles         ProfileBlock[]                   @relation("ProfileBlocked")
+  conversationsAsLow        PrivateConversation[]            @relation("ConversationProfileLow")
+  conversationsAsHigh       PrivateConversation[]            @relation("ConversationProfileHigh")
+  sentPrivateMessages       PrivateMessage[]                 @relation("PrivateMessageSender")
+  privateMessageReactions   PrivateMessageReaction[]
+  privateMessagePreferences PrivateMessagePreference[]
+  sentImageUploads          PrivateMessageImageUpload[]      @relation("PrivateImageUploadSender")
+  receivedImageUploads      PrivateMessageImageUpload[]      @relation("PrivateImageUploadRecipient")
+  conversationState         PrivateConversationParticipant[]
+  microReviewSelections     MovieMicroReviewSelection[]
+  episodeMicroReviewSelections EpisodeMicroReviewSelection[]
+  blindBoxPicks             BlindBoxPick[]
+  comingSoonReminders       ComingSoonReminder[]
 
   @@map("viewing_profiles")
 }
 
+enum ChatRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+model ChatRequest {
+  id            String            @id @default(uuid()) @db.Uuid
+  requestId     String            @unique @default(uuid()) @map("request_id") @db.Uuid
+  pairLow       String            @map("pair_low") @db.Uuid
+  pairHigh      String            @map("pair_high") @db.Uuid
+  senderId      String            @map("sender_id") @db.Uuid
+  recipientId   String            @map("recipient_id") @db.Uuid
+  status        ChatRequestStatus @default(PENDING)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  sender        ViewingProfile    @relation("ChatSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient     ViewingProfile    @relation("ChatRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  notifications Notification[]
+
+  @@unique([pairLow, pairHigh])
+  @@index([recipientId, status, createdAt(sort: Desc), requestId(sort: Desc)])
+  @@index([senderId, status, createdAt(sort: Desc)])
+  @@map("chat_requests")
+}
+
+model ProfileBlock {
+  blockerProfileId String         @map("blocker_profile_id") @db.Uuid
+  blockedProfileId String         @map("blocked_profile_id") @db.Uuid
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  blocker          ViewingProfile @relation("ProfileBlocker", fields: [blockerProfileId], references: [id], onDelete: Cascade)
+  blocked          ViewingProfile @relation("ProfileBlocked", fields: [blockedProfileId], references: [id], onDelete: Cascade)
+
+  @@id([blockerProfileId, blockedProfileId])
+  @@index([blockerProfileId, createdAt(sort: Desc), blockedProfileId])
+  @@index([blockedProfileId, blockerProfileId])
+  @@map("profile_blocks")
+}
+
+model PrivateConversation {
+  id            String                           @id @default(uuid()) @db.Uuid
+  profileLowId  String                           @map("profile_low_id") @db.Uuid
+  profileHighId String                           @map("profile_high_id") @db.Uuid
+  createdAt     DateTime                         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime                         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  profileLow    ViewingProfile                   @relation("ConversationProfileLow", fields: [profileLowId], references: [id], onDelete: Cascade)
+  profileHigh   ViewingProfile                   @relation("ConversationProfileHigh", fields: [profileHighId], references: [id], onDelete: Cascade)
+  messages      PrivateMessage[]
+  participants  PrivateConversationParticipant[]
+
+  @@unique([profileLowId, profileHighId])
+  @@index([profileLowId, updatedAt(sort: Desc), id(sort: Desc)])
+  @@index([profileHighId, updatedAt(sort: Desc), id(sort: Desc)])
+  @@map("private_conversations")
+}
+
+model PrivateConversationParticipant {
+  conversationId         String              @map("conversation_id") @db.Uuid
+  profileId              String              @map("profile_id") @db.Uuid
+  unreadCount            Int                 @default(0) @map("unread_count")
+  lastDeliveredMessageId String?             @map("last_delivered_message_id") @db.Uuid
+  lastDeliveredAt        DateTime?           @map("last_delivered_at") @db.Timestamptz(3)
+  lastReadMessageId      String?             @map("last_read_message_id") @db.Uuid
+  lastReadAt             DateTime?           @map("last_read_at") @db.Timestamptz(3)
+  createdAt              DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  conversation           PrivateConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  profile                ViewingProfile      @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, profileId])
+  @@index([profileId, unreadCount])
+  @@index([profileId, updatedAt(sort: Desc), conversationId])
+  @@map("private_conversation_participants")
+}
+
+model PrivateMessage {
+  id                     String                      @id @default(uuid()) @db.Uuid
+  conversationId         String                      @map("conversation_id") @db.Uuid
+  senderProfileId        String                      @map("sender_profile_id") @db.Uuid
+  clientOperationId      String                      @map("client_operation_id") @db.Uuid
+  type                   PrivateMessageType          @default(TEXT)
+  body                   String                      @db.VarChar(2000)
+  mediaSource            SocialMediaSource?          @map("media_source")
+  mediaId                String?                     @map("media_id") @db.VarChar(128)
+  mediaPreviewRef        String?                     @map("media_preview_ref") @db.VarChar(2048)
+  mediaRef               String?                     @map("media_ref") @db.VarChar(2048)
+  mediaWidth             Int?                        @map("media_width")
+  mediaHeight            Int?                        @map("media_height")
+  mediaAltText           String?                     @map("media_alt_text") @db.VarChar(160)
+  replyToMessageId       String?                     @map("reply_to_message_id") @db.Uuid
+  forwardedFromMessageId String?                     @map("forwarded_from_message_id") @db.Uuid
+  editedAt               DateTime?                   @map("edited_at") @db.Timestamptz(3)
+  deletedForEveryoneAt   DateTime?                   @map("deleted_for_everyone_at") @db.Timestamptz(3)
+  createdAt              DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  conversation           PrivateConversation         @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender                 ViewingProfile              @relation("PrivateMessageSender", fields: [senderProfileId], references: [id], onDelete: Cascade)
+  imageUploads           PrivateMessageImageUpload[]
+  replyTo                PrivateMessage?             @relation("PrivateMessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
+  replies                PrivateMessage[]            @relation("PrivateMessageReplies")
+  forwardedFrom          PrivateMessage?             @relation("PrivateMessageForwards", fields: [forwardedFromMessageId], references: [id], onDelete: SetNull)
+  forwards               PrivateMessage[]            @relation("PrivateMessageForwards")
+  reactions              PrivateMessageReaction[]
+  preferences            PrivateMessagePreference[]
+
+  @@unique([senderProfileId, clientOperationId])
+  @@index([conversationId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([conversationId, senderProfileId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([senderProfileId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([replyToMessageId])
+  @@index([forwardedFromMessageId])
+  @@map("private_messages")
+}
+
+model PrivateMessageReaction {
+  messageId String         @map("message_id") @db.Uuid
+  profileId String         @map("profile_id") @db.Uuid
+  reaction  String         @db.VarChar(16)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  message   PrivateMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  profile   ViewingProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, profileId])
+  @@index([messageId, reaction])
+  @@index([profileId, updatedAt(sort: Desc)])
+  @@map("private_message_reactions")
+}
+
+model PrivateMessagePreference {
+  messageId String         @map("message_id") @db.Uuid
+  profileId String         @map("profile_id") @db.Uuid
+  starredAt DateTime?      @map("starred_at") @db.Timestamptz(3)
+  pinnedAt  DateTime?      @map("pinned_at") @db.Timestamptz(3)
+  hiddenAt  DateTime?      @map("hidden_at") @db.Timestamptz(3)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  message   PrivateMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  profile   ViewingProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, profileId])
+  @@index([profileId, starredAt(sort: Desc), messageId])
+  @@index([profileId, pinnedAt(sort: Desc), messageId])
+  @@index([profileId, hiddenAt, messageId])
+  @@map("private_message_preferences")
+}
+
+model PrivateMessageImageUpload {
+  id                  String          @id @default(uuid()) @db.Uuid
+  senderProfileId     String          @map("sender_profile_id") @db.Uuid
+  recipientProfileId  String          @map("recipient_profile_id") @db.Uuid
+  temporaryStorageKey String          @unique @map("temporary_storage_key") @db.VarChar(200)
+  approvedStorageKey  String?         @unique @map("approved_storage_key") @db.VarChar(200)
+  approvedRef         String?         @map("approved_ref") @db.VarChar(2048)
+  mimeType            String          @map("mime_type") @db.VarChar(32)
+  fileSizeBytes       Int             @map("file_size_bytes")
+  width               Int?
+  height              Int?
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt           DateTime        @map("expires_at") @db.Timestamptz(3)
+  approvedAt          DateTime?       @map("approved_at") @db.Timestamptz(3)
+  cancelledAt         DateTime?       @map("cancelled_at") @db.Timestamptz(3)
+  usedAt              DateTime?       @map("used_at") @db.Timestamptz(3)
+  messageId           String?         @map("message_id") @db.Uuid
+  messageOrder        Int?            @map("message_order")
+  sender              ViewingProfile  @relation("PrivateImageUploadSender", fields: [senderProfileId], references: [id], onDelete: Cascade)
+  recipient           ViewingProfile  @relation("PrivateImageUploadRecipient", fields: [recipientProfileId], references: [id], onDelete: Cascade)
+  message             PrivateMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([senderProfileId, expiresAt])
+  @@index([recipientProfileId, expiresAt])
+  @@index([senderProfileId, recipientProfileId, approvedAt])
+  @@index([messageId, messageOrder, id])
+  @@map("private_message_image_uploads")
+}
+
+model ProfileAvatarUpload {
+  id            String         @id @default(uuid()) @db.Uuid
+  profileId     String         @map("profile_id") @db.Uuid
+  storageKey    String         @unique @map("storage_key") @db.VarChar(160)
+  mimeType      String         @map("mime_type") @db.VarChar(32)
+  fileSizeBytes Int            @map("file_size_bytes")
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt     DateTime       @map("expires_at") @db.Timestamptz(3)
+  completedAt   DateTime?      @map("completed_at") @db.Timestamptz(3)
+  profile       ViewingProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, expiresAt])
+  @@map("profile_avatar_uploads")
+}
+
 model CatalogueTitle {
-  id                   String                @id @default(uuid()) @db.Uuid
-  kind                 CatalogueKind
-  title                String                @db.VarChar(200)
-  slug                 String                @unique @db.VarChar(220)
-  synopsis             String                @db.Text
-  releaseYear          Int                   @map("release_year") @db.SmallInt
-  maturityRating       String                @map("maturity_rating") @db.VarChar(16)
-  runtimeMinutes       Int?                  @map("runtime_minutes") @db.SmallInt
-  posterRef            String?               @map("poster_ref") @db.VarChar(500)
-  backdropRef          String?               @map("backdrop_ref") @db.VarChar(500)
-  playbackProvider     PlaybackProvider?     @map("playback_provider")
-  playbackRef          String?               @map("playback_ref") @db.VarChar(255)
-  protectedPlaybackRef String?               @map("protected_playback_ref") @db.VarChar(255)
-  licenceName          String?               @map("licence_name") @db.VarChar(160)
-  attributionText      String?               @map("attribution_text") @db.Text
-  rightsSourceUrl      String?               @map("rights_source_url") @db.VarChar(500)
-  publicationState     PublicationState      @default(DRAFT) @map("publication_state")
-  availableFrom        DateTime?             @map("available_from") @db.Timestamptz(3)
-  availableUntil       DateTime?             @map("available_until") @db.Timestamptz(3)
-  publishedAt          DateTime?             @map("published_at") @db.Timestamptz(3)
-  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
-  genres               CatalogueTitleGenre[]
-  seasons              CatalogueSeason[]
-  myListEntries        MyListEntry[]
-  watchProgress        WatchProgress[]
-  rightsEvidence       RightsEvidence[]
-  mediaIngestionJobs   MediaIngestionJob[]
+  id                    String                      @id @default(uuid()) @db.Uuid
+  kind                  CatalogueKind
+  title                 String                      @db.VarChar(200)
+  slug                  String                      @unique @db.VarChar(220)
+  synopsis              String                      @db.Text
+  releaseYear           Int                         @map("release_year") @db.SmallInt
+  maturityRating        String                      @map("maturity_rating") @db.VarChar(16)
+  runtimeMinutes        Int?                        @map("runtime_minutes") @db.SmallInt
+  posterRef             String?                     @map("poster_ref") @db.VarChar(500)
+  backdropRef           String?                     @map("backdrop_ref") @db.VarChar(500)
+  playbackProvider      PlaybackProvider?           @map("playback_provider")
+  playbackRef           String?                     @map("playback_ref") @db.VarChar(255)
+  protectedPlaybackRef  String?                     @map("protected_playback_ref") @db.VarChar(255)
+  licenceName           String?                     @map("licence_name") @db.VarChar(160)
+  attributionText       String?                     @map("attribution_text") @db.Text
+  rightsSourceUrl       String?                     @map("rights_source_url") @db.VarChar(500)
+  publicationState      PublicationState            @default(DRAFT) @map("publication_state")
+  comingSoonEnabled     Boolean                     @default(false) @map("coming_soon_enabled")
+  comingSoonReleaseAt   DateTime?                   @map("coming_soon_release_at") @db.Timestamptz(3)
+  comingSoonMessage     String?                     @map("coming_soon_message") @db.VarChar(200)
+  availableFrom         DateTime?                   @map("available_from") @db.Timestamptz(3)
+  availableUntil        DateTime?                   @map("available_until") @db.Timestamptz(3)
+  publishedAt           DateTime?                   @map("published_at") @db.Timestamptz(3)
+  createdAt             DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  genres                CatalogueTitleGenre[]
+  seasons               CatalogueSeason[]
+  myListEntries         MyListEntry[]
+  watchProgress         WatchProgress[]
+  rightsEvidence        RightsEvidence[]
+  mediaIngestionJobs    MediaIngestionJob[]
+  customArtwork         CatalogueArtwork[]
+  artworkUploads        CatalogueArtworkUpload[]
+  comments              Comment[]
+  notifications         Notification[]
+  microReviewSelections MovieMicroReviewSelection[]
+  blindBoxPicks         BlindBoxPick[]
+  moodVibes             TitleMoodVibe[]
+  comingSoonReminders   ComingSoonReminder[]
 
   @@index([kind, publicationState, releaseYear(sort: Desc), id])
   @@index([publicationState, availableFrom, availableUntil])
+  @@index([comingSoonEnabled, comingSoonReleaseAt, id])
   @@map("catalogue_titles")
 }
 
@@ -136,9 +439,54 @@ model Administrator {
   reviewedRightsEvidence RightsEvidence[]    @relation("RightsEvidenceReviewedBy")
   auditEvents            AdminAuditEvent[]
   createdIngestionJobs   MediaIngestionJob[] @relation("MediaIngestionCreatedBy")
+  uploadedArtwork        CatalogueArtwork[]  @relation("CatalogueArtworkUploadedBy")
+  createdArtworkUploads  CatalogueArtworkUpload[] @relation("CatalogueArtworkUploadCreatedBy")
+  createdCaptionTracks   CaptionTrack[]      @relation("CaptionTrackCreatedBy")
 
   @@index([active, role])
   @@map("administrators")
+}
+
+model CatalogueArtwork {
+  id            String               @id @default(uuid()) @db.Uuid
+  titleId       String               @map("title_id") @db.Uuid
+  type          CatalogueArtworkType
+  storageKey    String               @map("storage_key") @db.VarChar(500)
+  publicRef     String               @map("public_ref") @db.VarChar(1000)
+  mimeType      String               @map("mime_type") @db.VarChar(50)
+  width         Int
+  height        Int
+  fileSizeBytes Int                  @map("file_size_bytes")
+  version       Int                  @default(1)
+  uploadedById  String               @map("uploaded_by_id") @db.Uuid
+  uploadedAt    DateTime             @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+  updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  title         CatalogueTitle       @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  uploadedBy    Administrator        @relation("CatalogueArtworkUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@unique([titleId, type])
+  @@index([uploadedById, uploadedAt(sort: Desc)])
+  @@map("catalogue_artwork")
+}
+
+model CatalogueArtworkUpload {
+  id            String               @id @default(uuid()) @db.Uuid
+  titleId       String               @map("title_id") @db.Uuid
+  type          CatalogueArtworkType
+  storageKey    String               @unique @map("storage_key") @db.VarChar(500)
+  mimeType      String               @map("mime_type") @db.VarChar(50)
+  fileSizeBytes Int                  @map("file_size_bytes")
+  createdById   String               @map("created_by_id") @db.Uuid
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt     DateTime             @map("expires_at") @db.Timestamptz(3)
+  completedAt   DateTime?            @map("completed_at") @db.Timestamptz(3)
+  invalidatedAt DateTime?            @map("invalidated_at") @db.Timestamptz(3)
+  title         CatalogueTitle       @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  createdBy     Administrator        @relation("CatalogueArtworkUploadCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([titleId, type, createdAt(sort: Desc)])
+  @@index([expiresAt])
+  @@map("catalogue_artwork_uploads")
 }
 
 model RightsEvidence {
@@ -184,6 +532,7 @@ model AdminAuditEvent {
 model MediaIngestionJob {
   id                   String              @id @default(uuid()) @db.Uuid
   titleId              String              @map("title_id") @db.Uuid
+  episodeId            String?             @map("episode_id") @db.Uuid
   createdById          String              @map("created_by_id") @db.Uuid
   state                MediaIngestionState @default(CREATED)
   muxUploadId          String?             @unique @map("mux_upload_id") @db.VarChar(255)
@@ -200,12 +549,139 @@ model MediaIngestionJob {
   createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
   title                CatalogueTitle      @relation(fields: [titleId], references: [id], onDelete: Restrict)
+  episode              CatalogueEpisode?   @relation(fields: [episodeId], references: [id], onDelete: Restrict)
   createdBy            Administrator       @relation("MediaIngestionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   webhookEvents        MuxWebhookEvent[]
+  captionTracks        CaptionTrack[]
 
   @@index([titleId, state, updatedAt(sort: Desc)])
+  @@index([episodeId, state, updatedAt(sort: Desc)])
   @@index([createdById, createdAt(sort: Desc)])
   @@map("media_ingestion_jobs")
+}
+
+model MicroReviewTag {
+  id           String                      @id @default(uuid()) @db.Uuid
+  emoji        String                      @db.VarChar(16)
+  label        String                      @unique @db.VarChar(80)
+  enabled      Boolean                     @default(true)
+  displayOrder Int                         @default(0) @map("display_order")
+  createdAt    DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  selections   MovieMicroReviewSelection[]
+  episodeSelections EpisodeMicroReviewSelection[]
+
+  @@index([enabled, displayOrder, id])
+  @@map("micro_review_tags")
+}
+
+model MovieMicroReviewSelection {
+  id        String         @id @default(uuid()) @db.Uuid
+  profileId String         @map("profile_id") @db.Uuid
+  titleId   String         @map("title_id") @db.Uuid
+  tagId     String         @map("tag_id") @db.Uuid
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  profile   ViewingProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  title     CatalogueTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  tag       MicroReviewTag @relation(fields: [tagId], references: [id], onDelete: Restrict)
+
+  @@unique([profileId, titleId, tagId])
+  @@index([titleId, tagId, profileId])
+  @@index([profileId, titleId])
+  @@index([tagId, titleId])
+  @@map("movie_micro_review_selections")
+}
+
+// Episode micro-reviews deliberately use a separate selection table. Existing
+// movie rows stay untouched, while the episode foreign key gives every episode
+// an isolated review scope and preserves one tag per profile per episode.
+model EpisodeMicroReviewSelection {
+  id        String           @id @default(uuid()) @db.Uuid
+  profileId String           @map("profile_id") @db.Uuid
+  episodeId String           @map("episode_id") @db.Uuid
+  tagId     String           @map("tag_id") @db.Uuid
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  profile   ViewingProfile   @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  episode   CatalogueEpisode @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  tag       MicroReviewTag   @relation(fields: [tagId], references: [id], onDelete: Restrict)
+
+  @@unique([profileId, episodeId, tagId])
+  @@index([episodeId, tagId, profileId])
+  @@index([profileId, episodeId])
+  @@index([tagId, episodeId])
+  @@map("episode_micro_review_selections")
+}
+
+model MoodVibe {
+  id           String          @id @default(uuid()) @db.Uuid
+  emoji        String          @db.VarChar(16)
+  label        String          @unique @db.VarChar(80)
+  description  String?         @db.VarChar(200)
+  enabled      Boolean         @default(true)
+  displayOrder Int             @default(0) @map("display_order")
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  titles       TitleMoodVibe[]
+
+  @@index([enabled, displayOrder, id])
+  @@map("mood_vibes")
+}
+
+model TitleMoodVibe {
+  titleId   String         @map("title_id") @db.Uuid
+  vibeId    String         @map("vibe_id") @db.Uuid
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  title     CatalogueTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  vibe      MoodVibe       @relation(fields: [vibeId], references: [id], onDelete: Restrict)
+
+  @@id([titleId, vibeId])
+  @@index([vibeId, titleId])
+  @@map("title_mood_vibes")
+}
+
+model BlindBoxPick {
+  id        String         @id @default(uuid()) @db.Uuid
+  profileId String         @map("profile_id") @db.Uuid
+  titleId   String         @map("title_id") @db.Uuid
+  mood      String         @db.VarChar(32)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  profile   ViewingProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  title     CatalogueTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, createdAt(sort: Desc), id])
+  @@index([profileId, titleId, createdAt(sort: Desc)])
+  @@map("blind_box_picks")
+}
+
+model CaptionTrack {
+  id                  String             @id @default(uuid()) @db.Uuid
+  mediaIngestionJobId String             @map("media_ingestion_job_id") @db.Uuid
+  muxAssetId          String             @map("mux_asset_id") @db.VarChar(255)
+  muxTrackId          String?            @unique @map("mux_track_id") @db.VarChar(255)
+  languageCode        String             @map("language_code") @db.VarChar(16)
+  displayLabel        String             @map("display_label") @db.VarChar(80)
+  status              CaptionTrackStatus @default(UPLOADING)
+  source              CaptionTrackSource @default(UPLOADED)
+  pendingStorageKey   String?            @unique @map("pending_storage_key") @db.VarChar(200)
+  mimeType            String             @map("mime_type") @db.VarChar(40)
+  fileSizeBytes       Int                @map("file_size_bytes")
+  replacementMuxTrackId String?          @unique @map("replacement_mux_track_id") @db.VarChar(255)
+  replacementPassthrough String?         @unique @map("replacement_passthrough") @db.VarChar(80)
+  replacementStatus   CaptionTrackStatus? @map("replacement_status")
+  replacementStorageKey String?          @unique @map("replacement_storage_key") @db.VarChar(200)
+  replacementMimeType String?            @map("replacement_mime_type") @db.VarChar(40)
+  replacementFileSizeBytes Int?          @map("replacement_file_size_bytes")
+  createdById         String             @map("created_by_id") @db.Uuid
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  mediaIngestionJob   MediaIngestionJob  @relation(fields: [mediaIngestionJobId], references: [id], onDelete: Cascade)
+  createdBy           Administrator      @relation("CaptionTrackCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([mediaIngestionJobId, languageCode])
+  @@index([mediaIngestionJobId, status, languageCode])
+  @@index([muxAssetId, status])
+  @@index([createdById, createdAt(sort: Desc)])
+  @@map("caption_tracks")
 }
 
 model MuxWebhookEvent {
@@ -267,23 +743,27 @@ model CatalogueSeason {
 }
 
 model CatalogueEpisode {
-  id                   String            @id @default(uuid()) @db.Uuid
-  seasonId             String            @map("season_id") @db.Uuid
-  episodeNumber        Int               @map("episode_number") @db.SmallInt
-  title                String            @db.VarChar(200)
-  synopsis             String            @db.Text
-  runtimeMinutes       Int               @map("runtime_minutes") @db.SmallInt
-  artworkRef           String?           @map("artwork_ref") @db.VarChar(500)
-  playbackProvider     PlaybackProvider? @map("playback_provider")
-  protectedPlaybackRef String?           @map("protected_playback_ref") @db.VarChar(255)
-  publicationState     PublicationState  @default(DRAFT) @map("publication_state")
-  availableFrom        DateTime?         @map("available_from") @db.Timestamptz(3)
-  availableUntil       DateTime?         @map("available_until") @db.Timestamptz(3)
-  publishedAt          DateTime?         @map("published_at") @db.Timestamptz(3)
-  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
-  season               CatalogueSeason   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  id                   String              @id @default(uuid()) @db.Uuid
+  seasonId             String              @map("season_id") @db.Uuid
+  episodeNumber        Int                 @map("episode_number") @db.SmallInt
+  title                String              @db.VarChar(200)
+  synopsis             String              @db.Text
+  runtimeMinutes       Int                 @map("runtime_minutes") @db.SmallInt
+  artworkRef           String?             @map("artwork_ref") @db.VarChar(500)
+  playbackProvider     PlaybackProvider?   @map("playback_provider")
+  protectedPlaybackRef String?             @map("protected_playback_ref") @db.VarChar(255)
+  publicationState     PublicationState    @default(DRAFT) @map("publication_state")
+  availableFrom        DateTime?           @map("available_from") @db.Timestamptz(3)
+  availableUntil       DateTime?           @map("available_until") @db.Timestamptz(3)
+  publishedAt          DateTime?           @map("published_at") @db.Timestamptz(3)
+  createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  season               CatalogueSeason     @relation(fields: [seasonId], references: [id], onDelete: Cascade)
   watchProgress        WatchProgress[]
+  mediaIngestionJobs   MediaIngestionJob[]
+  comments             Comment[]
+  notifications        Notification[]
+  microReviewSelections EpisodeMicroReviewSelection[]
 
   @@unique([seasonId, episodeNumber])
   @@index([seasonId, publicationState, episodeNumber])
@@ -302,6 +782,18 @@ model MyListEntry {
   @@unique([profileId, titleId])
   @@index([profileId, createdAt(sort: Desc), id])
   @@map("my_list_entries")
+}
+
+model ComingSoonReminder {
+  profileId String         @map("profile_id") @db.Uuid
+  titleId   String         @map("title_id") @db.Uuid
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  profile   ViewingProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  title     CatalogueTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  @@id([profileId, titleId])
+  @@index([titleId, profileId])
+  @@map("coming_soon_reminders")
 }
 
 model WatchProgress {
@@ -325,6 +817,155 @@ model WatchProgress {
   @@index([titleId])
   @@index([episodeId])
   @@map("watch_progress")
+}
+
+model Comment {
+  id              String                 @id @default(uuid()) @db.Uuid
+  titleId         String?                @map("title_id") @db.Uuid
+  episodeId       String?                @map("episode_id") @db.Uuid
+  profileId       String                 @map("profile_id") @db.Uuid
+  parentCommentId String?                @map("parent_comment_id") @db.Uuid
+  body            String                 @db.Text
+  mediaType       SocialMediaAssetType?  @map("media_type")
+  mediaSource     SocialMediaSource?     @map("media_source")
+  mediaId         String?                @map("media_id") @db.VarChar(128)
+  mediaPreviewRef String?                @map("media_preview_ref") @db.VarChar(2048)
+  mediaRef        String?                @map("media_ref") @db.VarChar(2048)
+  mediaWidth      Int?                   @map("media_width")
+  mediaHeight     Int?                   @map("media_height")
+  mediaAltText    String?                @map("media_alt_text") @db.VarChar(160)
+  moderationState CommentModerationState @default(VISIBLE) @map("moderation_state")
+  editedAt        DateTime?              @map("edited_at") @db.Timestamptz(3)
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  title           CatalogueTitle?        @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  episode         CatalogueEpisode?      @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  profile         ViewingProfile         @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  parent          Comment?               @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: Cascade)
+  replies         Comment[]              @relation("CommentReplies")
+  likes           CommentLike[]
+  reports         CommentReport[]
+  notifications   Notification[]
+
+  @@index([titleId, parentCommentId, moderationState, createdAt(sort: Desc), id])
+  @@index([episodeId, parentCommentId, moderationState, createdAt(sort: Desc), id])
+  @@index([parentCommentId, moderationState, createdAt(sort: Desc), id])
+  @@index([profileId, createdAt(sort: Desc), id])
+  @@map("comments")
+}
+
+model Notification {
+  id                 String           @id @default(uuid()) @db.Uuid
+  recipientProfileId String           @map("recipient_profile_id") @db.Uuid
+  actorProfileId     String?          @map("actor_profile_id") @db.Uuid
+  type               NotificationType
+  title              String           @db.VarChar(120)
+  body               String           @db.VarChar(300)
+  titleId            String?          @map("title_id") @db.Uuid
+  episodeId          String?          @map("episode_id") @db.Uuid
+  commentId          String?          @map("comment_id") @db.Uuid
+  chatRequestId      String?          @map("chat_request_id") @db.Uuid
+  deduplicationKey   String           @unique @map("deduplication_key") @db.VarChar(200)
+  readAt             DateTime?        @map("read_at") @db.Timestamptz(3)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  pushAttempts       Int              @default(0) @map("push_attempts")
+  pushNextAttemptAt  DateTime         @default(now()) @map("push_next_attempt_at") @db.Timestamptz(3)
+  pushLeaseUntil     DateTime?        @map("push_lease_until") @db.Timestamptz(3)
+  pushDeliveredAt    DateTime?        @map("push_delivered_at") @db.Timestamptz(3)
+  pushSkippedAt      DateTime?        @map("push_skipped_at") @db.Timestamptz(3)
+  pushLastErrorCode  String?          @map("push_last_error_code") @db.VarChar(80)
+  recipient          ViewingProfile   @relation("NotificationRecipient", fields: [recipientProfileId], references: [id], onDelete: Cascade)
+  actor              ViewingProfile?  @relation("NotificationActor", fields: [actorProfileId], references: [id], onDelete: SetNull)
+  catalogueTitle     CatalogueTitle?  @relation(fields: [titleId], references: [id], onDelete: SetNull)
+  episode            CatalogueEpisode? @relation(fields: [episodeId], references: [id], onDelete: SetNull)
+  comment            Comment?         @relation(fields: [commentId], references: [id], onDelete: SetNull)
+  chatRequest        ChatRequest?     @relation(fields: [chatRequestId], references: [id], onDelete: SetNull)
+
+  @@index([recipientProfileId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([recipientProfileId, readAt, createdAt(sort: Desc)])
+  @@index([actorProfileId, createdAt(sort: Desc)])
+  @@index([commentId, type])
+  @@index([episodeId, type])
+  @@index([chatRequestId, type])
+  @@index([pushDeliveredAt, pushSkippedAt, pushNextAttemptAt, pushLeaseUntil])
+  @@map("notifications")
+}
+
+model PushNotificationDevice {
+  id         String       @id @default(uuid()) @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  token      String       @unique @db.VarChar(512)
+  platform   PushPlatform
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lastSeenAt DateTime     @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@map("push_notification_devices")
+}
+
+model CommentLike {
+  commentId String         @map("comment_id") @db.Uuid
+  profileId String         @map("profile_id") @db.Uuid
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  comment   Comment        @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  profile   ViewingProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, profileId])
+  @@index([profileId, createdAt(sort: Desc)])
+  @@map("comment_likes")
+}
+
+model CommentReport {
+  id                 String              @id @default(uuid()) @db.Uuid
+  commentId          String              @map("comment_id") @db.Uuid
+  reportingProfileId String              @map("reporting_profile_id") @db.Uuid
+  reason             CommentReportReason
+  state              CommentReportState  @default(PENDING)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  reviewedAt         DateTime?           @map("reviewed_at") @db.Timestamptz(3)
+  comment            Comment             @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  reportingProfile   ViewingProfile      @relation(fields: [reportingProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, reportingProfileId])
+  @@index([state, createdAt(sort: Desc), id])
+  @@index([commentId, state])
+  @@map("comment_reports")
+}
+
+model SocialStickerPack {
+  id            String          @id @default(uuid()) @db.Uuid
+  publicId      String          @unique @default(uuid()) @map("public_id") @db.Uuid
+  name          String          @db.VarChar(80)
+  coverMediaRef String?         @map("cover_media_ref") @db.VarChar(2048)
+  enabled       Boolean         @default(true)
+  sortOrder     Int             @default(0) @map("sort_order")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  stickers      SocialSticker[]
+
+  @@index([enabled, sortOrder, publicId])
+  @@map("social_sticker_packs")
+}
+
+model SocialSticker {
+  id         String            @id @default(uuid()) @db.Uuid
+  publicId   String            @unique @default(uuid()) @map("public_id") @db.Uuid
+  packId     String            @map("pack_id") @db.Uuid
+  mediaRef   String            @map("media_ref") @db.VarChar(2048)
+  previewRef String?           @map("preview_ref") @db.VarChar(2048)
+  width      Int
+  height     Int
+  altText    String?           @map("alt_text") @db.VarChar(160)
+  enabled    Boolean           @default(true)
+  sortOrder  Int               @default(0) @map("sort_order")
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  pack       SocialStickerPack @relation(fields: [packId], references: [id], onDelete: Cascade)
+
+  @@index([packId, enabled, sortOrder, publicId])
+  @@map("social_stickers")
 }
 
 model EmailVerificationCode {

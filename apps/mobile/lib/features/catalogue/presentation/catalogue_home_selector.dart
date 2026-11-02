@@ -27,22 +27,6 @@ enum CatalogueHomeCategory {
 }
 
 abstract final class CatalogueHomeSelector {
-  static const railTitles = [
-    'Because you liked…',
-    'Continue watching',
-    'Your Next Watch',
-    'My List',
-    'Only on Toby TV',
-    'Perfect popcorn movies',
-    'TV Shows set in New York City',
-    'Emmy-winning TV Comedies',
-    'US Reality TV',
-    'Comedy Movies about Friendship',
-    'Because you added…to your list',
-    'Because you watched…',
-    'Today’s Top Picks for You',
-  ];
-
   static List<CatalogueTitle> forCategory(
     List<CatalogueTitle> titles,
     CatalogueHomeCategory category,
@@ -58,30 +42,10 @@ abstract final class CatalogueHomeSelector {
           ),
         )
         .toList(growable: false);
-    if (matching.isNotEmpty) return matching;
-
-    // Some menu labels are presentation groupings rather than API genres.
-    // Until recommendation metadata exists, keep those views useful through a
-    // deterministic, explicitly local catalogue subset.
-    final offset = category.index % titles.length;
-    final count = titles.length == 1 ? 1 : titles.length - 1;
-    return List.generate(
-      count,
-      (index) => titles[(offset + index) % titles.length],
-      growable: false,
-    );
-  }
-
-  static List<CatalogueTitle> forRail(
-    List<CatalogueTitle> titles,
-    int railIndex,
-  ) {
-    if (titles.isEmpty) return const [];
-    return List.generate(
-      3,
-      (index) => titles[(railIndex + index) % titles.length],
-      growable: false,
-    );
+    // Category pages must remain truthful. If no catalogue title carries the
+    // requested genre, render the category as empty rather than substituting
+    // unrelated titles from elsewhere in the catalogue.
+    return matching;
   }
 
   static const _genreSlugs = <CatalogueHomeCategory, Set<String>>{

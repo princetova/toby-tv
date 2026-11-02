@@ -28,7 +28,9 @@ export interface CatalogueSummary extends CatalogueAvailability {
   readonly runtimeMinutes: number | null;
   readonly posterRef: string | null;
   readonly backdropRef: string | null;
-  readonly artworkExpiresAt: Date | null;
+  readonly artworkExpiresAt?: Date | null;
+  readonly posterArtworkExpiresAt: Date | null;
+  readonly backdropArtworkExpiresAt: Date | null;
   readonly playbackAvailable: boolean;
   readonly licenceName: string | null;
   readonly attributionText: string | null;
@@ -53,7 +55,9 @@ export interface CatalogueEpisodeSummary extends CatalogueAvailability {
   readonly synopsis: string;
   readonly runtimeMinutes: number;
   readonly artworkRef: string | null;
+  readonly artworkExpiresAt: Date | null;
   readonly isAvailable: true;
+  readonly playbackAvailable?: boolean;
 }
 
 export interface CatalogueCursor {
@@ -73,6 +77,19 @@ export interface CatalogueBrowseResult {
   readonly items: readonly CatalogueSummary[];
   readonly genres: readonly CatalogueGenre[];
   readonly hasMore: boolean;
+}
+
+export interface ComingSoonTitle {
+  readonly id: string;
+  readonly kind: CatalogueKind;
+  readonly title: string;
+  readonly slug: string;
+  readonly synopsis: string;
+  readonly releaseAt: Date | null;
+  readonly releaseMessage: string | null;
+  readonly artworkRef: string | null;
+  readonly artworkExpiresAt: Date | null;
+  readonly reminded: boolean;
 }
 
 export interface PublicationWindow {

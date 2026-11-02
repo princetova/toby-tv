@@ -8,6 +8,49 @@ interface ArtworkSource {
   readonly protectedPlaybackRef: string | null;
   readonly posterRef: string | null;
   readonly backdropRef: string | null;
+  readonly customArtwork?: readonly {
+    readonly type: 'POSTER' | 'BACKDROP';
+    readonly publicRef: string;
+  }[];
+}
+
+interface EpisodeArtworkSource {
+  readonly artworkRef: string | null;
+  readonly playbackProvider: 'MUX' | null;
+  readonly protectedPlaybackRef: string | null;
+  readonly hasReadyMedia: boolean;
+}
+
+export function resolveEpisodeArtwork(
+  source: EpisodeArtworkSource,
+  signer: MuxPlaybackSigner,
+  config: AppConfig,
+  now: Date,
+) {
+  if (
+    !source.hasReadyMedia ||
+    source.playbackProvider !== 'MUX' ||
+    !source.protectedPlaybackRef
+  ) {
+    return { artworkRef: source.artworkRef, artworkExpiresAt: null };
+  }
+  try {
+    const thumbnail = signer.createThumbnail({
+      playbackId: source.protectedPlaybackRef,
+      now,
+      ttlSeconds: config.mux.artworkTokenTtlSeconds,
+      timeSeconds: 10,
+      width: 640,
+      height: 360,
+      fitMode: 'crop',
+    });
+    return {
+      artworkRef: thumbnail.thumbnailUrl,
+      artworkExpiresAt: thumbnail.expiresAt,
+    };
+  } catch {
+    return { artworkRef: source.artworkRef, artworkExpiresAt: null };
+  }
 }
 
 export function resolveCatalogueArtwork(
@@ -16,20 +59,33 @@ export function resolveCatalogueArtwork(
   config: AppConfig,
   now: Date,
 ) {
-  const dynamicPoster = source.posterRef === dynamicMuxThumbnailReference;
-  const dynamicBackdrop = source.backdropRef === dynamicMuxThumbnailReference;
+  const customPoster = source.customArtwork?.find(
+    (artwork) => artwork.type === 'POSTER',
+  )?.publicRef;
+  const customBackdrop = source.customArtwork?.find(
+    (artwork) => artwork.type === 'BACKDROP',
+  )?.publicRef;
+  const dynamicPoster =
+    !customPoster && source.posterRef === dynamicMuxThumbnailReference;
+  const dynamicBackdrop =
+    !customBackdrop && source.backdropRef === dynamicMuxThumbnailReference;
   if (!dynamicPoster && !dynamicBackdrop) {
     return {
-      posterRef: source.posterRef,
-      backdropRef: source.backdropRef,
+      posterRef: customPoster ?? source.posterRef,
+      backdropRef: customBackdrop ?? source.backdropRef,
       artworkExpiresAt: null,
+      posterArtworkExpiresAt: null,
+      backdropArtworkExpiresAt: null,
     };
   }
   if (source.playbackProvider !== 'MUX' || !source.protectedPlaybackRef) {
     return {
-      posterRef: dynamicPoster ? null : source.posterRef,
-      backdropRef: dynamicBackdrop ? null : source.backdropRef,
+      posterRef: customPoster ?? (dynamicPoster ? null : source.posterRef),
+      backdropRef:
+        customBackdrop ?? (dynamicBackdrop ? null : source.backdropRef),
       artworkExpiresAt: null,
+      posterArtworkExpiresAt: null,
+      backdropArtworkExpiresAt: null,
     };
   }
   try {
@@ -39,15 +95,23 @@ export function resolveCatalogueArtwork(
       ttlSeconds: config.mux.artworkTokenTtlSeconds,
     });
     return {
-      posterRef: dynamicPoster ? artwork.posterUrl : source.posterRef,
-      backdropRef: dynamicBackdrop ? artwork.backdropUrl : source.backdropRef,
+      posterRef:
+        customPoster ?? (dynamicPoster ? artwork.posterUrl : source.posterRef),
+      backdropRef:
+        customBackdrop ??
+        (dynamicBackdrop ? artwork.backdropUrl : source.backdropRef),
       artworkExpiresAt: artwork.expiresAt,
+      posterArtworkExpiresAt: dynamicPoster ? artwork.expiresAt : null,
+      backdropArtworkExpiresAt: dynamicBackdrop ? artwork.expiresAt : null,
     };
   } catch {
     return {
-      posterRef: dynamicPoster ? null : source.posterRef,
-      backdropRef: dynamicBackdrop ? null : source.backdropRef,
+      posterRef: customPoster ?? (dynamicPoster ? null : source.posterRef),
+      backdropRef:
+        customBackdrop ?? (dynamicBackdrop ? null : source.backdropRef),
       artworkExpiresAt: null,
+      posterArtworkExpiresAt: null,
+      backdropArtworkExpiresAt: null,
     };
   }
 }

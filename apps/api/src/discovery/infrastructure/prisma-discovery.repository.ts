@@ -7,7 +7,10 @@ import {
   MUX_PLAYBACK_SIGNER,
   type MuxPlaybackSigner,
 } from '../../playback/domain/playback.ports.js';
-import { resolveCatalogueArtwork } from '../../catalogue/infrastructure/catalogue-artwork.mapper.js';
+import {
+  resolveCatalogueArtwork,
+  resolveEpisodeArtwork,
+} from '../../catalogue/infrastructure/catalogue-artwork.mapper.js';
 import { viewerTitleVisibility } from '../../catalogue/infrastructure/catalogue-visibility.js';
 import { resolvePlaybackAvailability } from '../../catalogue/domain/catalogue.models.js';
 import type {
@@ -22,6 +25,7 @@ import type {
   HomeDiscovery,
   ListInput,
   MyListItem,
+  ProfileEntryMovie,
   SaveProgressInput,
   SearchInput,
 } from '../domain/discovery.models.js';
@@ -40,14 +44,31 @@ const titleSelect = {
   backdropRef: true,
   playbackProvider: true,
   protectedPlaybackRef: true,
+  mediaIngestionJobs: {
+    where: {
+      state: 'READY',
+      muxAssetId: { not: null },
+      protectedPlaybackRef: { not: null },
+    },
+    select: { protectedPlaybackRef: true },
+  },
   licenceName: true,
   attributionText: true,
   rightsSourceUrl: true,
   availableFrom: true,
   availableUntil: true,
+  customArtwork: {
+    select: { type: true, publicRef: true },
+  },
   genres: {
     select: { genre: { select: { name: true, slug: true } } },
   },
+} satisfies Prisma.CatalogueTitleSelect;
+
+const profileEntryTitleSelect = {
+  ...titleSelect,
+  publishedAt: true,
+  createdAt: true,
 } satisfies Prisma.CatalogueTitleSelect;
 
 const episodeSelect = {
@@ -59,6 +80,16 @@ const episodeSelect = {
   artworkRef: true,
   availableFrom: true,
   availableUntil: true,
+  playbackProvider: true,
+  protectedPlaybackRef: true,
+  mediaIngestionJobs: {
+    where: {
+      state: 'READY',
+      muxAssetId: { not: null },
+      protectedPlaybackRef: { not: null },
+    },
+    select: { protectedPlaybackRef: true },
+  },
   season: { select: { seasonNumber: true } },
 } satisfies Prisma.CatalogueEpisodeSelect;
 
@@ -71,6 +102,32 @@ const progressSelect = {
   title: { select: titleSelect },
   episode: { select: episodeSelect },
 } satisfies Prisma.WatchProgressSelect;
+
+export function catalogueSearchTerms(query: string): string[] {
+  return query
+    .trim()
+    .split(/[\s_-]+/u)
+    .map((term) => term.trim())
+    .filter(Boolean);
+}
+
+export function catalogueSearchFilter(
+  query: string,
+): Prisma.CatalogueTitleWhereInput {
+  const terms = catalogueSearchTerms(query);
+  return {
+    AND: terms.map((term) => ({
+      OR: [
+        { title: { contains: term, mode: 'insensitive' } },
+        {
+          genres: {
+            some: { genre: { name: { contains: term, mode: 'insensitive' } } },
+          },
+        },
+      ],
+    })),
+  };
+}
 
 type TitleRow = Prisma.CatalogueTitleGetPayload<{ select: typeof titleSelect }>;
 type EpisodeRow = Prisma.CatalogueEpisodeGetPayload<{
@@ -90,6 +147,38 @@ function publicationWindow(now: Date) {
   };
 }
 
+/**
+ * Only films with an actual poster source qualify for Profile Entry. The
+ * custom-artwork branch is important: custom posters override legacy
+ * `posterRef` values at read time.
+ */
+export function profileEntryMovieVisibility(
+  now: Date,
+): Prisma.CatalogueTitleWhereInput {
+  return {
+    kind: 'MOVIE',
+    AND: [
+      viewerTitleVisibility(now),
+      {
+        OR: [
+          { posterRef: { not: '' } },
+          {
+            customArtwork: {
+              some: { type: 'POSTER', publicRef: { not: '' } },
+            },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+export const profileEntryMovieOrder: Prisma.CatalogueTitleOrderByWithRelationInput[] = [
+  { publishedAt: 'desc' },
+  { createdAt: 'desc' },
+  { id: 'desc' },
+];
+
 function mapTitle(
   row: TitleRow,
   signer: MuxPlaybackSigner,
@@ -99,9 +188,15 @@ function mapTitle(
   const genres = row.genres
     .map(({ genre }) => genre)
     .sort((left, right) => left.name.localeCompare(right.name));
-  const { playbackProvider, protectedPlaybackRef, ...title } = row;
+  const {
+    playbackProvider,
+    protectedPlaybackRef,
+    mediaIngestionJobs,
+    customArtwork,
+    ...title
+  } = row;
   const artwork = resolveCatalogueArtwork(
-    { ...title, playbackProvider, protectedPlaybackRef },
+    { ...title, playbackProvider, protectedPlaybackRef, customArtwork },
     signer,
     config,
     now,
@@ -109,17 +204,51 @@ function mapTitle(
   return {
     ...title,
     ...artwork,
-    playbackAvailable: resolvePlaybackAvailability(
-      playbackProvider,
-      protectedPlaybackRef,
-    ),
+    playbackAvailable:
+      resolvePlaybackAvailability(playbackProvider, protectedPlaybackRef) &&
+      mediaIngestionJobs.some(
+        (job) => job.protectedPlaybackRef === protectedPlaybackRef,
+      ),
     genres,
   };
 }
 
-function mapEpisode(row: EpisodeRow): CatalogueEpisodeSummary {
-  const { season, ...episode } = row;
-  return { ...episode, seasonNumber: season.seasonNumber, isAvailable: true };
+function mapEpisode(
+  row: EpisodeRow,
+  signer: MuxPlaybackSigner,
+  config: AppConfig,
+  now: Date,
+): CatalogueEpisodeSummary {
+  const {
+    season,
+    playbackProvider,
+    protectedPlaybackRef,
+    mediaIngestionJobs,
+    ...episode
+  } = row;
+  const playbackAvailable =
+    resolvePlaybackAvailability(playbackProvider, protectedPlaybackRef) &&
+    mediaIngestionJobs.some(
+      (job) => job.protectedPlaybackRef === protectedPlaybackRef,
+    );
+  const artwork = resolveEpisodeArtwork(
+    {
+      ...episode,
+      playbackProvider,
+      protectedPlaybackRef,
+      hasReadyMedia: playbackAvailable,
+    },
+    signer,
+    config,
+    now,
+  );
+  return {
+    ...episode,
+    ...artwork,
+    seasonNumber: season.seasonNumber,
+    isAvailable: true,
+    playbackAvailable,
+  };
 }
 
 function mapProgress(
@@ -131,12 +260,31 @@ function mapProgress(
   return {
     id: row.id,
     title: mapTitle(row.title, signer, config, now),
-    episode: row.episode ? mapEpisode(row.episode) : null,
+    episode: row.episode
+        ? mapEpisode(row.episode, signer, config, now)
+        : null,
     positionSeconds: row.positionSeconds,
     durationSeconds: row.durationSeconds,
     completed: row.completed,
     lastWatchedAt: row.lastWatchedAt,
   };
+}
+
+/**
+ * A Series is one continuing viewer journey on Home. Progress is still stored
+ * per episode (`episode:<id>`); this only chooses the most recently watched
+ * viewer-visible episode as the Series card target.
+ */
+export function collapseSeriesContinueWatching(
+  items: readonly ContinueWatchingItem[],
+): ContinueWatchingItem[] {
+  const seenSeries = new Set<string>();
+  return items.filter((item) => {
+    if (item.title.kind !== 'SERIES' || item.episode === null) return true;
+    if (seenSeries.has(item.title.id)) return false;
+    seenSeries.add(item.title.id);
+    return true;
+  });
 }
 
 @Injectable()
@@ -191,7 +339,10 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
         this.prisma.watchProgress.findMany({
           where: this.continueWatchingWhere(profile.id, now),
           orderBy: [{ lastWatchedAt: 'desc' }, { id: 'asc' }],
-          take: 10,
+          // Multiple episode rows can represent one Series journey. Fetch a
+          // small deterministic overage before collapsing those rows so Home
+          // still has room for other recent movies or Series.
+          take: 31,
           select: progressSelect,
         }),
       ]);
@@ -212,11 +363,30 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
       featured: featured
         ? mapTitle(featured, this.muxSigner, this.config, now)
         : null,
-      continueWatching: progress.map((row) =>
-        mapProgress(row, this.muxSigner, this.config, now),
-      ),
+      continueWatching: collapseSeriesContinueWatching(
+        progress.map((row) => mapProgress(row, this.muxSigner, this.config, now)),
+      ).slice(0, 10),
       rails,
     };
+  }
+
+  async profileEntryMovies(now: Date): Promise<readonly ProfileEntryMovie[]> {
+    // Fetch an intentional overage. A legacy dynamic artwork reference can
+    // still fail to resolve (for example while signing is unavailable), and
+    // that must not make a Series or an unusable Movie fill the top three.
+    const rows = await this.prisma.catalogueTitle.findMany({
+      where: profileEntryMovieVisibility(now),
+      orderBy: profileEntryMovieOrder,
+      take: 12,
+      select: profileEntryTitleSelect,
+    });
+    return rows
+      .map((row) => ({
+        ...mapTitle(row, this.muxSigner, this.config, now),
+        publishedAt: row.publishedAt!,
+      }))
+      .filter((movie) => movie.posterRef !== null)
+      .slice(0, 3);
   }
 
   async search(
@@ -225,7 +395,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
     const where: Prisma.CatalogueTitleWhereInput = {
       AND: [
         viewerTitleVisibility(input.now),
-        { title: { contains: input.query, mode: 'insensitive' } },
+        catalogueSearchFilter(input.query),
         ...(input.kind ? [{ kind: input.kind }] : []),
         ...(input.genre
           ? [{ genres: { some: { genre: { slug: input.genre } } } }]
@@ -341,6 +511,7 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
   ): Promise<DiscoveryPage<ContinueWatchingItem>> {
     const profile = await this.findProfile(input.firebaseUid);
     if (!profile) return { items: [], hasMore: false };
+    const rawLimit = input.limit * 3 + 1;
     const rows = await this.prisma.watchProgress.findMany({
       where: {
         AND: [
@@ -359,16 +530,18 @@ export class PrismaDiscoveryRepository implements DiscoveryRepository {
         ],
       },
       orderBy: [{ lastWatchedAt: 'desc' }, { id: 'asc' }],
-      take: input.limit + 1,
+      // A viewer may have progress for several episodes of one Series. Fetch
+      // a small deterministic overage so collapsing those rows still returns
+      // a useful page of distinct Series/movie journeys.
+      take: rawLimit,
       select: progressSelect,
     });
+    const items = collapseSeriesContinueWatching(
+      rows.map((row) => mapProgress(row, this.muxSigner, this.config, input.now)),
+    );
     return {
-      items: rows
-        .slice(0, input.limit)
-        .map((row) =>
-          mapProgress(row, this.muxSigner, this.config, input.now),
-        ),
-      hasMore: rows.length > input.limit,
+      items: items.slice(0, input.limit),
+      hasMore: items.length > input.limit || rows.length === rawLimit,
     };
   }
 

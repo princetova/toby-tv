@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/components/buttons/toby_primary_button.dart';
-import '../../../../design_system/tokens/app_colors.dart';
 import '../../../../design_system/tokens/app_spacing.dart';
 
 class CatalogueLoadingState extends StatelessWidget {
@@ -34,10 +34,10 @@ class CatalogueEmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.movie_filter_outlined,
             size: 62,
-            color: AppColors.muted,
+            color: context.tobyColors.secondaryText,
           ),
           const SizedBox(height: AppSpacing.medium),
           Text(
@@ -46,9 +46,9 @@ class CatalogueEmptyState extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: AppSpacing.small),
-          const Text(
+          Text(
             'Try another catalogue filter or check back later.',
-            style: TextStyle(color: AppColors.muted),
+            style: TextStyle(color: context.tobyColors.secondaryText),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: AppSpacing.large),
@@ -80,7 +80,7 @@ class CatalogueErrorState extends StatelessWidget {
             Icon(
               Icons.cloud_off_rounded,
               size: compact ? 44 : 62,
-              color: AppColors.muted,
+              color: context.tobyColors.secondaryText,
             ),
             const SizedBox(height: AppSpacing.medium),
             Text(
@@ -89,9 +89,9 @@ class CatalogueErrorState extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppSpacing.small),
-            const Text(
+            Text(
               'Check your connection and try again.',
-              style: TextStyle(color: AppColors.muted),
+              style: TextStyle(color: context.tobyColors.secondaryText),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppSpacing.large),
@@ -158,7 +158,7 @@ class _SkeletonBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: const Color(0xFF202534),
+      color: context.tobyColors.elevatedSurface,
       borderRadius: BorderRadius.circular(radius),
     ),
   );

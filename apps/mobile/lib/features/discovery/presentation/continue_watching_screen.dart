@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design_system/tokens/app_spacing.dart';
+import '../../../design_system/components/surfaces/toby_presentation.dart';
 import '../../catalogue/presentation/widgets/catalogue_artwork.dart';
 import '../application/discovery_controller.dart';
 import '../domain/discovery_models.dart';
@@ -14,33 +15,35 @@ class ContinueWatchingScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(continueWatchingControllerProvider);
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: const Text(
-          'Continue Watching',
-          style: TextStyle(fontWeight: FontWeight.w900),
-        ),
-      ),
-      body: CatalogueArtworkRefreshScope(
-        onRetry: () =>
-            ref.read(continueWatchingControllerProvider.notifier).retry(),
-        child: progress.when(
-          loading: () =>
-              const DiscoveryLoadingState(label: 'Loading your progress'),
-          error: (_, _) => DiscoveryMessageState(
-            title: 'Progress is offline',
-            message: 'Check your connection and try again.',
-            icon: Icons.cloud_off_rounded,
-            actionLabel: 'Retry',
-            onAction: () =>
-                ref.read(continueWatchingControllerProvider.notifier).retry(),
+    return TobyPresentation(
+      builder: (context) {
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text(
+              'Continue Watching',
+              style: TextStyle(fontWeight: FontWeight.w900),
+            ),
           ),
-          data: (state) => _content(context, ref, state),
-        ),
-      ),
+          body: CatalogueArtworkRefreshScope(
+            onRetry: () =>
+                ref.read(continueWatchingControllerProvider.notifier).retry(),
+            child: progress.when(
+              loading: () =>
+                  const DiscoveryLoadingState(label: 'Loading your progress'),
+              error: (_, _) => DiscoveryMessageState(
+                title: 'Progress is offline',
+                message: 'Check your connection and try again.',
+                icon: Icons.cloud_off_rounded,
+                actionLabel: 'Retry',
+                onAction: () => ref
+                    .read(continueWatchingControllerProvider.notifier)
+                    .retry(),
+              ),
+              data: (state) => _content(context, ref, state),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -75,7 +78,7 @@ class ContinueWatchingScreen extends ConsumerWidget {
                   : () => ref
                         .read(continueWatchingControllerProvider.notifier)
                         .loadMore(),
-              child: Text(state.isLoadingMore ? 'Loadingâ€¦' : 'More progress'),
+              child: Text(state.isLoadingMore ? 'Loading…' : 'More progress'),
             ),
           );
         }
@@ -85,6 +88,7 @@ class ContinueWatchingScreen extends ConsumerWidget {
           child: DiscoveryTitleTile(
             title: item.title,
             progress: item.fraction,
+            detail: _detail(item),
             wide: true,
             onTap: () => playDiscoveryTitle(
               context,
@@ -97,6 +101,12 @@ class ContinueWatchingScreen extends ConsumerWidget {
         );
       },
     );
+  }
+
+  String? _detail(ContinueWatchingItem item) {
+    final episode = item.episode;
+    if (episode == null) return null;
+    return 'S${episode.seasonNumber} E${episode.episodeNumber} · ${episode.title}';
   }
 
   Future<void> _confirmRemove(
@@ -122,9 +132,18 @@ class ContinueWatchingScreen extends ConsumerWidget {
       ),
     );
     if (confirmed == true) {
-      await ref
-          .read(continueWatchingControllerProvider.notifier)
-          .remove(item.id);
+      try {
+        await ref
+            .read(continueWatchingControllerProvider.notifier)
+            .remove(item.id);
+      } catch (_) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Couldn't remove this title. Try again."),
+          ),
+        );
+      }
     }
   }
 }

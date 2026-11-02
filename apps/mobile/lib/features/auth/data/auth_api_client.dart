@@ -24,6 +24,54 @@ class AuthApiClient {
   final http.Client client;
   final Uri _baseUri;
 
+  /// A protected API request should fail visibly rather than leave the sign-in
+  /// screen pending forever. Individual flows may provide clearer context for
+  /// this timeout, but they all share this transport boundary.
+  static const requestTimeout = Duration(seconds: 15);
+
+  Future<http.StreamedResponse> openEventStream(
+    String path, {
+    required String bearerToken,
+  }) async {
+    try {
+      final request = http.Request('GET', _baseUri.resolve(path));
+      request.headers.addAll({
+        'accept': 'text/event-stream',
+        'authorization': 'Bearer $bearerToken',
+        'cache-control': 'no-cache',
+      });
+      final response = await client
+          .send(request)
+          .timeout(requestTimeout);
+      if (response.statusCode != 200) {
+        final raw = await response.stream.bytesToString();
+        final decoded = raw.isEmpty
+            ? <String, dynamic>{}
+            : jsonDecode(raw) as Map<String, dynamic>;
+        throw _toApiException(decoded, response.statusCode);
+      }
+      return response;
+    } on AuthApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const AuthApiException(
+        code: 'NETWORK_TIMEOUT',
+        message:
+            'The realtime connection took too long. Check your connection.',
+      );
+    } on FormatException {
+      throw const AuthApiException(
+        code: 'INVALID_RESPONSE',
+        message: 'TOBY TV received an unexpected server response.',
+      );
+    } catch (_) {
+      throw const AuthApiException(
+        code: 'NETWORK_ERROR',
+        message: 'Unable to connect to TOBY TV realtime updates.',
+      );
+    }
+  }
+
   Future<Map<String, dynamic>> post(
     String path,
     Map<String, dynamic> body, {
@@ -41,7 +89,7 @@ class AuthApiClient {
             },
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(requestTimeout);
       onResponseStatus?.call(response.statusCode);
       final decoded = response.body.isEmpty
           ? <String, dynamic>{}
@@ -76,6 +124,7 @@ class AuthApiClient {
     String path, {
     required String bearerToken,
     Set<int> acceptedStatuses = const {200},
+    void Function(int statusCode)? onResponseStatus,
   }) async {
     try {
       final response = await client
@@ -83,7 +132,8 @@ class AuthApiClient {
             _baseUri.resolve(path),
             headers: {'authorization': 'Bearer $bearerToken'},
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(requestTimeout);
+      onResponseStatus?.call(response.statusCode);
       final decoded = response.body.isEmpty
           ? <String, dynamic>{}
           : jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
@@ -93,6 +143,12 @@ class AuthApiClient {
       return decoded;
     } on AuthApiException {
       rethrow;
+    } on http.ClientException {
+      throw const AuthApiException(
+        code: 'NETWORK_CONNECTION',
+        message:
+            'Unable to reach TOBY TV. Check your connection and try again.',
+      );
     } on TimeoutException {
       throw const AuthApiException(
         code: 'NETWORK_TIMEOUT',
@@ -124,7 +180,7 @@ class AuthApiClient {
             _baseUri.resolve(path),
             headers: {'authorization': 'Bearer $bearerToken'},
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(requestTimeout);
       final decoded = response.body.isEmpty
           ? <dynamic>[]
           : jsonDecode(utf8.decode(response.bodyBytes));
@@ -176,7 +232,7 @@ class AuthApiClient {
             },
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(requestTimeout);
       final decoded = response.body.isEmpty
           ? <String, dynamic>{}
           : jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
@@ -209,15 +265,20 @@ class AuthApiClient {
   Future<Map<String, dynamic>> delete(
     String path, {
     required String bearerToken,
+    Map<String, dynamic>? body,
     Set<int> acceptedStatuses = const {200},
   }) async {
     try {
       final response = await client
           .delete(
             _baseUri.resolve(path),
-            headers: {'authorization': 'Bearer $bearerToken'},
+            headers: {
+              'authorization': 'Bearer $bearerToken',
+              if (body != null) 'content-type': 'application/json',
+            },
+            body: body == null ? null : jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(requestTimeout);
       final decoded = response.body.isEmpty
           ? <String, dynamic>{}
           : jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
@@ -256,11 +317,13 @@ class AuthApiClient {
             error['message'] as String? ??
             'The request could not be completed.',
         details: error['details'] as List<dynamic>? ?? const [],
+        statusCode: statusCode,
       );
     }
     return AuthApiException(
       code: 'HTTP_$statusCode',
       message: 'The request could not be completed.',
+      statusCode: statusCode,
     );
   }
 

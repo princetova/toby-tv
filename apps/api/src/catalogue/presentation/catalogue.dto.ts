@@ -8,6 +8,7 @@ import {
   Max,
   MaxLength,
   Min,
+  IsUUID,
 } from 'class-validator';
 
 const lowerCase = ({ value }: { value: unknown }) =>
@@ -37,6 +38,11 @@ export class BrowseCatalogueDto {
   @IsString()
   @MaxLength(512)
   cursor?: string;
+}
+
+export class CatalogueTitleIdDto {
+  @IsUUID()
+  titleId!: string;
 }
 
 export class CatalogueSlugDto {

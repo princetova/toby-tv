@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../design_system/tokens/app_colors.dart';
+import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/tokens/app_radius.dart';
 import '../../../../design_system/tokens/app_spacing.dart';
 
@@ -24,9 +24,9 @@ class AuthIdentityRow extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
         decoration: BoxDecoration(
-          color: const Color(0xFF3A353B),
+          color: context.tobyColors.elevatedSurface,
           borderRadius: BorderRadius.circular(AppRadius.small),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          border: Border.all(color: context.tobyColors.outline),
         ),
         child: Row(
           children: [
@@ -36,8 +36,8 @@ class AuthIdentityRow extends StatelessWidget {
                 maxLines: 1,
                 softWrap: false,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: context.tobyColors.primaryText,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                   height: 1.25,
@@ -48,16 +48,16 @@ class AuthIdentityRow extends StatelessWidget {
             TextButton(
               onPressed: enabled ? onChange : null,
               style: TextButton.styleFrom(
-                foregroundColor: Colors.white,
-                disabledForegroundColor: AppColors.muted,
+                foregroundColor: Theme.of(context).colorScheme.primary,
+                disabledForegroundColor: context.tobyColors.secondaryText,
                 minimumSize: const Size(48, 44),
                 padding: const EdgeInsets.symmetric(horizontal: 8),
               ),
-              child: const Text(
+              child: Text(
                 'Change',
                 style: TextStyle(
                   decoration: TextDecoration.underline,
-                  decorationColor: Colors.white,
+                  decorationColor: Theme.of(context).colorScheme.primary,
                 ),
               ),
             ),

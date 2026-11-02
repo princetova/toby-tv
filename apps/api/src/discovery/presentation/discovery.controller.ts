@@ -36,6 +36,11 @@ export class DiscoveryController {
     return this.discoveryService.home(identity);
   }
 
+  @Get('catalogue/profile-entry/movies')
+  profileEntryMovies(@CurrentFirebaseUser() identity: FirebaseIdentity) {
+    return this.discoveryService.profileEntryMovies(identity);
+  }
+
   @Get('catalogue/search')
   search(
     @CurrentFirebaseUser() identity: FirebaseIdentity,

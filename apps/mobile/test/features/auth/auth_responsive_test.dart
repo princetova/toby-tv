@@ -32,56 +32,93 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
 
-      final screens = <Widget>[
-        AccountDetailsScreen(
-          draft: const CreateAccountDraft(),
-          onBack: (_) {},
-          onContinue: (_) {},
-        ),
-        FinishSignUpScreen(
-          draft: CreateAccountDraft(
-            firstName: 'A very long first name that remains readable',
-            lastName: 'A very long last name that remains readable',
-            birthday: DateTime(1995, 2, 18),
-            email: 'a-very-long-viewer-address-that-cannot-fit@example.com',
+      final screens = <({String name, Widget screen})>[
+        (
+          name: 'Account details',
+          screen: AccountDetailsScreen(
+            draft: const CreateAccountDraft(),
+            onBack: (_) {},
+            onContinue: (_) {},
           ),
-          onBack: (_) {},
-          onVerificationRequired: (_) {},
         ),
-        SignInEmailScreen(
-          onBack: () {},
-          onContinue: (_) {},
-          onCreateAccount: () {},
+        (
+          name: 'Finish sign up',
+          screen: FinishSignUpScreen(
+            draft: CreateAccountDraft(
+              firstName: 'A very long first name that remains readable',
+              lastName: 'A very long last name that remains readable',
+              birthday: DateTime(1995, 2, 18),
+              email: 'a-very-long-viewer-address-that-cannot-fit@example.com',
+            ),
+            onBack: (_) {},
+            onVerificationRequired: (_) {},
+          ),
         ),
-        SignInPasswordScreen(
-          email: 'viewer@example.com',
-          onSignedIn: () {},
-          onVerificationRequired: (_) {},
-          onChangeEmail: () {},
-          onForgotPassword: () {},
+        (
+          name: 'Sign in email',
+          screen: SignInEmailScreen(
+            onBack: () {},
+            onContinue: (_) {},
+            onCreateAccount: () {},
+          ),
         ),
-        VerifyEmailScreen(
-          email: 'viewer@example.com',
-          onVerified: () {},
-          onChangeEmail: () {},
+        (
+          name: 'Sign in password',
+          screen: SignInPasswordScreen(
+            email: 'viewer@example.com',
+            onSignedIn: () {},
+            onVerificationRequired: (_) {},
+            onAccountSetupRequired: (_) {},
+            onChangeEmail: () {},
+            onForgotPassword: () {},
+          ),
         ),
-        NotificationInvitationScreen(onBack: () {}, onContinue: () {}),
-        ProfileEducationScreen(onContinue: () {}),
-        PasswordRecoveryFlow(onBackToSignIn: () {}),
+        (
+          name: 'Verify email',
+          screen: VerifyEmailScreen(
+            email: 'viewer@example.com',
+            onVerified: () {},
+            onChangeEmail: () {},
+          ),
+        ),
+        (
+          name: 'Notification invitation',
+          screen: NotificationInvitationScreen(
+            onBack: () {},
+            onContinue: () {},
+          ),
+        ),
+        (
+          name: 'Profile education',
+          screen: ProfileEducationScreen(onContinue: () {}),
+        ),
+        (
+          name: 'Password recovery',
+          screen: PasswordRecoveryFlow(onBackToSignIn: () {}),
+        ),
       ];
 
-      for (final screen in screens) {
+      for (final candidate in screens) {
         await tester.pumpWidget(
-          _harness(screen, textScale: viewport.textScale),
+          _harness(candidate.screen, textScale: viewport.textScale),
         );
         await tester.pump();
-        expect(tester.takeException(), isNull);
+        final beforeScrollError = tester.takeException();
+        expect(
+          beforeScrollError,
+          isNull,
+          reason: '${candidate.name} overflowed before scrolling.',
+        );
 
         final scrollable = find.byType(SingleChildScrollView);
         expect(scrollable, findsOneWidget);
         await tester.drag(scrollable, const Offset(0, -240));
         await tester.pump();
-        expect(tester.takeException(), isNull);
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: '${candidate.name} overflowed after scrolling.',
+        );
       }
     });
   }

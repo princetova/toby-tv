@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
@@ -80,10 +81,10 @@ class _NotificationInvitationScreenState
             ),
           ),
           const SizedBox(height: AppSpacing.extraLarge),
-          const Text(
+          Text(
             'Turn on notifications?',
             style: TextStyle(
-              color: Colors.white,
+              color: context.tobyColors.primaryText,
               fontSize: 38,
               fontWeight: FontWeight.w700,
               height: 1.06,
@@ -91,9 +92,13 @@ class _NotificationInvitationScreenState
             ),
           ),
           const SizedBox(height: AppSpacing.large),
-          const Text(
+          Text(
             'Don’t miss new releases, episodes and important account activity. Get useful watchlist reminders and recommendations.',
-            style: TextStyle(color: Colors.white, fontSize: 19, height: 1.45),
+            style: TextStyle(
+              color: context.tobyColors.primaryText,
+              fontSize: 19,
+              height: 1.45,
+            ),
           ),
           if (_error case final error?) ...[
             const SizedBox(height: AppSpacing.medium),
@@ -101,7 +106,7 @@ class _NotificationInvitationScreenState
               liveRegion: true,
               child: Text(
                 error,
-                style: const TextStyle(color: AppColors.error, height: 1.35),
+                style: TextStyle(color: context.tobyColors.error, height: 1.35),
               ),
             ),
           ],
@@ -118,9 +123,9 @@ class _NotificationInvitationScreenState
             key: const ValueKey('notification-not-now'),
             onPressed: _isRequesting ? null : widget.onContinue,
             style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.white,
+              foregroundColor: context.tobyColors.primaryText,
               minimumSize: const Size(double.infinity, 54),
-              side: const BorderSide(color: Colors.white),
+              side: BorderSide(color: context.tobyColors.outline),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
               ),

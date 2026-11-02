@@ -6,6 +6,7 @@ import type {
   HomeDiscovery,
   ListInput,
   MyListItem,
+  ProfileEntryMovie,
   SaveProgressInput,
   SearchInput,
 } from './discovery.models.js';
@@ -14,6 +15,7 @@ export const DISCOVERY_REPOSITORY = Symbol('DISCOVERY_REPOSITORY');
 
 export interface DiscoveryRepository {
   home(firebaseUid: string, now: Date): Promise<HomeDiscovery>;
+  profileEntryMovies(now: Date): Promise<readonly ProfileEntryMovie[]>;
   search(input: SearchInput): Promise<DiscoveryPage<CatalogueSummary>>;
   listMyList(input: ListInput): Promise<DiscoveryPage<MyListItem>>;
   addMyList(input: AddMyListInput): Promise<MyListItem | null>;

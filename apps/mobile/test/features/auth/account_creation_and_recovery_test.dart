@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -173,6 +175,7 @@ void main() {
     await tester.tap(find.text('Turn on notifications'));
     expect(continued, 1);
 
+    await tester.ensureVisible(find.text('Not now'));
     await tester.tap(find.text('Not now'));
     expect(continued, 2);
   });
@@ -240,6 +243,36 @@ void main() {
     expect(find.text('Check your email'), findsOneWidget);
     expect(find.textContaining('verification code'), findsNothing);
   });
+
+  testWidgets(
+    'password recovery blocks duplicate sends and recovers on error',
+    (tester) async {
+      final controller = _PendingResetController();
+      await tester.pumpWidget(
+        _harness(
+          PasswordRecoveryFlow(onBackToSignIn: () {}),
+          controller: controller,
+        ),
+      );
+      await _enter(tester, 'recovery-email', 'viewer@example.com');
+
+      await tester.tap(find.text('Send reset email'));
+      await tester.tap(find.text('Send reset email'));
+      await tester.pump();
+
+      expect(controller.resetRequests, 1);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      controller.completeWithFailure();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Password reset could not be started. Try again.'),
+        findsOneWidget,
+      );
+      expect(find.text('Send reset email'), findsOneWidget);
+    },
+  );
 }
 
 Widget _harness(Widget child, {AuthController? controller}) {
@@ -292,4 +325,28 @@ class _RegistrationController extends AuthController {
     resetEmail = email;
     return true;
   }
+}
+
+class _PendingResetController extends _RegistrationController {
+  final _result = Completer<bool>();
+  var resetRequests = 0;
+
+  @override
+  Future<bool> sendPasswordResetEmail(String email) async {
+    resetRequests++;
+    resetEmail = email;
+    final sent = await _result.future;
+    if (!sent) {
+      state = AsyncError(
+        const AuthApiException(
+          code: 'NETWORK_ERROR',
+          message: 'Password reset could not be started. Try again.',
+        ),
+        StackTrace.current,
+      );
+    }
+    return sent;
+  }
+
+  void completeWithFailure() => _result.complete(false);
 }

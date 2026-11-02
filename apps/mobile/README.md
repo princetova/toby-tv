@@ -42,6 +42,21 @@ Launch the development preview:
 flutter run -d chrome --web-port 5000
 ```
 
+From VS Code, select the **TOBY TV Web** launch configuration and choose
+**Run Without Debugging**. Start the NestJS API on port `3000` first; the
+configuration launches Chrome on port `5000` and points Flutter at the local
+API under `http://localhost:3000/api/v1/`.
+
+For a hosted or non-local preview, provide the API origin explicitly. The
+value is compiled into the Flutter build and must be an HTTPS URL outside a
+local development machine; never put credentials or Firebase/Mux secrets in
+`--dart-define` values.
+
+```text
+flutter run -d chrome --web-port 5000 --dart-define=API_BASE_URL=https://api.example.invalid/api/v1/
+flutter build web --release --dart-define=API_BASE_URL=https://api.example.invalid/api/v1/
+```
+
 The development API defaults to `http://localhost:3000/api/v1` in Chrome.
 Playback requests a fresh temporary Mux session from NestJS immediately before
 the player opens; Flutter does not construct or persist signed playback URLs.
@@ -110,6 +125,11 @@ flutter analyze
   history are not claimed.
 - Catalogue artwork slots consume fully resolved HTTPS references returned by
   NestJS and remain independent of the eventual storage or CDN provider.
+- Title Operations supports first-class custom poster and backdrop management
+  for `SUPER_ADMIN` and `CONTENT_ADMIN`. Flutter selects and previews JPEG, PNG,
+  or WebP files, uploads with short-lived server-issued authorization, and never
+  receives object-storage credentials. Recommended sizes are 2:3 poster and
+  16:9 backdrop.
 - Missing, invalid or failed artwork references use a neutral branded fallback;
   media upload and production artwork management remain future work.
 - Public CC-licensed Mux HLS demo playback and profile-scoped progress are
@@ -117,5 +137,7 @@ flutter analyze
   deferred to v0.7.
 - The backend currently contains authentication, single-profile, catalogue,
   discovery and health modules.
-- The admin-dashboard application does not exist yet.
+- The Admin dashboard and secure title operations are implemented; custom
+  artwork upload remains unavailable until the documented object-storage bucket
+  is provisioned and configured.
 - Production deployment, signing, monitoring, and release configuration are not included.

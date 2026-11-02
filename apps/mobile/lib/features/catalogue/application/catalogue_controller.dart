@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_controller.dart';
@@ -96,7 +98,7 @@ class CatalogueController extends AsyncNotifier<CatalogueState> {
       );
       state = AsyncData(
         current.copyWith(
-          items: [...current.items, ...page.items],
+          items: _mergeUniqueTitles(current.items, page.items),
           genres: page.genres,
           nextCursor: page.nextCursor,
           clearCursor: page.nextCursor == null,
@@ -123,34 +125,110 @@ class CatalogueController extends AsyncNotifier<CatalogueState> {
   }
 }
 
+List<CatalogueTitle> _mergeUniqueTitles(
+  List<CatalogueTitle> current,
+  List<CatalogueTitle> incoming,
+) {
+  final ids = current.map((title) => title.id).toSet();
+  return List.unmodifiable([
+    ...current,
+    ...incoming.where((title) => ids.add(title.id)),
+  ]);
+}
+
+final catalogueDetailRetentionDurationProvider = Provider<Duration>(
+  (_) => const Duration(minutes: 2),
+);
+
 final movieDetailsProvider = FutureProvider.autoDispose
-    .family<CatalogueTitle, String>(
-      (ref, slug) => ref.watch(catalogueRepositoryProvider).movie(slug),
-    );
+    .family<CatalogueTitle, String>((ref, slug) {
+      final repository = ref.watch(catalogueRepositoryProvider);
+      return _loadRetained(ref, () => repository.movie(slug));
+    });
 
 final seriesDetailsProvider = FutureProvider.autoDispose
-    .family<CatalogueTitle, String>(
-      (ref, slug) => ref.watch(catalogueRepositoryProvider).series(slug),
-    );
+    .family<CatalogueTitle, String>((ref, slug) {
+      final repository = ref.watch(catalogueRepositoryProvider);
+      return _loadRetained(ref, () => repository.series(slug));
+    });
 
 final seriesSeasonsProvider = FutureProvider.autoDispose
-    .family<List<CatalogueSeason>, String>(
-      (ref, slug) => ref.watch(catalogueRepositoryProvider).seasons(slug),
-    );
+    .family<List<CatalogueSeason>, String>((ref, slug) {
+      final repository = ref.watch(catalogueRepositoryProvider);
+      return _loadRetained(ref, () => repository.seasons(slug));
+    });
 
 typedef SeasonRequest = ({String slug, int seasonNumber});
 typedef EpisodeRequest = ({String slug, int seasonNumber, int episodeNumber});
 
 final seasonEpisodesProvider = FutureProvider.autoDispose
-    .family<List<CatalogueEpisode>, SeasonRequest>(
-      (ref, request) => ref
-          .watch(catalogueRepositoryProvider)
-          .episodes(request.slug, request.seasonNumber),
-    );
+    .family<List<CatalogueEpisode>, SeasonRequest>((ref, request) {
+      final repository = ref.watch(catalogueRepositoryProvider);
+      return _loadRetained(
+        ref,
+        () => repository.episodes(request.slug, request.seasonNumber),
+      );
+    });
 
 final episodeDetailsProvider = FutureProvider.autoDispose
-    .family<CatalogueEpisode, EpisodeRequest>(
-      (ref, request) => ref
-          .watch(catalogueRepositoryProvider)
-          .episode(request.slug, request.seasonNumber, request.episodeNumber),
+    .family<CatalogueEpisode, EpisodeRequest>((ref, request) {
+      final repository = ref.watch(catalogueRepositoryProvider);
+      return _loadRetained(
+        ref,
+        () => repository.episode(
+          request.slug,
+          request.seasonNumber,
+          request.episodeNumber,
+        ),
+      );
+    });
+
+final seriesSelectedSeasonProvider = NotifierProvider.autoDispose
+    .family<SeriesSelectedSeasonController, int?, String>(
+      SeriesSelectedSeasonController.new,
     );
+
+class SeriesSelectedSeasonController extends Notifier<int?> {
+  SeriesSelectedSeasonController(this.slug);
+
+  final String slug;
+
+  @override
+  int? build() {
+    _retain(ref);
+    return null;
+  }
+
+  void select(int seasonNumber) => state = seasonNumber;
+}
+
+Future<T> _loadRetained<T>(Ref ref, Future<T> Function() load) async {
+  final link = _retain(ref);
+  try {
+    return await load();
+  } catch (_) {
+    link();
+    rethrow;
+  }
+}
+
+void Function() _retain(Ref ref) {
+  final link = ref.keepAlive();
+  final duration = ref.read(catalogueDetailRetentionDurationProvider);
+  Timer? expiry;
+
+  ref.onCancel(() {
+    expiry?.cancel();
+    if (duration == Duration.zero) {
+      link.close();
+      return;
+    }
+    expiry = Timer(duration, link.close);
+  });
+  ref.onResume(() {
+    expiry?.cancel();
+    expiry = null;
+  });
+  ref.onDispose(() => expiry?.cancel());
+  return link.close;
+}

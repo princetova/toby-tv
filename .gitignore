@@ -29,7 +29,8 @@ apps/api/src/generated/
 
 # Editors and IDEs
 .idea/
-.vscode/
+.vscode/*
+!.vscode/launch.json
 *.iml
 *.swp
 *.swo
@@ -62,3 +63,22 @@ secrets/
 *.key
 *.p12
 *.pfx
+
+# Local package and Codex artifact caches
+/.pnpm-store/
+/.codex-artifact-work/
+
+# Generated and exported local artifacts
+/output/
+/outputs/
+
+# Local development tools and settings
+/cloudflared.exe
+/apps/mobile/devtools_options.yaml
+
+# Local reference recordings
+/apps/mobile/assets/branding/Screenrecorder-*.mp4
+/apps/mobile/assets/video/From Klickpin.com-*.mp4
+
+# Root-level backup patches
+/*.patch

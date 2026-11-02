@@ -83,37 +83,71 @@ class CatalogueArtwork extends StatelessWidget {
       ],
     );
 
-    final artwork = uri == null
-        ? fallbackFrame(loading: false)
-        : Image.network(
-            uri.toString(),
-            key: ValueKey('catalogue-artwork-network-${uri.toString()}'),
-            fit: BoxFit.cover,
-            alignment: alignment,
-            filterQuality: FilterQuality.high,
-            gaplessPlayback: true,
-            loadingBuilder: (context, child, progress) =>
-                progress == null ? child : fallbackFrame(loading: true),
-            errorBuilder: (_, _, _) => fallbackFrame(loading: false),
-          );
-
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          artwork,
-          if (cropIndex != 0)
-            IgnorePointer(
-              child: ColoredBox(
-                color: palette[(cropIndex.abs() + 1) % palette.length]
-                    .withValues(alpha: 0.06),
-              ),
-            ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final decodeSize = catalogueArtworkDecodeSize(
+            constraints,
+            MediaQuery.devicePixelRatioOf(context),
+          );
+          final artwork = uri == null
+              ? fallbackFrame(loading: false)
+              : Image.network(
+                  uri.toString(),
+                  key: ValueKey('catalogue-artwork-network-${uri.toString()}'),
+                  fit: BoxFit.cover,
+                  alignment: alignment,
+                  filterQuality: FilterQuality.high,
+                  gaplessPlayback: true,
+                  cacheWidth: decodeSize.width,
+                  cacheHeight: decodeSize.height,
+                  loadingBuilder: (context, child, progress) =>
+                      progress == null ? child : fallbackFrame(loading: true),
+                  errorBuilder: (_, _, _) => fallbackFrame(loading: false),
+                );
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              artwork,
+              if (cropIndex != 0)
+                IgnorePointer(
+                  child: ColoredBox(
+                    color: palette[(cropIndex.abs() + 1) % palette.length]
+                        .withValues(alpha: 0.06),
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
+}
+
+({int? width, int? height}) catalogueArtworkDecodeSize(
+  BoxConstraints constraints,
+  double devicePixelRatio,
+) {
+  const maximumDecodeDimension = 2048;
+  final safeRatio = devicePixelRatio.isFinite && devicePixelRatio > 0
+      ? devicePixelRatio
+      : 1.0;
+
+  int? pixelsFor(double value) {
+    if (!value.isFinite || value <= 0) return null;
+    return (value * safeRatio).ceil().clamp(1, maximumDecodeDimension);
+  }
+
+  if (constraints.hasBoundedWidth) {
+    return (width: pixelsFor(constraints.maxWidth), height: null);
+  }
+
+  if (constraints.hasBoundedHeight) {
+    return (width: null, height: pixelsFor(constraints.maxHeight));
+  }
+
+  return (width: null, height: null);
 }
 
 class CatalogueArtworkRefreshScope extends InheritedWidget {

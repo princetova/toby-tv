@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/components/branding/toby_wordmark.dart';
-import '../../../../design_system/tokens/app_colors.dart';
 import '../../../../design_system/tokens/app_spacing.dart';
 
 enum AuthScaffoldLayout { card, plain }
@@ -26,9 +26,12 @@ class AuthScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: Theme.of(context).brightness == Brightness.dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
       child: Scaffold(
-        backgroundColor: Colors.black,
+        key: const ValueKey('auth-theme-surface'),
+        backgroundColor: context.tobyColors.pageBackground,
         body: Stack(
           fit: StackFit.expand,
           children: [
@@ -60,18 +63,36 @@ class _AuthGradient extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const DecoratedBox(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = context.tobyColors;
+    return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color(0xFF1379DE),
-            Color(0xFF2C2B72),
-            Color(0xFF1B111C),
-            Colors.black,
-          ],
-          stops: [0, 0.20, 0.52, 0.82],
+        gradient: RadialGradient(
+          center: const Alignment(-0.2, -0.72),
+          radius: 1.08,
+          colors: isDark
+              ? [
+                  Color.alphaBlend(
+                    const Color(0xFF0A7BCC).withValues(alpha: 0.28),
+                    colors.pageBackground,
+                  ),
+                  Color.alphaBlend(
+                    const Color(0xFF123A66).withValues(alpha: 0.18),
+                    colors.pageBackground,
+                  ),
+                  colors.pageBackground,
+                ]
+              : [
+                  Color.alphaBlend(
+                    Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: 0.16),
+                    colors.pageBackground,
+                  ),
+                  colors.pageBackground,
+                  colors.pageBackground,
+                ],
+          stops: const [0, 0.44, 1],
         ),
       ),
     );
@@ -106,7 +127,7 @@ class _PlainAuthContent extends StatelessWidget {
           child: Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxWidth: AppSpacing.contentMaxWidth,
+                maxWidth: 520,
                 minHeight:
                     (constraints.maxHeight -
                             AppSpacing.small -
@@ -123,8 +144,8 @@ class _PlainAuthContent extends StatelessWidget {
                       header: true,
                       child: Text(
                         title,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: context.tobyColors.primaryText,
                           fontSize: 30,
                           fontWeight: FontWeight.w800,
                           height: 1.12,
@@ -136,8 +157,8 @@ class _PlainAuthContent extends StatelessWidget {
                       const SizedBox(height: AppSpacing.small),
                       Text(
                         subtitle,
-                        style: const TextStyle(
-                          color: AppColors.muted,
+                        style: TextStyle(
+                          color: context.tobyColors.secondaryText,
                           fontSize: 16,
                           height: 1.4,
                         ),
@@ -185,23 +206,16 @@ class _CardAuthContent extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _AuthHeader(onBack: onBack),
-              const SizedBox(height: 54),
+              const SizedBox(height: 40),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(24, 30, 24, 32),
+                padding: const EdgeInsets.fromLTRB(24, 28, 24, 30),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF05070B),
-                  borderRadius: BorderRadius.circular(28),
+                  color: context.tobyColors.layeredSurface,
+                  borderRadius: BorderRadius.circular(18),
                   border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.10),
+                    color: context.tobyColors.outline.withValues(alpha: 0.72),
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.brandBlue.withValues(alpha: 0.2),
-                      blurRadius: 34,
-                      offset: const Offset(0, -6),
-                    ),
-                  ],
                 ),
                 child: Material(
                   type: MaterialType.transparency,
@@ -213,8 +227,8 @@ class _CardAuthContent extends StatelessWidget {
                           header: true,
                           child: Text(
                             title,
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: context.tobyColors.primaryText,
                               fontSize: 30,
                               fontWeight: FontWeight.w800,
                               height: 1.12,
@@ -225,8 +239,8 @@ class _CardAuthContent extends StatelessWidget {
                         const SizedBox(height: 10),
                         Text(
                           subtitle,
-                          style: const TextStyle(
-                            color: AppColors.muted,
+                          style: TextStyle(
+                            color: context.tobyColors.secondaryText,
                             fontSize: 16,
                             height: 1.45,
                           ),
@@ -266,17 +280,15 @@ class _AuthHeader extends StatelessWidget {
                     onPressed: onBack,
                     padding: EdgeInsets.zero,
                     alignment: Alignment.centerLeft,
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.arrow_back_ios_new_rounded,
-                      color: Colors.white,
+                      color: context.tobyColors.primaryText,
                       size: 24,
                     ),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.small),
-                // The source PNG includes transparent padding; this renders a
-                // visible wordmark approximately 96 logical pixels wide.
-                const TobyWordmark(width: 128, color: Color(0xFF13A8FF)),
+                const TobyMonogram(size: 54),
               ],
             )
           : Row(
@@ -297,13 +309,11 @@ class _AuthHeader extends StatelessWidget {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.55),
+                        color: context.tobyColors.glassSurface,
                         borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: context.tobyColors.outline),
                       ),
-                      child: const TobyWordmark(
-                        width: 92,
-                        alignment: Alignment.center,
-                      ),
+                      child: const TobyMonogram(size: 44),
                     ),
                   ),
                 ),

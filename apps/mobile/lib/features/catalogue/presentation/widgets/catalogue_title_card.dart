@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../../design_system/tokens/app_colors.dart';
+import '../../../../app/theme/app_theme.dart';
+import '../../../../design_system/tokens/app_radius.dart';
 import '../../domain/catalogue_models.dart';
 import 'catalogue_artwork.dart';
 
@@ -20,7 +21,7 @@ class CatalogueTitleCard extends StatelessWidget {
     label: '${title.title}, ${title.kind.label}, ${title.releaseYear}',
     child: InkWell(
       key: ValueKey('catalogue-title-${title.slug}'),
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(AppRadius.medium),
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -30,9 +31,9 @@ class CatalogueTitleCard extends StatelessWidget {
               width: double.infinity,
               child: CatalogueArtwork(
                 reference: title.posterRef,
-                expiresAt: title.artworkExpiresAt,
+                expiresAt: title.posterArtworkExpiresAt,
                 variant: CatalogueArtworkVariant.poster,
-                borderRadius: 18,
+                borderRadius: AppRadius.medium,
               ),
             ),
           ),
@@ -41,14 +42,16 @@ class CatalogueTitleCard extends StatelessWidget {
             title.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            style: Theme.of(context).textTheme.titleSmall,
           ),
           const SizedBox(height: 3),
           Text(
             '${title.releaseYear}  •  ${title.kind == CatalogueKind.movie ? '${title.runtimeMinutes ?? 0} min' : 'Series'}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: context.tobyColors.secondaryText,
+            ),
           ),
         ],
       ),

@@ -4,17 +4,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../design_system/tokens/app_colors.dart';
-import '../splash_assets.dart';
 import '../splash_timeline.dart';
-import 'widgets/splash_brush_sequence.dart';
-import 'widgets/splash_diamond_reveal.dart';
-import 'widgets/splash_glowing_tile.dart';
-import 'widgets/splash_wordmark.dart';
+import 'widgets/blue_aperture_splash.dart';
 
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({required this.onCompleted, super.key});
+  const SplashScreen({
+    required this.onCompleted,
+    this.testOnlyContent,
+    this.testOnlyDisableTimeline = false,
+    super.key,
+  });
 
   final VoidCallback onCompleted;
+
+  /// Lets bounded tests prove that navigation is owned by the root rather than
+  /// by any presentation child. Application code never supplies this.
+  @visibleForTesting
+  final Widget? testOnlyContent;
+
+  /// Leaves the root controller idle so tests can exercise the failsafe timer.
+  @visibleForTesting
+  final bool testOnlyDisableTimeline;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -23,42 +33,41 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  late final Animation<double> _timeline;
 
   bool _hasStarted = false;
-  bool _hasCompleted = false;
+  bool _navigationRequested = false;
   bool _reducedMotion = false;
+  Timer? _navigationFailsafe;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: SplashTimeline.totalDuration,
+      duration: SplashTimeline.studioIdentDuration,
     )..addStatusListener(_handleAnimationStatus);
-    _timeline = Tween<double>(
-      begin: 0,
-      end: 1,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.linear));
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_hasStarted) {
-      return;
-    }
+    if (_hasStarted) return;
 
     _hasStarted = true;
     _reducedMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     _controller.duration = _reducedMotion
-        ? SplashTimeline.reducedMotionDuration
-        : SplashTimeline.totalDuration;
-    unawaited(_prepareAssetsAndStart());
+        ? SplashTimeline.reducedMotionIdentDuration
+        : SplashTimeline.studioIdentDuration;
+    _navigationFailsafe = Timer(
+      SplashTimeline.failsafeDurationFor(reducedMotion: _reducedMotion),
+      _requestNavigation,
+    );
+    if (!widget.testOnlyDisableTimeline) _controller.forward();
   }
 
   @override
   void dispose() {
+    _navigationFailsafe?.cancel();
     _controller
       ..removeStatusListener(_handleAnimationStatus)
       ..dispose();
@@ -66,34 +75,14 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   void _handleAnimationStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed) {
-      _completeOnce();
-    }
+    if (status == AnimationStatus.completed) _requestNavigation();
   }
 
-  void _completeOnce() {
-    if (_hasCompleted || !mounted) {
-      return;
-    }
-
-    _hasCompleted = true;
+  void _requestNavigation() {
+    if (_navigationRequested || !mounted) return;
+    _navigationRequested = true;
+    _navigationFailsafe?.cancel();
     widget.onCompleted();
-  }
-
-  Future<void> _prepareAssetsAndStart() async {
-    final assets = _reducedMotion
-        ? const [SplashAssets.wordmark]
-        : SplashAssets.all;
-
-    try {
-      await Future.wait<void>(
-        assets.map((asset) => precacheImage(AssetImage(asset), context)),
-      );
-    } finally {
-      if (mounted) {
-        _controller.forward();
-      }
-    }
   }
 
   @override
@@ -104,80 +93,23 @@ class _SplashScreenState extends State<SplashScreen>
         statusBarIconBrightness: Brightness.light,
         statusBarBrightness: Brightness.dark,
         systemNavigationBarColor: AppColors.splashBackground,
+        systemNavigationBarDividerColor: AppColors.splashBackground,
         systemNavigationBarIconBrightness: Brightness.light,
+        systemNavigationBarContrastEnforced: false,
       ),
       child: Scaffold(
         backgroundColor: AppColors.splashBackground,
         body: Semantics(
           container: true,
           label: 'TOBY TV splash screen',
-          child: AnimatedBuilder(
-            animation: _timeline,
-            builder: (context, child) {
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  final viewport = Size(
-                    constraints.maxWidth,
-                    constraints.maxHeight,
-                  );
-
-                  if (_reducedMotion) {
-                    return _ReducedMotionSplash(viewport: viewport);
-                  }
-
-                  return Stack(
-                    key: const ValueKey('splash-screen'),
-                    fit: StackFit.expand,
-                    clipBehavior: Clip.none,
-                    children: [
-                      const ColoredBox(color: AppColors.splashBackground),
-                      SplashGlowingTile(
-                        timelineValue: _timeline.value,
-                        viewport: viewport,
-                      ),
-                      SplashBrushSequence(
-                        timelineValue: _timeline.value,
-                        viewport: viewport,
-                      ),
-                      SplashWordmark(
-                        timelineValue: _timeline.value,
-                        viewport: viewport,
-                      ),
-                      SplashDiamondReveal(
-                        timelineValue: _timeline.value,
-                        viewport: viewport,
-                      ),
-                    ],
-                  );
-                },
-              );
-            },
-          ),
+          child:
+              widget.testOnlyContent ??
+              BlueApertureSplash(
+                timeline: _controller,
+                reducedMotion: _reducedMotion,
+              ),
         ),
       ),
-    );
-  }
-}
-
-class _ReducedMotionSplash extends StatelessWidget {
-  const _ReducedMotionSplash({required this.viewport});
-
-  final Size viewport;
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      key: const ValueKey('splash-screen-reduced-motion'),
-      fit: StackFit.expand,
-      clipBehavior: Clip.none,
-      children: [
-        const ColoredBox(color: AppColors.splashBackground),
-        SplashWordmark(
-          timelineValue: 1,
-          viewport: viewport,
-          reducedMotion: true,
-        ),
-      ],
     );
   }
 }

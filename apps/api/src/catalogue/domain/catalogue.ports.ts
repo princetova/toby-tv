@@ -4,6 +4,7 @@ import type {
   CatalogueEpisodeSummary,
   CatalogueSeasonSummary,
   CatalogueSummary,
+  ComingSoonTitle,
 } from './catalogue.models.js';
 
 export const CATALOGUE_REPOSITORY = Symbol('CATALOGUE_REPOSITORY');
@@ -27,4 +28,13 @@ export interface CatalogueRepository {
     episodeNumber: number,
     now: Date,
   ): Promise<CatalogueEpisodeSummary | null>;
+  comingSoon(
+    firebaseUid: string,
+    now: Date,
+  ): Promise<readonly ComingSoonTitle[]>;
+  setComingSoonReminder(
+    firebaseUid: string,
+    titleId: string,
+    enabled: boolean,
+  ): Promise<boolean>;
 }

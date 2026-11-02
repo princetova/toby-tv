@@ -1,8 +1,10 @@
 import {
   Controller,
+  Delete,
   Get,
   Param,
   Query,
+  Post,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
@@ -15,6 +17,7 @@ import { CatalogueService } from '../application/catalogue.service.js';
 import {
   BrowseCatalogueDto,
   CatalogueEpisodeDto,
+  CatalogueTitleIdDto,
   CatalogueSeasonDto,
   CatalogueSlugDto,
 } from './catalogue.dto.js';
@@ -31,6 +34,35 @@ export class CatalogueController {
     @Query() query: BrowseCatalogueDto,
   ) {
     return this.catalogueService.browse(identity, query);
+  }
+
+  @Get('coming-soon')
+  comingSoon(@CurrentFirebaseUser() identity: FirebaseIdentity) {
+    return this.catalogueService.comingSoon(identity);
+  }
+
+  @Post('coming-soon/:titleId/reminder')
+  addComingSoonReminder(
+    @CurrentFirebaseUser() identity: FirebaseIdentity,
+    @Param() params: CatalogueTitleIdDto,
+  ) {
+    return this.catalogueService.setComingSoonReminder(
+      identity,
+      params.titleId,
+      true,
+    );
+  }
+
+  @Delete('coming-soon/:titleId/reminder')
+  removeComingSoonReminder(
+    @CurrentFirebaseUser() identity: FirebaseIdentity,
+    @Param() params: CatalogueTitleIdDto,
+  ) {
+    return this.catalogueService.setComingSoonReminder(
+      identity,
+      params.titleId,
+      false,
+    );
   }
 
   @Get('movies/:slug')

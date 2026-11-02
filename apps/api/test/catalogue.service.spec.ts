@@ -9,6 +9,7 @@ import {
   type CatalogueEpisodeSummary,
   type CatalogueSeasonSummary,
   type CatalogueSummary,
+  type ComingSoonTitle,
   type PublicationWindow,
 } from '../src/catalogue/domain/catalogue.models.js';
 import type { CatalogueRepository } from '../src/catalogue/domain/catalogue.ports.js';
@@ -49,6 +50,8 @@ function title(
     posterRef: null,
     backdropRef: null,
     artworkExpiresAt: null,
+    posterArtworkExpiresAt: null,
+    backdropArtworkExpiresAt: null,
     playbackAvailable: false,
     licenceName: null,
     attributionText: null,
@@ -68,6 +71,7 @@ class MemoryCatalogueRepository implements CatalogueRepository {
     readonly titles: readonly FixtureTitle[],
     readonly seasons: readonly CatalogueSeasonSummary[] = [],
     readonly episodes: readonly CatalogueEpisodeSummary[] = [],
+    readonly upcoming: readonly ComingSoonTitle[] = [],
   ) {}
 
   async browse(input: CatalogueBrowseInput) {
@@ -151,6 +155,21 @@ class MemoryCatalogueRepository implements CatalogueRepository {
     const episodes = await this.findEpisodes(seriesSlug, seasonNumber, now);
     return episodes?.find((item) => item.episodeNumber === episodeNumber) ?? null;
   }
+
+  async comingSoon(
+    _firebaseUid: string,
+    _now: Date,
+  ): Promise<readonly ComingSoonTitle[]> {
+    return this.upcoming;
+  }
+
+  async setComingSoonReminder(
+    _firebaseUid: string,
+    _titleId: string,
+    _enabled: boolean,
+  ): Promise<boolean> {
+    return true;
+  }
 }
 
 const series = title(
@@ -185,6 +204,7 @@ const episodes: CatalogueEpisodeSummary[] = [2, 1].map((episodeNumber) => ({
   synopsis: 'Fictional episode synopsis.',
   runtimeMinutes: 44,
   artworkRef: null,
+  artworkExpiresAt: null,
   isAvailable: true,
   availableFrom,
   availableUntil,
@@ -316,6 +336,42 @@ describe('CatalogueService viewer reads', () => {
     ).rejects.toMatchObject({ status: 400 });
     await expect(service.series(viewerA, 'missing')).rejects.toMatchObject({
       status: 404,
+    });
+  });
+
+  it('returns configured upcoming movies and series without normal playback visibility', async () => {
+    const upcoming: ComingSoonTitle[] = [
+      {
+        id: series.id,
+        kind: 'SERIES',
+        title: series.title,
+        slug: series.slug,
+        synopsis: series.synopsis,
+        releaseAt: new Date('2026-10-28T00:00:00.000Z'),
+        releaseMessage: 'Coming October 28',
+        artworkRef: null,
+        artworkExpiresAt: null,
+        reminded: true,
+      },
+      {
+        id: movie.id,
+        kind: 'MOVIE',
+        title: movie.title,
+        slug: movie.slug,
+        synopsis: movie.synopsis,
+        releaseAt: null,
+        releaseMessage: 'Date to be announced',
+        artworkRef: null,
+        artworkExpiresAt: null,
+        reminded: false,
+      },
+    ];
+    const service = new CatalogueService(
+      new MemoryCatalogueRepository([series, movie], [], [], upcoming),
+    );
+
+    await expect(service.comingSoon(viewerA)).resolves.toEqual({
+      items: upcoming,
     });
   });
 });

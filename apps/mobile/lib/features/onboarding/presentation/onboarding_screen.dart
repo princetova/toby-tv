@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../design_system/tokens/app_colors.dart';
+import '../../../app/theme/app_theme.dart';
 import 'onboarding_layout.dart';
 import 'pages/onboarding_benefits_page.dart';
 import 'pages/onboarding_intro_page.dart';
@@ -29,6 +29,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   late final PageController _pageController;
   var _currentPage = 0;
+  var _navigationRequested = false;
 
   @override
   void initState() {
@@ -50,28 +51,40 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     setState(() => _currentPage = index);
   }
 
+  void _requestNavigation(VoidCallback callback) {
+    if (_navigationRequested) {
+      return;
+    }
+
+    _navigationRequested = true;
+    callback();
+  }
+
   @override
   Widget build(BuildContext context) {
     final safeTopInset = MediaQuery.paddingOf(context).top;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
+      value: SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
-        systemNavigationBarColor: AppColors.splashBackground,
-        systemNavigationBarIconBrightness: Brightness.light,
+        statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: context.tobyColors.pageBackground,
+        systemNavigationBarIconBrightness: isDark
+            ? Brightness.light
+            : Brightness.dark,
       ),
       child: Scaffold(
         key: const ValueKey('onboarding-screen'),
-        backgroundColor: AppColors.splashBackground,
+        backgroundColor: context.tobyColors.pageBackground,
         body: Semantics(
           container: true,
           label: 'TOBY TV onboarding, page ${_currentPage + 1} of $_pageCount',
           child: Stack(
             fit: StackFit.expand,
             children: [
-              const ColoredBox(color: AppColors.splashBackground),
+              ColoredBox(color: context.tobyColors.pageBackground),
               const Positioned.fill(child: OnboardingBackgroundGlow()),
               SafeArea(
                 child: LayoutBuilder(
@@ -103,7 +116,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              OnboardingHeader(onSignIn: widget.onSignIn),
+                              OnboardingHeader(
+                                onSignIn: () =>
+                                    _requestNavigation(widget.onSignIn),
+                              ),
                               const SizedBox(
                                 height: OnboardingLayout.headerToHeroGap,
                               ),
@@ -147,8 +163,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                               OnboardingPageIndicator(
                                 pageCount: _pageCount,
                                 currentIndex: _currentPage,
-                                selectedColor: Colors.white,
-                                unselectedColor: const Color(0xFF5D5961),
+                                selectedColor: Theme.of(
+                                  context,
+                                ).colorScheme.primary,
+                                unselectedColor: context.tobyColors.outline,
                                 semanticDescription:
                                     'Page ${_currentPage + 1} of $_pageCount',
                               ),
@@ -156,7 +174,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                 height: OnboardingLayout.indicatorToActionsGap,
                               ),
                               OnboardingActions(
-                                onGetStarted: widget.onGetStarted,
+                                onGetStarted: () =>
+                                    _requestNavigation(widget.onGetStarted),
                               ),
                             ],
                           ),

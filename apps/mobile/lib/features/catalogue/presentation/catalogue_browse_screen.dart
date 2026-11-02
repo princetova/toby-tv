@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/tokens/app_colors.dart';
+import '../../../design_system/tokens/app_radius.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../profile/domain/viewing_profile.dart';
+import '../../discovery/application/discovery_controller.dart';
 import '../application/catalogue_controller.dart';
 import '../domain/catalogue_models.dart';
 import 'catalogue_home_selector.dart';
 import 'categories_overlay.dart';
 import 'movie_details_screen.dart';
-import 'movie_player_screen.dart';
-import '../../playback/application/playback_session_controller.dart';
 import 'series_details_screen.dart';
 import 'widgets/catalogue_artwork.dart';
 import 'widgets/catalogue_home_widgets.dart';
@@ -20,13 +21,17 @@ class CatalogueBrowseScreen extends ConsumerStatefulWidget {
   const CatalogueBrowseScreen({
     required this.profile,
     this.initialMoviesOnly = false,
+    this.initialSeriesOnly = false,
     this.initialShowCategories = false,
+    this.onExit,
     super.key,
-  });
+  }) : assert(!initialMoviesOnly || !initialSeriesOnly);
 
   final ViewingProfile profile;
   final bool initialMoviesOnly;
+  final bool initialSeriesOnly;
   final bool initialShowCategories;
+  final VoidCallback? onExit;
 
   @override
   ConsumerState<CatalogueBrowseScreen> createState() =>
@@ -35,12 +40,18 @@ class CatalogueBrowseScreen extends ConsumerStatefulWidget {
 
 class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
   CatalogueHomeCategory _category = CatalogueHomeCategory.home;
-  var _moviesOnly = false;
+  CatalogueKind? _kind;
+  Object? _loadMoreError;
+  bool _openingTitle = false;
 
   @override
   void initState() {
     super.initState();
-    _moviesOnly = widget.initialMoviesOnly;
+    _kind = widget.initialMoviesOnly
+        ? CatalogueKind.movie
+        : widget.initialSeriesOnly
+        ? CatalogueKind.series
+        : null;
     if (widget.initialShowCategories) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showCategories();
@@ -49,13 +60,13 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
   }
 
   bool get _isFiltered =>
-      _moviesOnly || _category != CatalogueHomeCategory.home;
+      _kind != null || _category != CatalogueHomeCategory.home;
 
   @override
   Widget build(BuildContext context) {
     final catalogue = ref.watch(catalogueControllerProvider);
-    return Material(
-      color: Colors.black,
+    final content = Material(
+      color: context.tobyColors.pageBackground,
       child: catalogue.when(
         loading: _CatalogueHomeLoading.new,
         error: (_, _) => SafeArea(
@@ -70,18 +81,37 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
         ),
       ),
     );
+    if (widget.onExit == null) return content;
+    return PopScope<void>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) widget.onExit!();
+      },
+      child: content,
+    );
   }
 
   Widget _buildHome(BuildContext context, CatalogueState state) {
-    final visibleTitles = _moviesOnly
+    final visibleTitles = _kind != null
         ? state.items
-              .where((title) => title.kind == CatalogueKind.movie)
+              .where((title) => title.kind == _kind)
               .toList(growable: false)
         : CatalogueHomeSelector.forCategory(state.items, _category);
+    final awaitingFilteredPage =
+        visibleTitles.isEmpty &&
+        state.nextCursor != null &&
+        !_category.deferred;
+    if (awaitingFilteredPage &&
+        !state.isLoadingMore &&
+        _loadMoreError == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadMore());
+    }
     final palette = catalogueArtworkPalette(
       variant: CatalogueArtworkVariant.backdrop,
       seed: visibleTitles.isEmpty ? 0 : visibleTitles.first.id.hashCode,
     );
+    final colors = context.tobyColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -90,84 +120,108 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
           end: Alignment.bottomCenter,
           colors: [
             Color.alphaBlend(
-              palette.first.withValues(alpha: 0.76),
-              Colors.black,
+              palette.first.withValues(alpha: isDark ? 0.38 : 0.08),
+              colors.pageBackground,
             ),
-            Color.alphaBlend(palette[1].withValues(alpha: 0.5), Colors.black),
-            Colors.black,
+            Color.alphaBlend(
+              palette[1].withValues(alpha: isDark ? 0.18 : 0.04),
+              colors.pageBackground,
+            ),
+            colors.pageBackground,
           ],
           stops: const [0, 0.34, 0.68],
         ),
       ),
       child: SafeArea(
         bottom: false,
-        child: CustomScrollView(
-          key: const ValueKey('catalogue-home-scroll'),
-          slivers: [
-            SliverToBoxAdapter(child: _buildHeader()),
-            if (visibleTitles.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: _category.deferred
-                    ? _DeferredCategoryState(category: _category)
-                    : _CatalogueHomeEmpty(onReset: _resetFilters),
-              )
-            else ...[
-              SliverToBoxAdapter(
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 470),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.screenHorizontal,
-                        AppSpacing.small,
-                        AppSpacing.screenHorizontal,
-                        AppSpacing.large,
-                      ),
-                      child: CatalogueFeaturedHero(
-                        title: visibleTitles.first,
-                        onOpen: () => _openTitle(visibleTitles.first),
-                        onPlay: () => _playTitle(visibleTitles.first),
-                        onMyList: () =>
-                            _showMessage('My List is coming in v0.6'),
-                      ),
-                    ),
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            if (notification.metrics.axis == Axis.vertical &&
+                notification.metrics.extentAfter < 420) {
+              _loadMore();
+            }
+            return false;
+          },
+          child: CustomScrollView(
+            key: const ValueKey('catalogue-home-scroll'),
+            slivers: [
+              SliverToBoxAdapter(child: _buildHeader()),
+              if (visibleTitles.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: awaitingFilteredPage || state.isLoadingMore
+                      ? const _CataloguePageLoading()
+                      : _loadMoreError != null
+                      ? _CataloguePageFailure(onRetry: _loadMore)
+                      : _category.deferred
+                      ? _DeferredCategoryState(category: _category)
+                      : _CatalogueHomeEmpty(onReset: _resetFilters),
+                )
+              else ...[
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.screenHorizontal,
+                    AppSpacing.small,
+                    AppSpacing.screenHorizontal,
+                    110,
+                  ),
+                  sliver: SliverLayoutBuilder(
+                    builder: (context, constraints) {
+                      final count = constraints.crossAxisExtent >= 1180
+                          ? 6
+                          : constraints.crossAxisExtent >= 850
+                          ? 5
+                          : constraints.crossAxisExtent >= 600
+                          ? 4
+                          : 2;
+                      return SliverGrid(
+                        delegate: SliverChildBuilderDelegate(
+                          (context, index) => _CatalogueBrowseCard(
+                            title: visibleTitles[index],
+                            onTap: () => _openTitle(visibleTitles[index]),
+                          ),
+                          childCount: visibleTitles.length,
+                        ),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: count,
+                          mainAxisSpacing: AppSpacing.medium,
+                          crossAxisSpacing: AppSpacing.medium,
+                          childAspectRatio: .58,
+                        ),
+                      );
+                    },
                   ),
                 ),
-              ),
-              SliverList.builder(
-                itemCount: CatalogueHomeSelector.railTitles.length,
-                itemBuilder: (context, index) {
-                  final baseTitle = CatalogueHomeSelector.railTitles[index];
-                  final title = index == 1
-                      ? '$baseTitle for ${widget.profile.name}'
-                      : baseTitle;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.large),
-                    child: CatalogueHomeRail(
-                      title: title,
-                      presentationIndex: index,
-                      titles: CatalogueHomeSelector.forRail(
-                        visibleTitles,
-                        index,
-                      ),
-                      showProgress: index == 1,
-                      onSeeAll: index == 3
-                          ? () => _showMessage('My List is coming in v0.6')
-                          : null,
-                      onSelected: _openTitle,
+                if (state.nextCursor != null || _loadMoreError != null)
+                  SliverToBoxAdapter(
+                    child: _CataloguePageFooter(
+                      loading: state.isLoadingMore,
+                      failed: _loadMoreError != null,
+                      onLoadMore: _loadMore,
                     ),
-                  );
-                },
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: 110)),
+                  ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
   }
+
+  String get _browseTitle => _kind == CatalogueKind.movie
+      ? 'Movies'
+      : _kind == CatalogueKind.series
+      ? 'Series'
+      : _category == CatalogueHomeCategory.home
+      ? 'Browse'
+      : _category.label;
+  String get _browseDescription => _kind == CatalogueKind.movie
+      ? 'Discover films on TOBY TV'
+      : _kind == CatalogueKind.series
+      ? 'Explore episodic stories'
+      : _category == CatalogueHomeCategory.home
+      ? 'Explore the available catalogue'
+      : 'Browse this catalogue category';
 
   Widget _buildHeader() => Padding(
     padding: const EdgeInsets.fromLTRB(
@@ -179,20 +233,25 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
+        Row(
           children: [
-            TobyHomeBrand(),
-            SizedBox(width: 9),
+            const TobyHomeBrand(),
+            const SizedBox(width: 9),
             Text(
-              'Home',
+              _browseTitle,
               style: TextStyle(
-                color: Colors.white,
+                color: context.tobyColors.primaryText,
                 fontSize: 18,
                 height: 1,
                 fontWeight: FontWeight.w800,
               ),
             ),
           ],
+        ),
+        const SizedBox(height: AppSpacing.medium),
+        Text(
+          _browseDescription,
+          style: TextStyle(color: context.tobyColors.secondaryText),
         ),
         const SizedBox(height: AppSpacing.medium),
         SizedBox(
@@ -205,18 +264,21 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
                   key: const ValueKey('catalogue-filter-back'),
                   tooltip: 'Back to Home',
                   onPressed: _resetFilters,
-                  color: Colors.white,
+                  color: context.tobyColors.primaryText,
                   icon: const Icon(Icons.chevron_left_rounded),
                 )
               else
                 _HomePill(
                   key: const ValueKey('catalogue-movies-pill'),
                   label: 'Movies',
-                  onPressed: () => setState(() {
-                    _moviesOnly = true;
-                    _category = CatalogueHomeCategory.home;
-                  }),
+                  onPressed: () => _selectKind(CatalogueKind.movie),
                 ),
+              const SizedBox(width: 9),
+              _HomePill(
+                key: const ValueKey('catalogue-series-pill'),
+                label: 'Series',
+                onPressed: () => _selectKind(CatalogueKind.series),
+              ),
               const SizedBox(width: 9),
               _HomePill(
                 key: const ValueKey('catalogue-categories-pill'),
@@ -232,51 +294,129 @@ class _CatalogueBrowseScreenState extends ConsumerState<CatalogueBrowseScreen> {
   );
 
   Future<void> _showCategories() async {
+    final exitOnDismiss = widget.initialShowCategories && !_isFiltered;
     final selected = await showCatalogueCategories(
       context,
       selected: _category,
     );
-    if (selected == null || !mounted) return;
+    if (!mounted) return;
+    if (selected == null) {
+      if (exitOnDismiss) widget.onExit?.call();
+      return;
+    }
+    if (selected == CatalogueHomeCategory.home && widget.onExit != null) {
+      widget.onExit!();
+      return;
+    }
     setState(() {
-      _moviesOnly = false;
+      _kind = null;
       _category = selected;
+      _loadMoreError = null;
     });
   }
 
-  void _resetFilters() => setState(() {
-    _moviesOnly = false;
+  void _selectKind(CatalogueKind kind) => setState(() {
+    _kind = kind;
     _category = CatalogueHomeCategory.home;
+    _loadMoreError = null;
   });
 
-  void _openTitle(CatalogueTitle title) => Navigator.of(context).push<void>(
-    MaterialPageRoute(
-      builder: (_) => title.kind == CatalogueKind.movie
-          ? MovieDetailsScreen(slug: title.slug)
-          : SeriesDetailsScreen(slug: title.slug),
-    ),
-  );
-
-  void _playTitle(CatalogueTitle title) {
-    if (!title.playbackAvailable) {
-      _showMessage('Playback is not available for this title.');
+  void _resetFilters() {
+    if (widget.onExit case final onExit?) {
+      onExit();
       return;
     }
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => MoviePlayerScreen(
-          title: title.title,
-          titleId: title.id,
-          loadPlaybackSession: () => ref
-              .read(playbackSessionRepositoryProvider)
-              .create(titleId: title.id),
-        ),
-      ),
-    );
+    setState(() {
+      _kind = null;
+      _category = CatalogueHomeCategory.home;
+      _loadMoreError = null;
+    });
   }
 
-  void _showMessage(String message) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(message)));
+  Future<void> _loadMore() async {
+    final current = ref.read(catalogueControllerProvider).value;
+    if (!mounted ||
+        current == null ||
+        current.nextCursor == null ||
+        current.isLoadingMore) {
+      return;
+    }
+    if (_loadMoreError != null) setState(() => _loadMoreError = null);
+    try {
+      await ref.read(catalogueControllerProvider.notifier).loadMore();
+    } catch (error) {
+      if (mounted) setState(() => _loadMoreError = error);
+    }
+  }
+
+  Future<void> _openTitle(CatalogueTitle title) async {
+    if (_openingTitle || !mounted) return;
+    _openingTitle = true;
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => title.kind == CatalogueKind.movie
+              ? MovieDetailsScreen(
+                  slug: title.slug,
+                  initialTitle: title,
+                  myListRepository: ref.read(discoveryRepositoryProvider),
+                )
+              : SeriesDetailsScreen(
+                  slug: title.slug,
+                  myListRepository: ref.read(discoveryRepositoryProvider),
+                ),
+        ),
+      );
+    } finally {
+      _openingTitle = false;
+    }
+  }
+}
+
+class _CatalogueBrowseCard extends StatelessWidget {
+  const _CatalogueBrowseCard({required this.title, required this.onTap});
+  final CatalogueTitle title;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label:
+        '${title.kind == CatalogueKind.movie ? 'Movie' : 'Series'}: ${title.title}',
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadius.medium),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: CatalogueArtwork(
+              reference: title.posterRef ?? title.backdropRef,
+              variant: CatalogueArtworkVariant.poster,
+              borderRadius: AppRadius.medium,
+              expiresAt:
+                  title.posterArtworkExpiresAt ??
+                  title.backdropArtworkExpiresAt,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.small),
+          Text(
+            title.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          Text(
+            '${title.kind == CatalogueKind.movie ? 'Movie' : 'Series'} · ${title.releaseYear}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: context.tobyColors.secondaryText),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _HomePill extends StatelessWidget {
@@ -295,8 +435,8 @@ class _HomePill extends StatelessWidget {
   Widget build(BuildContext context) => OutlinedButton(
     onPressed: onPressed,
     style: OutlinedButton.styleFrom(
-      foregroundColor: Colors.white,
-      side: const BorderSide(color: Colors.white70),
+      foregroundColor: context.tobyColors.primaryText,
+      side: BorderSide(color: context.tobyColors.outline),
       padding: const EdgeInsets.symmetric(horizontal: 14),
       shape: const StadiumBorder(),
     ),
@@ -339,15 +479,15 @@ class _CatalogueHomeLoading extends StatelessWidget {
               width: 390,
               height: 500,
               decoration: BoxDecoration(
-                color: const Color(0xFF202534),
+                color: context.tobyColors.elevatedSurface,
                 borderRadius: BorderRadius.circular(18),
               ),
             ),
           ),
           const SizedBox(height: 28),
-          const LinearProgressIndicator(
-            color: AppColors.brandBlue,
-            backgroundColor: Color(0xFF202534),
+          LinearProgressIndicator(
+            color: Theme.of(context).colorScheme.primary,
+            backgroundColor: context.tobyColors.outline,
           ),
         ],
       ),
@@ -367,9 +507,9 @@ class _CatalogueHomeEmpty extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.movie_filter_outlined,
-            color: AppColors.muted,
+            color: context.tobyColors.secondaryText,
             size: 58,
           ),
           const SizedBox(height: AppSpacing.medium),
@@ -379,14 +519,83 @@ class _CatalogueHomeEmpty extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: AppSpacing.small),
-          const Text(
+          Text(
             'Try another category.',
-            style: TextStyle(color: AppColors.muted),
+            style: TextStyle(color: context.tobyColors.secondaryText),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: AppSpacing.large),
           OutlinedButton(onPressed: onReset, child: const Text('Back to Home')),
         ],
+      ),
+    ),
+  );
+}
+
+class _CataloguePageLoading extends StatelessWidget {
+  const _CataloguePageLoading();
+
+  @override
+  Widget build(BuildContext context) => const Center(
+    child: CircularProgressIndicator(key: ValueKey('catalogue-page-loading')),
+  );
+}
+
+class _CataloguePageFailure extends StatelessWidget {
+  const _CataloguePageFailure({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(AppSpacing.large),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'More titles could not be loaded.',
+            style: TextStyle(color: context.tobyColors.secondaryText),
+          ),
+          const SizedBox(height: AppSpacing.medium),
+          OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      ),
+    ),
+  );
+}
+
+class _CataloguePageFooter extends StatelessWidget {
+  const _CataloguePageFooter({
+    required this.loading,
+    required this.failed,
+    required this.onLoadMore,
+  });
+
+  final bool loading;
+  final bool failed;
+  final VoidCallback onLoadMore;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.screenHorizontal,
+        0,
+        AppSpacing.screenHorizontal,
+        110,
+      ),
+      child: Center(
+        child: loading
+            ? const CircularProgressIndicator(
+                key: ValueKey('catalogue-page-loading'),
+              )
+            : OutlinedButton(
+                key: const ValueKey('catalogue-load-more'),
+                onPressed: onLoadMore,
+                child: Text(failed ? 'Retry loading titles' : 'Load more'),
+              ),
       ),
     ),
   );
@@ -405,9 +614,9 @@ class _DeferredCategoryState extends StatelessWidget {
         padding: const EdgeInsets.all(AppSpacing.large),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: const Color(0xFF151515),
+            color: context.tobyColors.layeredSurface,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.white24),
+            border: Border.all(color: context.tobyColors.outline),
           ),
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.large),
@@ -428,9 +637,9 @@ class _DeferredCategoryState extends StatelessWidget {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: AppSpacing.small),
-                const Text(
+                Text(
                   'Coming in a later TOBY TV milestone.',
-                  style: TextStyle(color: AppColors.muted),
+                  style: TextStyle(color: context.tobyColors.secondaryText),
                   textAlign: TextAlign.center,
                 ),
               ],

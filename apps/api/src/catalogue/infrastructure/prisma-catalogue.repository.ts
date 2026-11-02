@@ -7,7 +7,10 @@ import {
   MUX_PLAYBACK_SIGNER,
   type MuxPlaybackSigner,
 } from '../../playback/domain/playback.ports.js';
-import { resolveCatalogueArtwork } from './catalogue-artwork.mapper.js';
+import {
+  resolveCatalogueArtwork,
+  resolveEpisodeArtwork,
+} from './catalogue-artwork.mapper.js';
 import { viewerTitleVisibility } from './catalogue-visibility.js';
 import { resolvePlaybackAvailability } from '../domain/catalogue.models.js';
 import type {
@@ -17,6 +20,7 @@ import type {
   CatalogueGenre,
   CatalogueSeasonSummary,
   CatalogueSummary,
+  ComingSoonTitle,
 } from '../domain/catalogue.models.js';
 import type { CatalogueRepository } from '../domain/catalogue.ports.js';
 
@@ -33,11 +37,24 @@ const titleSelect = {
   backdropRef: true,
   playbackProvider: true,
   protectedPlaybackRef: true,
+  mediaIngestionJobs: {
+    where: {
+      state: 'READY',
+      muxAssetId: { not: null },
+      protectedPlaybackRef: { not: null },
+    },
+    select: { protectedPlaybackRef: true },
+  },
   licenceName: true,
   attributionText: true,
   rightsSourceUrl: true,
   availableFrom: true,
   availableUntil: true,
+  comingSoonReleaseAt: true,
+  comingSoonMessage: true,
+  customArtwork: {
+    select: { type: true, publicRef: true },
+  },
   genres: {
     select: { genre: { select: { name: true, slug: true } } },
   },
@@ -64,13 +81,20 @@ function mapTitle(
   const genres = row.genres
     .map(({ genre }) => genre)
     .sort((left, right) => left.name.localeCompare(right.name));
-  const { playbackProvider, protectedPlaybackRef, ...title } = row;
-  const playbackAvailable = resolvePlaybackAvailability(
+  const {
     playbackProvider,
     protectedPlaybackRef,
-  );
+    mediaIngestionJobs,
+    customArtwork,
+    ...title
+  } = row;
+  const playbackAvailable = hasReadyTitleMedia({
+    playbackProvider,
+    protectedPlaybackRef,
+    mediaIngestionJobs,
+  });
   const artwork = resolveCatalogueArtwork(
-    { ...title, playbackProvider, protectedPlaybackRef },
+    { ...title, playbackProvider, protectedPlaybackRef, customArtwork },
     signer,
     config,
     now,
@@ -183,13 +207,21 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
         artworkRef: true,
         availableFrom: true,
         availableUntil: true,
+        playbackProvider: true,
+        protectedPlaybackRef: true,
+        mediaIngestionJobs: {
+          where: {
+            state: 'READY',
+            muxAssetId: { not: null },
+            protectedPlaybackRef: { not: null },
+          },
+          select: { protectedPlaybackRef: true },
+        },
       },
     });
-    return rows.map((row) => ({
-      ...row,
-      seasonNumber,
-      isAvailable: true,
-    }));
+    return rows.map((row) =>
+      mapEpisode(row, seasonNumber, this.muxSigner, this.config, now),
+    );
   }
 
   async findEpisode(
@@ -215,9 +247,114 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
         artworkRef: true,
         availableFrom: true,
         availableUntil: true,
+        playbackProvider: true,
+        protectedPlaybackRef: true,
+        mediaIngestionJobs: {
+          where: {
+            state: 'READY',
+            muxAssetId: { not: null },
+            protectedPlaybackRef: { not: null },
+          },
+          select: { protectedPlaybackRef: true },
+        },
       },
     });
-    return row ? { ...row, seasonNumber, isAvailable: true } : null;
+    return row
+      ? mapEpisode(row, seasonNumber, this.muxSigner, this.config, now)
+      : null;
+  }
+
+  async comingSoon(
+    firebaseUid: string,
+    now: Date,
+  ): Promise<readonly ComingSoonTitle[]> {
+    const profile = await this.prisma.viewingProfile.findFirst({
+      where: {
+        user: {
+          firebaseUid,
+          status: 'ACTIVE',
+          emailVerifiedAt: { not: null },
+        },
+      },
+      select: { id: true },
+    });
+    if (!profile) return [];
+    const rows = await this.prisma.catalogueTitle.findMany({
+      where: {
+        comingSoonEnabled: true,
+        publicationState: { notIn: ['PUBLISHED', 'ARCHIVED'] },
+      },
+      orderBy: [
+        { comingSoonReleaseAt: { sort: 'asc', nulls: 'last' } },
+        { title: 'asc' },
+        { id: 'asc' },
+      ],
+      take: 50,
+      select: {
+        ...titleSelect,
+        comingSoonReminders: {
+          where: { profileId: profile.id },
+          select: { profileId: true },
+        },
+      },
+    });
+    return rows.map((row) => {
+      const mapped = mapTitle(row, this.muxSigner, this.config, now);
+      return {
+        id: mapped.id,
+        kind: mapped.kind,
+        title: mapped.title,
+        slug: mapped.slug,
+        synopsis: mapped.synopsis,
+        releaseAt: row.comingSoonReleaseAt,
+        releaseMessage: row.comingSoonMessage,
+        artworkRef: mapped.backdropRef ?? mapped.posterRef,
+        artworkExpiresAt:
+          mapped.backdropRef != null
+            ? mapped.backdropArtworkExpiresAt
+            : mapped.posterArtworkExpiresAt,
+        reminded: row.comingSoonReminders.length > 0,
+      };
+    });
+  }
+
+  async setComingSoonReminder(
+    firebaseUid: string,
+    titleId: string,
+    enabled: boolean,
+  ): Promise<boolean> {
+    const profile = await this.prisma.viewingProfile.findFirst({
+      where: {
+        user: {
+          firebaseUid,
+          status: 'ACTIVE',
+          emailVerifiedAt: { not: null },
+        },
+      },
+      select: { id: true },
+    });
+    if (!profile) return false;
+    const title = await this.prisma.catalogueTitle.findFirst({
+      where: {
+        id: titleId,
+        comingSoonEnabled: true,
+        publicationState: { notIn: ['PUBLISHED', 'ARCHIVED'] },
+      },
+      select: { id: true },
+    });
+    if (!title) return false;
+    if (enabled) {
+      await this.prisma.comingSoonReminder.upsert({
+        where: { profileId_titleId: { profileId: profile.id, titleId } },
+        create: { profileId: profile.id, titleId },
+        update: {},
+      });
+    } else {
+      await this.prisma.comingSoonReminder.deleteMany({
+        where: { profileId: profile.id, titleId },
+      });
+    }
+    return true;
   }
 
   private async findTitle(
@@ -280,4 +417,75 @@ export class PrismaCatalogueRepository implements CatalogueRepository {
     });
     return rows;
   }
+}
+
+function hasReadyEpisodeMedia(value: {
+  readonly playbackProvider: 'MUX' | null;
+  readonly protectedPlaybackRef: string | null;
+  readonly mediaIngestionJobs: readonly { protectedPlaybackRef: string | null }[];
+}): boolean {
+  return (
+    value.playbackProvider === 'MUX' &&
+    value.protectedPlaybackRef !== null &&
+    value.mediaIngestionJobs.some(
+      (job) => job.protectedPlaybackRef === value.protectedPlaybackRef,
+    )
+  );
+}
+
+function mapEpisode(
+  row: {
+    readonly id: string;
+    readonly episodeNumber: number;
+    readonly title: string;
+    readonly synopsis: string;
+    readonly runtimeMinutes: number;
+    readonly artworkRef: string | null;
+    readonly availableFrom: Date | null;
+    readonly availableUntil: Date | null;
+    readonly playbackProvider: 'MUX' | null;
+    readonly protectedPlaybackRef: string | null;
+    readonly mediaIngestionJobs: readonly { protectedPlaybackRef: string | null }[];
+  },
+  seasonNumber: number,
+  signer: MuxPlaybackSigner,
+  config: AppConfig,
+  now: Date,
+): CatalogueEpisodeSummary {
+  const playbackAvailable = hasReadyEpisodeMedia(row);
+  const artwork = resolveEpisodeArtwork(
+    { ...row, hasReadyMedia: playbackAvailable },
+    signer,
+    config,
+    now,
+  );
+  return {
+    id: row.id,
+    episodeNumber: row.episodeNumber,
+    title: row.title,
+    synopsis: row.synopsis,
+    runtimeMinutes: row.runtimeMinutes,
+    availableFrom: row.availableFrom,
+    availableUntil: row.availableUntil,
+    ...artwork,
+    seasonNumber,
+    isAvailable: true,
+    playbackAvailable,
+  };
+}
+
+function hasReadyTitleMedia(value: {
+  readonly playbackProvider: 'MUX' | null;
+  readonly protectedPlaybackRef: string | null;
+  readonly mediaIngestionJobs: readonly { protectedPlaybackRef: string | null }[];
+}): boolean {
+  return (
+    resolvePlaybackAvailability(
+      value.playbackProvider,
+      value.protectedPlaybackRef,
+    ) &&
+    value.mediaIngestionJobs.some(
+      (job) => job.protectedPlaybackRef === value.protectedPlaybackRef,
+    )
+  );
 }

@@ -10,6 +10,7 @@ import type {
   HomeDiscovery,
   ListInput,
   MyListItem,
+  ProfileEntryMovie,
   SaveProgressInput,
   SearchInput,
 } from '../src/discovery/domain/discovery.models.js';
@@ -63,6 +64,8 @@ function title(
     posterRef: null,
     backdropRef: null,
     artworkExpiresAt: null,
+    posterArtworkExpiresAt: null,
+    backdropArtworkExpiresAt: null,
     playbackAvailable: false,
     licenceName: null,
     attributionText: null,
@@ -88,6 +91,18 @@ class MemoryDiscoveryRepository implements DiscoveryRepository {
       ),
       rails: [],
     };
+  }
+
+  async profileEntryMovies(): Promise<readonly ProfileEntryMovie[]> {
+    return this.titles
+      .filter(
+        (item) =>
+          this.available.has(item.id) &&
+          item.kind === 'MOVIE' &&
+          item.posterRef !== null,
+      )
+      .slice(0, 3)
+      .map((item) => ({ ...item, publishedAt: new Date('2026-10-01T00:00:00.000Z') }));
   }
 
   async search(input: SearchInput): Promise<DiscoveryPage<CatalogueSummary>> {
@@ -181,16 +196,17 @@ class MemoryDiscoveryRepository implements DiscoveryRepository {
     if (!found || !this.available.has(input.titleId)) return null;
     const items = this.progress.get(input.firebaseUid) ?? [];
     const existing = items.find((item) => item.title.id === input.titleId);
+    const revision = ++this.sequence;
     const item: ContinueWatchingItem = {
       id:
         existing?.id ??
-        `50000000-0000-4000-8000-${String(++this.sequence).padStart(12, '0')}`,
+        `50000000-0000-4000-8000-${String(revision).padStart(12, '0')}`,
       title: found,
       episode: null,
       positionSeconds: input.positionSeconds,
       durationSeconds: input.durationSeconds,
       completed: input.completed,
-      lastWatchedAt: new Date(input.watchedAt.valueOf() + this.sequence),
+      lastWatchedAt: new Date(input.watchedAt.valueOf() + revision),
     };
     this.progress.set(input.firebaseUid, [
       ...items.filter((candidate) => candidate.id !== item.id),
@@ -264,6 +280,14 @@ describe('DiscoveryService viewing progress', () => {
     const repository = new MemoryDiscoveryRepository();
     const service = new DiscoveryService(repository);
     await service.recordProgress(viewerA, movie.id, {
+      positionSeconds: 30,
+      durationSeconds: 100,
+    });
+    expect(
+      (await service.continueWatching(viewerA, { limit: 20 })).items,
+    ).toEqual([]);
+
+    await service.recordProgress(viewerA, movie.id, {
       positionSeconds: 40,
       durationSeconds: 100,
     });
@@ -271,10 +295,36 @@ describe('DiscoveryService viewing progress', () => {
       positionSeconds: 50,
       durationSeconds: 100,
     });
+    await service.recordProgress(viewerA, movie.id, {
+      positionSeconds: 60,
+      durationSeconds: 100,
+    });
 
     const page = await service.continueWatching(viewerA, { limit: 20 });
-    expect(page.items.map((item) => item.title.id)).toEqual([series.id, movie.id]);
-    expect((await service.continueWatching(viewerB, { limit: 20 })).items).toEqual([]);
+    expect(page.items.map((item) => item.title.id)).toEqual([movie.id, series.id]);
+    expect(page.items[0]).toMatchObject({ positionSeconds: 60 });
+    expect(
+      (await service.continueWatching(viewerB, { limit: 20 })).items,
+    ).toEqual([]);
+  });
+
+  it('persists manual removal only for the authenticated profile', async () => {
+    const repository = new MemoryDiscoveryRepository();
+    const service = new DiscoveryService(repository);
+    const progress = await service.recordProgress(viewerA, movie.id, {
+      positionSeconds: 60,
+      durationSeconds: 100,
+    });
+
+    await service.removeProgress(viewerB, progress.id);
+    expect(
+      (await service.continueWatching(viewerA, { limit: 20 })).items,
+    ).toHaveLength(1);
+
+    await service.removeProgress(viewerA, progress.id);
+    expect(
+      (await service.continueWatching(viewerA, { limit: 20 })).items,
+    ).toEqual([]);
   });
 });
 
@@ -306,5 +356,24 @@ describe('DiscoveryService catalogue search', () => {
     expect(second.items).toHaveLength(1);
     expect(first.items[0]!.id).not.toBe(second.items[0]!.id);
     expect(second.nextCursor).toBeNull();
+  });
+});
+
+describe('DiscoveryService Profile Entry movies', () => {
+  it('returns only the repository’s viewer-safe, latest movie contract', async () => {
+    const posterMovie = { ...movie, posterRef: 'https://image.test/movie.jpg' };
+    const service = new DiscoveryService(
+      new MemoryDiscoveryRepository([posterMovie, series, unavailable]),
+    );
+
+    await expect(service.profileEntryMovies(viewerA)).resolves.toMatchObject({
+      items: [
+        {
+          id: posterMovie.id,
+          kind: 'MOVIE',
+          posterRef: posterMovie.posterRef,
+        },
+      ],
+    });
   });
 });

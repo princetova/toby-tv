@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../design_system/tokens/app_colors.dart';
+import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/tokens/app_radius.dart';
 import '../../../../design_system/tokens/app_spacing.dart';
 
@@ -150,8 +150,8 @@ class _VerificationCodeFieldState extends State<VerificationCodeField> {
                 liveRegion: true,
                 child: Text(
                   error,
-                  style: const TextStyle(
-                    color: AppColors.error,
+                  style: TextStyle(
+                    color: context.tobyColors.error,
                     fontSize: 13,
                     height: 1.3,
                   ),
@@ -180,16 +180,16 @@ class _CodeDigitBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final borderColor = hasError
-        ? AppColors.error
+        ? context.tobyColors.error
         : active
-        ? Colors.white
-        : Colors.white.withValues(alpha: 0.48);
+        ? Theme.of(context).colorScheme.primary
+        : context.tobyColors.outline;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       height: 64,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: const Color(0xFF160F16),
+        color: context.tobyColors.elevatedSurface,
         borderRadius: BorderRadius.circular(AppRadius.small),
         border: Border.all(color: borderColor, width: active ? 1.5 : 1),
       ),
@@ -198,8 +198,8 @@ class _CodeDigitBox extends StatelessWidget {
               fit: BoxFit.scaleDown,
               child: Text(
                 digit,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: context.tobyColors.primaryText,
                   fontSize: 26,
                   fontWeight: FontWeight.w600,
                   height: 1,
@@ -211,7 +211,7 @@ class _CodeDigitBox extends StatelessWidget {
               width: 2,
               height: 30,
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: Theme.of(context).colorScheme.primary,
                 borderRadius: BorderRadius.circular(1),
               ),
             )

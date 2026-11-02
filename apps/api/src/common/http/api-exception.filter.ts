@@ -34,8 +34,13 @@ export class ApiExceptionFilter implements ExceptionFilter {
 
     if (!isHttpException) {
       this.logger.error(
-        `Unhandled error for ${request.method} ${request.url}`,
-        exception instanceof Error ? exception.stack : String(exception),
+        JSON.stringify({
+          category: 'UNHANDLED_ERROR',
+          method: request.method,
+          path: request.path,
+          status,
+          requestId: request.id,
+        }),
       );
     }
 

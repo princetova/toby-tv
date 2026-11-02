@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../../../../design_system/components/branding/toby_wordmark.dart';
+import '../../../../app/theme/app_theme.dart';
 import '../../../../design_system/tokens/app_colors.dart';
+import '../../../../design_system/tokens/app_radius.dart';
+import '../../../../design_system/tokens/app_spacing.dart';
 import '../../domain/catalogue_models.dart';
 import 'catalogue_artwork.dart';
 
@@ -9,8 +11,22 @@ class TobyHomeBrand extends StatelessWidget {
   const TobyHomeBrand({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      const TobyWordmark(width: 48, alignment: Alignment.centerLeft);
+  Widget build(BuildContext context) => Semantics(
+    image: true,
+    label: 'TOBY TV',
+    child: ExcludeSemantics(
+      child: SizedBox.square(
+        key: const ValueKey('toby-home-monogram'),
+        dimension: 38,
+        child: Image.asset(
+          'assets/branding/toby_tv_monogram2.png',
+          alignment: Alignment.center,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+        ),
+      ),
+    ),
+  );
 }
 
 class CatalogueFeaturedHero extends StatelessWidget {
@@ -32,43 +48,51 @@ class CatalogueFeaturedHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final height = (constraints.maxWidth * 1.38).clamp(420.0, 540.0);
+      final isWide = constraints.maxWidth >= 680;
+      final height = isWide
+          ? (constraints.maxWidth * 0.46).clamp(390.0, 520.0)
+          : (constraints.maxWidth * 1.03).clamp(400.0, 500.0);
+      final artworkReference = title.backdropRef ?? title.posterRef;
+      final artworkExpiry = title.backdropRef != null
+          ? title.backdropArtworkExpiresAt
+          : title.posterArtworkExpiresAt;
       return Semantics(
         label: 'Featured: ${title.title}',
         child: Container(
           key: const ValueKey('catalogue-featured-hero'),
           height: height,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(17),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.52)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x55000000),
-                blurRadius: 24,
-                offset: Offset(0, 10),
-              ),
-            ],
+            borderRadius: BorderRadius.circular(AppRadius.hero),
           ),
           clipBehavior: Clip.antiAlias,
           child: Stack(
             fit: StackFit.expand,
             children: [
               CatalogueArtwork(
-                reference: title.posterRef,
-                expiresAt: title.artworkExpiresAt,
-                variant: CatalogueArtworkVariant.poster,
+                reference: artworkReference,
+                expiresAt: artworkExpiry,
+                variant: CatalogueArtworkVariant.backdrop,
               ),
-              const DecoratedBox(
+              DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0x10000000),
-                      Color(0x10000000),
-                      Color(0xB8000000),
-                      Color(0xF2000000),
-                    ],
+                    begin: isWide ? Alignment.centerLeft : Alignment.topCenter,
+                    end: isWide
+                        ? Alignment.centerRight
+                        : Alignment.bottomCenter,
+                    colors: isWide
+                        ? const [
+                            Color(0xF205070B),
+                            Color(0xC905070B),
+                            Color(0x2405070B),
+                            Color(0x1005070B),
+                          ]
+                        : const [
+                            Color(0x1005070B),
+                            Color(0x2005070B),
+                            Color(0xC905070B),
+                            Color(0xF205070B),
+                          ],
                     stops: [0, 0.48, 0.76, 1],
                   ),
                 ),
@@ -85,67 +109,99 @@ class CatalogueFeaturedHero extends StatelessWidget {
                 ),
               ),
               Positioned(
-                left: 16,
-                right: 16,
-                bottom: 78,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 27,
-                        height: 1,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.5,
-                        shadows: [Shadow(color: Colors.black, blurRadius: 12)],
+                left: isWide ? 32 : 20,
+                right: isWide ? constraints.maxWidth * 0.48 : 20,
+                bottom: isWide ? 36 : 82,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 500),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.displaySmall
+                            ?.copyWith(
+                              color: Colors.white,
+                              height: 0.96,
+                              shadows: const [
+                                Shadow(
+                                  color: Color(0xB3000000),
+                                  blurRadius: 18,
+                                ),
+                              ],
+                            ),
                       ),
-                    ),
-                    const SizedBox(height: 7),
-                    Text(
-                      '${title.releaseYear}  •  ${title.maturityRating}',
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                      const SizedBox(height: AppSpacing.small),
+                      Text(
+                        '${title.releaseYear}  •  ${title.maturityRating}${title.runtimeMinutes == null ? '' : '  •  ${title.runtimeMinutes} min'}',
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(color: const Color(0xDDF6F8FC)),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: AppSpacing.small),
+                      Text(
+                        title.synopsis,
+                        maxLines: isWide ? 3 : 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: const Color(0xD6F6F8FC),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               Positioned(
-                left: 12,
-                right: 12,
-                bottom: 12,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _HeroAction(
-                        key: const ValueKey('catalogue-hero-play'),
-                        label: 'Play',
-                        icon: Icons.play_arrow_rounded,
-                        background: Colors.white,
-                        foreground: Colors.black,
-                        onPressed: onPlay,
+                left: isWide ? 32 : 16,
+                right: isWide ? null : 16,
+                bottom: 16,
+                child: SizedBox(
+                  width: isWide ? 360 : null,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _HeroAction(
+                          key: const ValueKey('catalogue-hero-play'),
+                          label: 'Play',
+                          icon: Icons.play_arrow_rounded,
+                          background: Colors.white,
+                          foreground: Colors.black,
+                          onPressed: onPlay,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _HeroAction(
+                      const SizedBox(width: AppSpacing.small),
+                      Expanded(
+                        child: _HeroAction(
+                          key: const ValueKey('catalogue-hero-details'),
+                          label: 'Details',
+                          icon: Icons.info_outline_rounded,
+                          background: const Color(0xB6121A27),
+                          foreground: Colors.white,
+                          onPressed: onOpen,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.small),
+                      IconButton(
                         key: const ValueKey('catalogue-hero-my-list'),
-                        label: isInMyList ? 'In My List' : 'My List',
-                        icon: isInMyList
-                            ? Icons.check_rounded
-                            : Icons.add_rounded,
-                        background: const Color(0xD02A2A2E),
-                        foreground: Colors.white,
+                        tooltip: isInMyList
+                            ? 'Remove ${title.title} from My List'
+                            : 'Add ${title.title} to My List',
                         onPressed: onMyList,
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          backgroundColor: const Color(0xB6121A27),
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: Icon(
+                          isInMyList
+                              ? Icons.bookmark_rounded
+                              : Icons.bookmark_add_outlined,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -177,7 +233,19 @@ class CatalogueHomeRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final cardWidth = ((width - 52) / 3).clamp(88.0, 136.0);
+    final isDesktop = width >= 960;
+    final horizontalPadding = isDesktop
+        ? AppSpacing.desktopHorizontal
+        : AppSpacing.screenHorizontal;
+    final cardWidth = isDesktop
+        ? ((width - horizontalPadding * 2 - AppSpacing.compact * 5) / 6).clamp(
+            142.0,
+            192.0,
+          )
+        : ((width - horizontalPadding * 2 - AppSpacing.small * 2) / 3).clamp(
+            104.0,
+            144.0,
+          );
     final cardHeight = cardWidth * 1.5;
     return Semantics(
       container: true,
@@ -187,7 +255,11 @@ class CatalogueHomeRail extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
+            padding: EdgeInsets.symmetric(
+              horizontal: isDesktop
+                  ? AppSpacing.desktopHorizontal
+                  : AppSpacing.screenHorizontal,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -196,12 +268,7 @@ class CatalogueHomeRail extends StatelessWidget {
                     title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      height: 1.18,
-                      fontWeight: FontWeight.w800,
-                    ),
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
                 if (onSeeAll != null)
@@ -209,7 +276,7 @@ class CatalogueHomeRail extends StatelessWidget {
                     key: const ValueKey('catalogue-my-list-see-all'),
                     onPressed: onSeeAll,
                     style: TextButton.styleFrom(
-                      foregroundColor: Colors.white,
+                      foregroundColor: context.tobyColors.primaryText,
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.only(left: 12),
                       minimumSize: const Size(44, 44),
@@ -222,25 +289,32 @@ class CatalogueHomeRail extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: cardHeight,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              itemCount: titles.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) => SizedBox(
-                width: cardWidth,
-                child: _CompactTitleCard(
-                  title: titles[index],
-                  cropIndex: presentationIndex + index,
-                  showProgress: showProgress,
-                  onTap: () => onSelected(titles[index]),
+          if (titles.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: cardHeight,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.symmetric(
+                  horizontal: isDesktop
+                      ? AppSpacing.desktopHorizontal
+                      : AppSpacing.screenHorizontal,
+                ),
+                itemCount: titles.length,
+                separatorBuilder: (_, _) =>
+                    const SizedBox(width: AppSpacing.compact),
+                itemBuilder: (context, index) => SizedBox(
+                  width: cardWidth,
+                  child: _CompactTitleCard(
+                    title: titles[index],
+                    cropIndex: presentationIndex + index,
+                    showProgress: showProgress,
+                    onTap: () => onSelected(titles[index]),
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -271,7 +345,9 @@ class _HeroAction extends StatelessWidget {
       backgroundColor: background,
       foregroundColor: foreground,
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.medium),
+      ),
     ),
     icon: Icon(icon, size: 24),
     label: FittedBox(
@@ -281,7 +357,7 @@ class _HeroAction extends StatelessWidget {
   );
 }
 
-class _CompactTitleCard extends StatelessWidget {
+class _CompactTitleCard extends StatefulWidget {
   const _CompactTitleCard({
     required this.title,
     required this.cropIndex,
@@ -295,51 +371,102 @@ class _CompactTitleCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: '${title.title}, ${title.kind.label}',
-    child: Material(
-      color: const Color(0xFF101014),
-      borderRadius: BorderRadius.circular(8),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        key: ValueKey('catalogue-home-title-${title.slug}'),
-        onTap: onTap,
-        child: Stack(
-          fit: StackFit.expand,
-          alignment: Alignment.bottomLeft,
-          children: [
-            CatalogueArtwork(
-              reference: title.posterRef,
-              expiresAt: title.artworkExpiresAt,
-              variant: CatalogueArtworkVariant.poster,
-              cropIndex: cropIndex,
-            ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Colors.transparent, Color(0x24000000)],
-                  stops: [0.68, 1],
+  State<_CompactTitleCard> createState() => _CompactTitleCardState();
+}
+
+class _CompactTitleCardState extends State<_CompactTitleCard> {
+  var _isActive = false;
+
+  void _setActive(bool value) {
+    if (_isActive == value) return;
+    setState(() => _isActive = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final motionDisabled = MediaQuery.of(context).disableAnimations;
+    return Semantics(
+      button: true,
+      label: '${widget.title.title}, ${widget.title.kind.label}',
+      child: MouseRegion(
+        onEnter: (_) => _setActive(true),
+        onExit: (_) => _setActive(false),
+        child: FocusableActionDetector(
+          onShowFocusHighlight: _setActive,
+          child: AnimatedScale(
+            duration: motionDisabled
+                ? Duration.zero
+                : const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+            scale: _isActive ? 1.025 : 1,
+            child: Material(
+              color: context.tobyColors.layeredSurface,
+              surfaceTintColor: Colors.transparent,
+              borderRadius: BorderRadius.circular(AppRadius.medium),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: ValueKey('catalogue-home-title-${widget.title.slug}'),
+                onTap: widget.onTap,
+                child: Stack(
+                  fit: StackFit.expand,
+                  alignment: Alignment.bottomLeft,
+                  children: [
+                    CatalogueArtwork(
+                      reference: widget.title.posterRef,
+                      expiresAt: widget.title.posterArtworkExpiresAt,
+                      variant: CatalogueArtworkVariant.poster,
+                      cropIndex: widget.cropIndex,
+                    ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color(0x00000000),
+                            Color(0x1705070B),
+                            Color(0xD905070B),
+                          ],
+                          stops: [0.52, 0.68, 1],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 8,
+                      right: 8,
+                      bottom: widget.showProgress ? 10 : 8,
+                      child: Text(
+                        widget.title.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: Colors.white,
+                          height: 1.08,
+                          shadows: const [
+                            Shadow(color: Color(0xCC000000), blurRadius: 8),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (widget.showProgress)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: LinearProgressIndicator(
+                          value: 0.42 + (widget.title.slug.length % 4) * 0.1,
+                          minHeight: 3,
+                          color: AppColors.brandBlue,
+                          backgroundColor: Colors.white30,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
-            if (showProgress)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: LinearProgressIndicator(
-                  value: 0.42 + (title.slug.length % 4) * 0.1,
-                  minHeight: 4,
-                  color: AppColors.brandBlue,
-                  backgroundColor: Colors.white30,
-                ),
-              ),
-          ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

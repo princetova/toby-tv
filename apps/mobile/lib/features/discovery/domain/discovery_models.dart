@@ -59,6 +59,8 @@ class ContinueWatchingItem {
       (durationSeconds - positionSeconds).clamp(0, durationSeconds);
 }
 
+const continueWatchingMinimumPosition = Duration(seconds: 30);
+
 class DiscoveryRail {
   const DiscoveryRail({
     required this.key,

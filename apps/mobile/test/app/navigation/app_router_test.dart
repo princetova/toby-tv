@@ -9,6 +9,7 @@ import 'package:toby_tv/features/auth/application/auth_controller.dart';
 import 'package:toby_tv/features/auth/application/create_account_draft_controller.dart';
 import 'package:toby_tv/features/auth/domain/auth_models.dart';
 import 'package:toby_tv/features/auth/presentation/account_details_screen.dart';
+import 'package:toby_tv/features/auth/presentation/auth_reconnecting_screen.dart';
 import 'package:toby_tv/features/auth/presentation/finish_sign_up_screen.dart';
 import 'package:toby_tv/features/auth/presentation/notification_invitation_screen.dart';
 import 'package:toby_tv/features/auth/presentation/profile_education_screen.dart';
@@ -16,12 +17,17 @@ import 'package:toby_tv/features/auth/presentation/verify_email_screen.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
 import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
 import 'package:toby_tv/features/foundation/presentation/foundation_screen.dart';
+import 'package:toby_tv/features/messaging/application/message_controller.dart';
+import 'package:toby_tv/features/notifications/application/notification_controller.dart';
+import 'package:toby_tv/features/notifications/data/notification_repository.dart';
+import 'package:toby_tv/features/notifications/domain/notification_models.dart';
 import 'package:toby_tv/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:toby_tv/features/profile/application/viewing_profile_controller.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 import 'package:toby_tv/features/splash/presentation/splash_screen.dart';
 
 import '../../features/discovery/discovery_test_repository.dart';
+import '../../features/messaging/message_test_repository.dart';
 
 const restoredUser = AuthUser(
   id: 'user-1',
@@ -80,6 +86,48 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Who’s watching?'), findsNothing);
+    expect(find.byType(ProfileEducationScreen), findsNothing);
+  });
+
+  testWidgets('backend timeout keeps restored Firebase user off credentials', (
+    tester,
+  ) async {
+    final controller = _RouterAuthController.reconnecting();
+    final container = await _pumpApp(tester, controller);
+
+    container.read(appRouterProvider).go(AppRoutes.foundationPath);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AuthReconnectingScreen), findsOneWidget);
+    expect(find.text('Connecting to TOBY TV'), findsOneWidget);
+    expect(find.text('Enter your password'), findsNothing);
+    expect(
+      container.read(appRouterProvider).routeInformationProvider.value.uri.path,
+      AppRoutes.reconnectingPath,
+    );
+  });
+
+  testWidgets('returning sign-in routes directly to profile entry', (
+    tester,
+  ) async {
+    final controller = _RouterAuthController.unauthenticated();
+    final container = await _pumpApp(tester, controller);
+    await container.read(authControllerProvider.future);
+
+    container
+        .read(appRouterProvider)
+        .goNamed(AppRoutes.signInPasswordName, extra: 'viewer@example.com');
+    await tester.pumpAndSettle();
+    controller.authenticate();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FoundationScreen), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('profile-entry-cinematic-layout')),
+      findsOneWidget,
+    );
+    expect(find.byType(ProfileEducationScreen), findsNothing);
+    expect(find.byType(NotificationInvitationScreen), findsNothing);
   });
 
   testWidgets('signing out returns to onboarding', (tester) async {
@@ -93,9 +141,11 @@ void main() {
     expect(find.byType(FoundationScreen), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('profile-entry-tile')));
-    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
     await tester.pumpAndSettle();
     await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Sign Out'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign Out'));
     await tester.pump();
@@ -140,6 +190,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NotificationInvitationScreen), findsOneWidget);
+    await tester.ensureVisible(find.text('Not now'));
     await tester.tap(find.text('Not now'));
     await tester.pumpAndSettle();
     expect(find.byType(ProfileEducationScreen), findsOneWidget);
@@ -292,6 +343,10 @@ Future<ProviderContainer> _pumpApp(
       ),
       catalogueControllerProvider.overrideWith(_RouterCatalogueController.new),
       discoveryRepositoryProvider.overrideWithValue(FakeDiscoveryRepository()),
+      messageRepositoryProvider.overrideWithValue(FakeMessageRepository()),
+      notificationRepositoryProvider.overrideWithValue(
+        _RouterNotificationRepository(),
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -300,6 +355,24 @@ Future<ProviderContainer> _pumpApp(
   );
   await tester.pump();
   return container;
+}
+
+class _RouterNotificationRepository implements NotificationRepository {
+  @override
+  Future<NotificationPage> list({String? cursor}) async =>
+      const NotificationPage(items: [], nextCursor: null);
+
+  @override
+  Future<int> unreadCount() async => 0;
+
+  @override
+  Future<void> markRead(String id) async {}
+
+  @override
+  Future<void> markAllRead() async {}
+
+  @override
+  Future<void> publishAnnouncement(String title, String message) async {}
 }
 
 class _RouterCatalogueController extends CatalogueController {
@@ -327,6 +400,14 @@ class _RouterAuthController extends AuthController {
     : _restoration = null,
       _initial = const AuthState.unauthenticated();
 
+  _RouterAuthController.reconnecting()
+    : _restoration = null,
+      _initial = const AuthState.reconnecting(
+        email: 'viewer@example.com',
+        firebaseUid: 'firebase-user-1',
+        message: 'TOBY TV is taking longer than usual to respond.',
+      );
+
   final Completer<AuthState>? _restoration;
   final AuthState? _initial;
   bool? registeredMarketingOptIn;
@@ -341,6 +422,10 @@ class _RouterAuthController extends AuthController {
   }
 
   void complete(AuthState value) => _restoration!.complete(value);
+
+  void authenticate() {
+    state = const AsyncData(AuthState.authenticated(restoredUser));
+  }
 
   @override
   Future<void> signOut() async {

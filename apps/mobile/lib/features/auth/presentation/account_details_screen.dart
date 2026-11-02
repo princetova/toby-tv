@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
-import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../domain/create_account_draft.dart';
 import 'auth_validators.dart';
@@ -17,6 +17,7 @@ class AccountDetailsScreen extends StatefulWidget {
     required this.onBack,
     required this.onContinue,
     this.datePicker,
+    this.lockEmail = false,
     super.key,
   });
 
@@ -24,6 +25,7 @@ class AccountDetailsScreen extends StatefulWidget {
   final ValueChanged<CreateAccountDraft> onBack;
   final ValueChanged<CreateAccountDraft> onContinue;
   final AccountDatePicker? datePicker;
+  final bool lockEmail;
 
   @override
   State<AccountDetailsScreen> createState() => _AccountDetailsScreenState();
@@ -99,7 +101,7 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     return SignUpScaffold(
-      title: 'Sign up',
+      title: widget.lockEmail ? 'Complete account setup' : 'Sign up',
       onBack: () => widget.onBack(_currentDraft),
       child: Form(
         key: _formKey,
@@ -123,11 +125,14 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
               textInputAction: TextInputAction.next,
               autofillHints: const [AutofillHints.familyName],
             ),
-            const Padding(
-              padding: EdgeInsets.only(top: 7, left: 2),
+            Padding(
+              padding: const EdgeInsets.only(top: 7, left: 2),
               child: Text(
                 'Use the name you want shown on your TOBY TV account.',
-                style: TextStyle(color: AppColors.muted, height: 1.35),
+                style: TextStyle(
+                  color: context.tobyColors.secondaryText,
+                  height: 1.35,
+                ),
               ),
             ),
             const SizedBox(height: AppSpacing.medium),
@@ -144,11 +149,14 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
                 icon: const Icon(Icons.calendar_month_outlined),
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.only(top: 7, left: 2),
+            Padding(
+              padding: const EdgeInsets.only(top: 7, left: 2),
               child: Text(
                 'Your birthday won’t be shown to other viewers.',
-                style: TextStyle(color: AppColors.muted, height: 1.35),
+                style: TextStyle(
+                  color: context.tobyColors.secondaryText,
+                  height: 1.35,
+                ),
               ),
             ),
             const SizedBox(height: AppSpacing.medium),
@@ -156,17 +164,21 @@ class _AccountDetailsScreenState extends State<AccountDetailsScreen> {
               key: const ValueKey('account-email'),
               controller: _emailController,
               label: 'Email address',
+              enabled: !widget.lockEmail,
               validator: AuthValidators.email,
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.done,
               autofillHints: const [AutofillHints.email],
               onFieldSubmitted: (_) => _continue(),
             ),
-            const Padding(
-              padding: EdgeInsets.only(top: 7, left: 2),
+            Padding(
+              padding: const EdgeInsets.only(top: 7, left: 2),
               child: Text(
                 'We’ll email you with verification and important account updates.',
-                style: TextStyle(color: AppColors.muted, height: 1.35),
+                style: TextStyle(
+                  color: context.tobyColors.secondaryText,
+                  height: 1.35,
+                ),
               ),
             ),
             const SizedBox(height: AppSpacing.large),

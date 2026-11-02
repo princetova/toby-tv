@@ -25,3 +25,8 @@ export class SyncProfileDto {
   @IsBoolean()
   marketingOptIn = false;
 }
+
+export class DeleteAccountDto {
+  @Equals('DELETE')
+  confirmation!: 'DELETE';
+}

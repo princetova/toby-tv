@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+
+import '../../../../app/theme/app_theme.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../design_system/tokens/app_colors.dart';
 import '../../../../design_system/tokens/app_radius.dart';
 
 class AuthTextField extends StatelessWidget {
@@ -62,33 +63,38 @@ class AuthTextField extends StatelessWidget {
       inputFormatters: inputFormatters,
       autocorrect: false,
       enableSuggestions: !obscureText,
-      style: const TextStyle(color: Colors.white, fontSize: 16),
+      style: TextStyle(color: context.tobyColors.primaryText, fontSize: 16),
       decoration: InputDecoration(
         labelText: label,
         hintText: hintText,
-        labelStyle: const TextStyle(color: AppColors.muted),
-        hintStyle: TextStyle(color: AppColors.muted.withValues(alpha: 0.75)),
+        labelStyle: TextStyle(color: context.tobyColors.secondaryText),
+        hintStyle: TextStyle(
+          color: context.tobyColors.secondaryText.withValues(alpha: 0.85),
+        ),
         filled: true,
-        fillColor: const Color(0xFF0B0F17),
+        fillColor: context.tobyColors.elevatedSurface,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 18,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.medium),
-          borderSide: const BorderSide(color: AppColors.outline),
+          borderSide: BorderSide(color: context.tobyColors.outline),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.medium),
-          borderSide: const BorderSide(color: AppColors.outline),
+          borderSide: BorderSide(color: context.tobyColors.outline),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.medium),
-          borderSide: const BorderSide(color: AppColors.brandBlue, width: 2),
+          borderSide: BorderSide(
+            color: Theme.of(context).colorScheme.primary,
+            width: 2,
+          ),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.medium),
-          borderSide: const BorderSide(color: AppColors.error),
+          borderSide: BorderSide(color: context.tobyColors.error),
         ),
         suffixIcon: onToggleObscure == null
             ? suffixIcon

@@ -1,8 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
-import 'package:toby_tv/design_system/components/branding/toby_wordmark.dart';
 import 'package:toby_tv/features/catalogue/application/catalogue_controller.dart';
 import 'package:toby_tv/features/catalogue/domain/catalogue_models.dart';
 import 'package:toby_tv/features/catalogue/presentation/catalogue_browse_screen.dart';
@@ -14,8 +15,11 @@ import 'package:toby_tv/features/catalogue/presentation/movie_details_screen.dar
 import 'package:toby_tv/features/catalogue/presentation/series_details_screen.dart';
 import 'package:toby_tv/features/catalogue/presentation/widgets/catalogue_artwork.dart';
 import 'package:toby_tv/features/catalogue/presentation/widgets/catalogue_home_widgets.dart';
+import 'package:toby_tv/features/discovery/application/discovery_controller.dart';
+import 'package:toby_tv/features/discovery/domain/discovery_models.dart';
 import 'package:toby_tv/features/profile/domain/viewing_profile.dart';
 
+import '../discovery/discovery_test_repository.dart';
 import 'catalogue_test_repository.dart';
 
 const profile = ViewingProfile(id: 'profile-1', name: 'Toby Viewer');
@@ -34,94 +38,52 @@ const remoteLumenDrift = CatalogueTitle(
 );
 
 void main() {
-  testWidgets('Home renders the featured hero and rails in approved order', (
+  testWidgets('Browse renders no unsupported recommendation rails', (
     tester,
   ) async {
     await _pumpHome(tester, FakeCatalogueRepository());
     await tester.pumpAndSettle();
 
-    expect(find.text('Home'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('catalogue-featured-hero')),
-      findsOneWidget,
-    );
+    expect(find.text('Browse'), findsOneWidget);
+    expect(find.text('Explore the available catalogue'), findsOneWidget);
+    expect(find.text('Lumen Drift'), findsOneWidget);
     expect(find.text('Explore'), findsNothing);
-    expect(find.byKey(const ValueKey('catalogue-grid')), findsNothing);
     expect(
       find.byKey(const ValueKey('catalogue-artwork-fallback')),
       findsWidgets,
     );
     final homeBrand = find.byType(TobyHomeBrand);
     expect(homeBrand, findsOneWidget);
-    final wordmark = tester.widget<TobyWordmark>(
-      find.descendant(of: homeBrand, matching: find.byType(TobyWordmark)),
+    final monogram = tester.widget<Image>(
+      find.descendant(of: homeBrand, matching: find.byType(Image)),
     );
-    expect(wordmark.width, greaterThanOrEqualTo(48));
+    expect(
+      monogram.image,
+      const AssetImage('assets/branding/toby_tv_monogram2.png'),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('toby-home-monogram'))),
+      const Size.square(38),
+    );
     expect(find.text('TT'), findsNothing);
 
-    final expectedTitles = [
-      'Because you liked…',
-      'Continue watching for Toby Viewer',
-      'Your Next Watch',
-      'My List',
-      'Only on Toby TV',
-      'Perfect popcorn movies',
-      'TV Shows set in New York City',
-      'Emmy-winning TV Comedies',
-      'US Reality TV',
-      'Comedy Movies about Friendship',
-      'Because you added…to your list',
-      'Because you watched…',
-      'Today’s Top Picks for You',
-    ];
-    expect(CatalogueHomeSelector.railTitles, const [
-      'Because you liked…',
-      'Continue watching',
-      'Your Next Watch',
-      'My List',
-      'Only on Toby TV',
-      'Perfect popcorn movies',
-      'TV Shows set in New York City',
-      'Emmy-winning TV Comedies',
-      'US Reality TV',
-      'Comedy Movies about Friendship',
-      'Because you added…to your list',
-      'Because you watched…',
-      'Today’s Top Picks for You',
-    ]);
-    final homeScrollable = find
-        .descendant(
-          of: find.byKey(const ValueKey('catalogue-home-scroll')),
-          matching: find.byType(Scrollable),
-        )
-        .first;
-    for (final title in expectedTitles) {
-      await tester.scrollUntilVisible(
-        find.byKey(ValueKey('catalogue-rail-$title')),
-        380,
-        scrollable: homeScrollable,
-      );
-      expect(find.text(title), findsOneWidget);
-    }
+    expect(find.byType(CatalogueHomeRail), findsNothing);
+    expect(find.text('Because you liked…'), findsNothing);
+    expect(find.text('Only on Toby TV'), findsNothing);
+    expect(find.text('Today’s Top Picks for You'), findsNothing);
   });
 
-  testWidgets('API artwork references drive every dynamic artwork slot', (
+  testWidgets('API artwork references drive dynamic detail and episode slots', (
     tester,
   ) async {
     final repository = FakeCatalogueRepository(items: const [remoteLumenDrift]);
-    await _pumpHome(tester, repository);
-    await tester.pump();
-    expect(
-      find.byKey(
-        const ValueKey(
-          'catalogue-artwork-network-https://media.example.test/lumen-poster.webp',
-        ),
+    await _pumpScreen(
+      tester,
+      repository,
+      const MovieDetailsScreen(
+        slug: 'lumen-drift',
+        initialTitle: remoteLumenDrift,
       ),
-      findsWidgets,
-    );
-
-    await tester.tap(
-      find.byKey(const ValueKey('catalogue-feature-lumen-drift')),
     );
     await tester.pumpAndSettle();
     expect(find.byType(MovieDetailsScreen), findsOneWidget);
@@ -134,26 +96,28 @@ void main() {
       findsOneWidget,
     );
 
-    const episode = CatalogueEpisode(
+    final episode = CatalogueEpisode(
       id: 'episode-with-art',
       seasonNumber: 1,
       episodeNumber: 1,
       title: 'Remote Artwork',
       synopsis: 'The API supplies this episode artwork reference.',
       runtimeMinutes: 42,
-      artworkRef: 'https://media.example.test/episode.webp',
+      artworkRef:
+          'https://image.mux.com/episode-signed-id/thumbnail.jpg?token=temporary',
+      artworkExpiresAt: DateTime.now().add(const Duration(minutes: 5)),
       isAvailable: true,
     );
     await _pumpScreen(
       tester,
       repository,
-      EpisodeList(episodes: const [episode], onSelected: (_) {}),
+      EpisodeList(episodes: [episode], onSelected: (_) {}),
     );
     await tester.pump();
     expect(
       find.byKey(
         const ValueKey(
-          'catalogue-artwork-network-https://media.example.test/episode.webp',
+          'catalogue-artwork-network-https://image.mux.com/episode-signed-id/thumbnail.jpg?token=temporary',
         ),
       ),
       findsOneWidget,
@@ -180,12 +144,7 @@ void main() {
       find.byKey(const ValueKey('catalogue-artwork-fallback')),
       findsOneWidget,
     );
-    final fallbackImage = tester.widget<Image>(find.byType(Image));
-    expect(fallbackImage.image, isA<AssetImage>());
-    expect(
-      (fallbackImage.image as AssetImage).assetName,
-      TobyWordmark.assetPath,
-    );
+    expect(find.byKey(const ValueKey('toby-wordmark')), findsOneWidget);
 
     await _pumpArtwork(tester, 'https://invalid.invalid/missing.webp');
     await tester.pumpAndSettle();
@@ -252,41 +211,427 @@ void main() {
     expect(title.artworkExpiresAt, DateTime.parse('2026-08-09T12:05:00.000Z'));
   });
 
-  testWidgets('hero actions are bounded and cards open existing details', (
-    tester,
-  ) async {
-    await _pumpHome(tester, FakeCatalogueRepository());
-    await tester.pumpAndSettle();
-
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('catalogue-hero-play')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('catalogue-hero-play')));
-    await tester.pump();
+  test('artwork decode size follows rendered pixels and remains bounded', () {
     expect(
-      find.text('Playback is not available for this title.'),
-      findsOneWidget,
+      catalogueArtworkDecodeSize(
+        const BoxConstraints.tightFor(width: 120, height: 180),
+        3,
+      ),
+      (width: 360, height: null),
     );
+    expect(
+      catalogueArtworkDecodeSize(
+        const BoxConstraints.tightFor(width: 1200, height: 900),
+        4,
+      ),
+      (width: 2048, height: null),
+    );
+    expect(catalogueArtworkDecodeSize(const BoxConstraints(maxHeight: 90), 2), (
+      width: null,
+      height: 180,
+    ));
+  });
 
+  testWidgets('Browse cards open existing details', (tester) async {
     await _pumpHome(tester, FakeCatalogueRepository());
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('catalogue-hero-my-list')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('catalogue-hero-my-list')));
-    await tester.pump();
-    expect(find.text('My List is coming in v0.6'), findsOneWidget);
 
-    await _pumpHome(tester, FakeCatalogueRepository());
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('catalogue-feature-lumen-drift')),
-    );
+    final lumenDrift = find.text('Lumen Drift').first;
+    await tester.ensureVisible(lumenDrift);
+    await tester.tap(lumenDrift);
     await tester.pumpAndSettle();
     expect(find.byType(MovieDetailsScreen), findsOneWidget);
     expect(find.text('104 min'), findsOneWidget);
+  });
+
+  testWidgets('Browse loads the next page and exposes a bounded retry', (
+    tester,
+  ) async {
+    final repository = FakeCatalogueRepository(failLoadMoreOnce: true);
+    await _pumpHome(tester, repository);
+    await tester.pump();
+
+    expect(find.text('Atlas Station'), findsNothing);
+    tester
+        .widget<OutlinedButton>(
+          find.byKey(const ValueKey('catalogue-load-more')),
+        )
+        .onPressed!();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Retry loading titles'), findsOneWidget);
+    expect(find.text('Lumen Drift'), findsOneWidget);
+
+    tester
+        .widget<OutlinedButton>(
+          find.byKey(const ValueKey('catalogue-load-more')),
+        )
+        .onPressed!();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Atlas Station'), findsOneWidget);
+    expect(repository.browseCalls, 3);
+  });
+
+  testWidgets('Series filter continues paging until a matching title exists', (
+    tester,
+  ) async {
+    final repository = FakeCatalogueRepository();
+    await _pumpHome(tester, repository);
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('catalogue-series-pill')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Series'), findsWidgets);
+    expect(find.text('Atlas Station'), findsOneWidget);
+    expect(find.text('Lumen Drift'), findsNothing);
+    expect(repository.browseCalls, 2);
+  });
+
+  testWidgets('rapid Browse title taps push only one details route', (
+    tester,
+  ) async {
+    final observer = _CountingNavigatorObserver();
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(),
+      const CatalogueBrowseScreen(profile: profile),
+      navigatorObservers: [observer],
+    );
+    await tester.pump();
+
+    final titleCard = find
+        .ancestor(of: find.text('Lumen Drift'), matching: find.byType(InkWell))
+        .first;
+    final onTap = tester.widget<InkWell>(titleCard).onTap!;
+    onTap();
+    onTap();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(observer.pushCount, 2);
+    expect(find.byType(MovieDetailsScreen), findsOneWidget);
+  });
+
+  testWidgets(
+    'Movie Details renders preliminary metadata then applies authoritative details',
+    (tester) async {
+      const preliminary = CatalogueTitle(
+        id: 'movie-fast-details',
+        kind: CatalogueKind.movie,
+        title: 'Fast Details',
+        slug: 'fast-details',
+        synopsis: 'Metadata already supplied by Home.',
+        releaseYear: 2025,
+        maturityRating: 'PG',
+        runtimeMinutes: 88,
+        backdropRef: 'https://media.example.test/preview.webp',
+        playbackAvailable: true,
+        genres: [drama],
+      );
+      const authoritative = CatalogueTitle(
+        id: 'movie-fast-details',
+        kind: CatalogueKind.movie,
+        title: 'Fast Details',
+        slug: 'fast-details',
+        synopsis: 'Authoritative metadata returned by the API.',
+        releaseYear: 2026,
+        maturityRating: 'PG-13',
+        runtimeMinutes: 91,
+        backdropRef: 'https://media.example.test/current.webp',
+        playbackAvailable: true,
+        genres: [drama, scienceFiction],
+      );
+      final gate = Completer<void>();
+      final repository = FakeCatalogueRepository(
+        items: const [authoritative],
+        movieGate: gate,
+      );
+      await _pumpScreen(
+        tester,
+        repository,
+        const MovieDetailsScreen(
+          slug: 'fast-details',
+          initialTitle: preliminary,
+        ),
+        settle: false,
+      );
+      await tester.pump();
+
+      expect(find.text('Metadata already supplied by Home.'), findsOneWidget);
+      expect(find.text('88 min'), findsOneWidget);
+      expect(find.text('Checking availability…'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.descendant(
+                of: find.byKey(const ValueKey('movie-details-play')),
+                matching: find.byType(FilledButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.byKey(const ValueKey('movie-download-action')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(repository.movieCalls, 1);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Authoritative metadata returned by the API.'),
+        findsOneWidget,
+      );
+      expect(find.text('Metadata already supplied by Home.'), findsNothing);
+      expect(find.text('91 min'), findsOneWidget);
+      expect(find.text('Play'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.descendant(
+                of: find.byKey(const ValueKey('movie-details-play')),
+                matching: find.byType(FilledButton),
+              ),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.byKey(const ValueKey('movie-download-action')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+    },
+  );
+
+  testWidgets(
+    'failed details refresh retains preliminary metadata and can retry',
+    (tester) async {
+      const preliminary = CatalogueTitle(
+        id: 'movie-refresh-failure',
+        kind: CatalogueKind.movie,
+        title: 'Still Visible',
+        slug: 'refresh-failure',
+        synopsis: 'Safe preliminary metadata.',
+        releaseYear: 2026,
+        maturityRating: 'PG',
+        playbackAvailable: true,
+        genres: [drama],
+      );
+      final repository = FakeCatalogueRepository(
+        items: const [preliminary],
+        failMovie: true,
+      );
+      await _pumpScreen(
+        tester,
+        repository,
+        const MovieDetailsScreen(
+          slug: 'refresh-failure',
+          initialTitle: preliminary,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Safe preliminary metadata.'), findsOneWidget);
+      expect(
+        find.text('Current availability could not be checked.'),
+        findsOneWidget,
+      );
+      expect(find.text('We couldn’t load the catalogue'), findsNothing);
+      expect(find.text('Checking availability…'), findsOneWidget);
+
+      repository.failMovie = false;
+      tester
+          .widget<TextButton>(
+            find.byKey(const ValueKey('movie-details-refresh-retry')),
+          )
+          .onPressed!();
+      await tester.pumpAndSettle();
+
+      expect(repository.movieCalls, 2);
+      expect(
+        find.text('Current availability could not be checked.'),
+        findsNothing,
+      );
+      expect(find.text('Play'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Movie Details uses a cinematic desktop hero without removing actions',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await _pumpScreen(
+        tester,
+        FakeCatalogueRepository(items: const [remoteLumenDrift]),
+        const MovieDetailsScreen(
+          slug: 'lumen-drift',
+          initialTitle: remoteLumenDrift,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(
+          const ValueKey(
+            'catalogue-artwork-network-https://media.example.test/lumen-poster.webp',
+          ),
+        ),
+        findsOneWidget,
+      );
+      final poster = find.byKey(
+        const ValueKey('catalogue-details-poster-ratio'),
+      );
+      expect(poster, findsOneWidget);
+      expect(
+        tester.widget<AspectRatio>(poster).aspectRatio,
+        CatalogueArtworkVariant.poster.aspectRatio,
+      );
+      expect(tester.getSize(poster), const Size(190, 285));
+      expect(find.byKey(const ValueKey('movie-details-play')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('catalogue-details-actions-panel')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('movie-download-action')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('movie-share-action')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('movie-details-synopsis')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Movie Details keeps its mobile hero compact and readable', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(items: const [remoteLumenDrift]),
+      const MovieDetailsScreen(
+        slug: 'lumen-drift',
+        initialTitle: remoteLumenDrift,
+      ),
+      textScale: 1.3,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lumen Drift'), findsOneWidget);
+    expect(find.byKey(const ValueKey('movie-details-play')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'Movie Details supports narrow 200 percent text and long metadata',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      const title = CatalogueTitle(
+        id: 'long-detail-movie',
+        kind: CatalogueKind.movie,
+        title: 'The Long Journey Beyond the Last Visible Horizon',
+        slug: 'long-detail-movie',
+        synopsis:
+            'A patient crew follows a fading transmission across an unmapped region while the mission changes around them.',
+        releaseYear: 2026,
+        maturityRating: 'TV-14',
+        runtimeMinutes: 147,
+        playbackAvailable: true,
+        genres: [
+          CatalogueGenre(
+            name: 'Science Fiction Drama',
+            slug: 'science-fiction',
+          ),
+          CatalogueGenre(name: 'Character Adventure', slug: 'adventure'),
+        ],
+      );
+
+      await _pumpScreen(
+        tester,
+        FakeCatalogueRepository(items: const [title]),
+        const MovieDetailsScreen(slug: 'long-detail-movie'),
+        textScale: 2,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(title.title), findsOneWidget);
+      expect(find.byKey(const ValueKey('movie-details-play')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('rapid Movie Play taps push only one player route', (
+    tester,
+  ) async {
+    final observer = _CountingNavigatorObserver();
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(items: const [bigBuckBunny]),
+      const MovieDetailsScreen(
+        slug: 'big-buck-bunny',
+        initialTitle: bigBuckBunny,
+      ),
+      navigatorObservers: [observer],
+    );
+    await tester.pumpAndSettle();
+    final initialPushes = observer.pushCount;
+    final button = tester.widget<FilledButton>(
+      find.descendant(
+        of: find.byKey(const ValueKey('movie-details-play')),
+        matching: find.byType(FilledButton),
+      ),
+    );
+
+    button.onPressed!();
+    button.onPressed!();
+
+    expect(observer.pushCount, initialPushes + 1);
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('failed initial details request exits loading with an error', (
+    tester,
+  ) async {
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(failMovie: true),
+      const MovieDetailsScreen(slug: 'missing-details'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('We couldn’t load the catalogue'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
   });
 
   testWidgets('categories use the exact approved order and close controls', (
@@ -400,39 +745,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Categories'), findsOneWidget);
+    expect(find.text('Sci-Fi'), findsOneWidget);
     expect(find.byKey(const ValueKey('catalogue-filter-back')), findsOneWidget);
-    await tester.drag(
-      find.byKey(const ValueKey('catalogue-home-scroll')),
-      const Offset(0, -560),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('catalogue-home-title-the-quiet-circuit')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const ValueKey('catalogue-home-title-lumen-drift')),
-      findsWidgets,
-    );
+    expect(find.text('The Quiet Circuit'), findsNothing);
+    expect(find.text('Lumen Drift'), findsOneWidget);
 
-    await tester.drag(
-      find.byKey(const ValueKey('catalogue-home-scroll')),
-      const Offset(0, 700),
-    );
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('catalogue-filter-back')));
     await tester.pumpAndSettle();
-    expect(find.text('Categories'), findsOneWidget);
-    await tester.drag(
-      find.byKey(const ValueKey('catalogue-home-scroll')),
-      const Offset(0, -560),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('catalogue-home-title-the-quiet-circuit')),
-      findsWidgets,
-    );
+    expect(find.text('Browse'), findsOneWidget);
+    expect(find.byKey(const ValueKey('catalogue-filter-back')), findsNothing);
+    expect(find.text('Lumen Drift'), findsOneWidget);
   });
 
   testWidgets('reserved categories show a bounded coming-later state', (
@@ -471,9 +793,231 @@ void main() {
       await tester.tap(find.text('1. Signal Garden'));
       await tester.pumpAndSettle();
       expect(find.byType(EpisodeInformationScreen), findsOneWidget);
-      expect(find.text('Season 2  •  Episode 1  •  47 min'), findsOneWidget);
+      expect(find.text('S2 E1'), findsOneWidget);
+      expect(find.text('47 min'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'series details resumes the exact saved episode and marks its row',
+    (tester) async {
+      final discovery = FakeDiscoveryRepository(titles: const [atlasStation])
+        ..progressItems.add(
+          ContinueWatchingItem(
+            id: 'atlas-episode-two-progress',
+            title: atlasStation,
+            episode: atlasEpisodes[1],
+            positionSeconds: 630,
+            durationSeconds: 2760,
+            completed: false,
+            lastWatchedAt: DateTime.utc(2026, 10, 17),
+          ),
+        );
+      await _pumpScreen(
+        tester,
+        FakeCatalogueRepository(),
+        const SeriesDetailsScreen(slug: 'atlas-station'),
+        discoveryRepository: discovery,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('series-resume-label')), findsOneWidget);
+      expect(find.text('S1 E2 · A Borrowed Horizon'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('episode-progress-episode-2')),
+        findsOneWidget,
+      );
+
+      final play = find.byKey(const ValueKey('series-details-play'));
+      await tester.ensureVisible(play);
+      await tester.tap(play);
+      await tester.pumpAndSettle();
+      expect(find.byType(EpisodeInformationScreen), findsOneWidget);
+      expect(find.text('S1 E2'), findsOneWidget);
+      expect(find.text('46 min'), findsOneWidget);
+    },
+  );
+
+  testWidgets('series Play requires a currently playable episode', (
+    tester,
+  ) async {
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(
+        episodeItems: const [
+          CatalogueEpisode(
+            id: 'processing-episode',
+            seasonNumber: 1,
+            episodeNumber: 1,
+            title: 'Still Processing',
+            synopsis: 'The episode is visible but its media is not ready.',
+            runtimeMinutes: 44,
+            isAvailable: true,
+          ),
+        ],
+      ),
+      const SeriesDetailsScreen(slug: 'atlas-station'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('No playable episodes'), findsOneWidget);
+    final button = tester.widget<FilledButton>(
+      find.descendant(
+        of: find.byKey(const ValueKey('series-details-play')),
+        matching: find.byType(FilledButton),
+      ),
+    );
+    expect(button.onPressed, isNull);
+  });
+
+  testWidgets('completed series progress does not become a Resume action', (
+    tester,
+  ) async {
+    final discovery = FakeDiscoveryRepository(titles: const [atlasStation])
+      ..progressItems.add(
+        ContinueWatchingItem(
+          id: 'completed-episode-progress',
+          title: atlasStation,
+          episode: atlasEpisodes[1],
+          positionSeconds: 2760,
+          durationSeconds: 2760,
+          completed: true,
+          lastWatchedAt: DateTime.utc(2026, 10, 17),
+        ),
+      );
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(),
+      const SeriesDetailsScreen(slug: 'atlas-station'),
+      discoveryRepository: discovery,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('series-resume-label')), findsNothing);
+    expect(find.text('Play'), findsOneWidget);
+  });
+
+  testWidgets('rapid Series episode launches push only one route', (
+    tester,
+  ) async {
+    final observer = _CountingNavigatorObserver();
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(),
+      const SeriesDetailsScreen(slug: 'atlas-station'),
+      navigatorObservers: [observer],
+    );
+    await tester.pumpAndSettle();
+    final initialPushes = observer.pushCount;
+    final button = tester.widget<FilledButton>(
+      find.descendant(
+        of: find.byKey(const ValueKey('series-details-play')),
+        matching: find.byType(FilledButton),
+      ),
+    );
+
+    button.onPressed!();
+    button.onPressed!();
+    await tester.pump();
+
+    expect(observer.pushCount, initialPushes + 1);
+  });
+
+  testWidgets('series progress is reloaded when the account owner changes', (
+    tester,
+  ) async {
+    final firstRepository =
+        FakeDiscoveryRepository(titles: const [atlasStation])
+          ..progressItems.add(
+            ContinueWatchingItem(
+              id: 'first-owner-progress',
+              title: atlasStation,
+              episode: atlasEpisodes[1],
+              positionSeconds: 630,
+              durationSeconds: 2760,
+              completed: false,
+              lastWatchedAt: DateTime.utc(2026, 10, 17),
+            ),
+          );
+    final secondRepository = FakeDiscoveryRepository(
+      titles: const [atlasStation],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          catalogueRepositoryProvider.overrideWithValue(
+            FakeCatalogueRepository(),
+          ),
+          homeDiscoveryOwnerProvider.overrideWith(
+            (ref) => ref.watch(_detailOwnerProvider),
+          ),
+          discoveryRepositoryProvider.overrideWith(
+            (ref) => ref.watch(_detailOwnerProvider) == 'account-a'
+                ? firstRepository
+                : secondRepository,
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const SeriesDetailsScreen(slug: 'atlas-station'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('series-resume-label')), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SeriesDetailsScreen)),
+    );
+    container.read(_detailOwnerProvider.notifier).select('account-b');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('series-resume-label')), findsNothing);
+    expect(find.text('Play'), findsOneWidget);
+  });
+
+  testWidgets('series details remains usable on a compact phone viewport', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(),
+      const SeriesDetailsScreen(slug: 'atlas-station'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('series-details-play')), findsOneWidget);
+    expect(find.byKey(const ValueKey('season-selector')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('series and episode rows support narrow 200 percent text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await _pumpScreen(
+      tester,
+      FakeCatalogueRepository(),
+      const SeriesDetailsScreen(slug: 'atlas-station'),
+      textScale: 2,
+    );
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -520));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('series-details-play')), findsOneWidget);
+    expect(find.text('1. The Unsent Map'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Home has loading, error, retry and empty states', (
     tester,
@@ -485,10 +1029,7 @@ void main() {
     expect(find.text('We couldn’t load the catalogue'), findsOneWidget);
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('catalogue-featured-hero')),
-      findsOneWidget,
-    );
+    expect(find.text('Lumen Drift'), findsOneWidget);
 
     await _pumpHome(tester, FakeCatalogueRepository(items: const []));
     await tester.pumpAndSettle();
@@ -544,10 +1085,8 @@ void main() {
           textScale: testCase.$2,
         );
         await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('catalogue-featured-hero')),
-          findsOneWidget,
-        );
+        expect(find.text('Browse'), findsOneWidget);
+        expect(find.text('Lumen Drift'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -591,13 +1130,22 @@ Future<void> _pumpScreen(
   Widget screen, {
   bool settle = true,
   double textScale = 1,
+  FakeDiscoveryRepository? discoveryRepository,
+  List<NavigatorObserver> navigatorObservers = const [],
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       key: UniqueKey(),
-      overrides: [catalogueRepositoryProvider.overrideWithValue(repository)],
+      overrides: [
+        catalogueRepositoryProvider.overrideWithValue(repository),
+        homeDiscoveryOwnerProvider.overrideWithValue('test-account'),
+        discoveryRepositoryProvider.overrideWithValue(
+          discoveryRepository ?? FakeDiscoveryRepository(),
+        ),
+      ],
       child: MaterialApp(
         theme: AppTheme.dark,
+        navigatorObservers: navigatorObservers,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
@@ -609,4 +1157,25 @@ Future<void> _pumpScreen(
     ),
   );
   if (settle) await tester.pump();
+}
+
+final _detailOwnerProvider = NotifierProvider<_DetailOwnerController, String?>(
+  _DetailOwnerController.new,
+);
+
+class _DetailOwnerController extends Notifier<String?> {
+  @override
+  String? build() => 'account-a';
+
+  void select(String owner) => state = owner;
+}
+
+class _CountingNavigatorObserver extends NavigatorObserver {
+  int pushCount = 0;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    pushCount++;
+    super.didPush(route, previousRoute);
+  }
 }

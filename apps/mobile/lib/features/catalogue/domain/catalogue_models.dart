@@ -35,6 +35,8 @@ class CatalogueTitle {
     this.posterRef,
     this.backdropRef,
     this.artworkExpiresAt,
+    this.posterArtworkExpiresAt,
+    this.backdropArtworkExpiresAt,
     this.playbackAvailable = false,
     this.licenceName,
     this.attributionText,
@@ -56,6 +58,16 @@ class CatalogueTitle {
     backdropRef: json['backdropRef'] as String?,
     artworkExpiresAt: DateTime.tryParse(
       json['artworkExpiresAt'] as String? ?? '',
+    ),
+    posterArtworkExpiresAt: DateTime.tryParse(
+      json['posterArtworkExpiresAt'] as String? ??
+          json['artworkExpiresAt'] as String? ??
+          '',
+    ),
+    backdropArtworkExpiresAt: DateTime.tryParse(
+      json['backdropArtworkExpiresAt'] as String? ??
+          json['artworkExpiresAt'] as String? ??
+          '',
     ),
     playbackAvailable: json['playbackAvailable'] as bool? ?? false,
     licenceName: json['licenceName'] as String?,
@@ -79,6 +91,8 @@ class CatalogueTitle {
   final String? posterRef;
   final String? backdropRef;
   final DateTime? artworkExpiresAt;
+  final DateTime? posterArtworkExpiresAt;
+  final DateTime? backdropArtworkExpiresAt;
   final bool playbackAvailable;
   final String? licenceName;
   final String? attributionText;
@@ -153,7 +167,9 @@ class CatalogueEpisode {
     required this.synopsis,
     required this.runtimeMinutes,
     required this.isAvailable,
+    this.playbackAvailable = false,
     this.artworkRef,
+    this.artworkExpiresAt,
     this.availableFrom,
     this.availableUntil,
   });
@@ -167,7 +183,11 @@ class CatalogueEpisode {
         synopsis: json['synopsis'] as String,
         runtimeMinutes: json['runtimeMinutes'] as int,
         artworkRef: json['artworkRef'] as String?,
+        artworkExpiresAt: DateTime.tryParse(
+          json['artworkExpiresAt'] as String? ?? '',
+        ),
         isAvailable: json['isAvailable'] as bool? ?? true,
+        playbackAvailable: json['playbackAvailable'] as bool? ?? false,
         availableFrom: _date(json['availableFrom']),
         availableUntil: _date(json['availableUntil']),
       );
@@ -179,7 +199,9 @@ class CatalogueEpisode {
   final String synopsis;
   final int runtimeMinutes;
   final String? artworkRef;
+  final DateTime? artworkExpiresAt;
   final bool isAvailable;
+  final bool playbackAvailable;
   final DateTime? availableFrom;
   final DateTime? availableUntil;
 }

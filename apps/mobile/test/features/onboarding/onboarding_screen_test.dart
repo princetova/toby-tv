@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toby_tv/app/theme/app_theme.dart';
-import 'package:toby_tv/design_system/components/branding/toby_wordmark.dart';
 import 'package:toby_tv/features/onboarding/models/onboarding_page_data.dart';
 import 'package:toby_tv/features/onboarding/presentation/onboarding_layout.dart';
 import 'package:toby_tv/features/onboarding/presentation/onboarding_screen.dart';
@@ -123,7 +122,7 @@ void main() {
       find.byKey(const ValueKey('onboarding-carousel-viewport')),
       const Offset(320, 0),
     );
-    await tester.pumpAndSettle();
+    await _pumpPageTransition(tester);
 
     expect(find.byKey(const ValueKey('onboarding-intro-page')), findsOneWidget);
     expect(find.bySemanticsLabel('Page 1 of 2'), findsOneWidget);
@@ -141,7 +140,7 @@ void main() {
 
     final buttonRect = tester.getRect(find.text('Get Started'));
     await tester.dragFrom(buttonRect.center, const Offset(-300, 0));
-    await tester.pumpAndSettle();
+    await _pumpPageTransition(tester);
 
     expect(find.byKey(const ValueKey('onboarding-intro-page')), findsOneWidget);
     expect(find.bySemanticsLabel('Page 1 of 2'), findsOneWidget);
@@ -226,12 +225,12 @@ void main() {
     );
   });
 
-  testWidgets('wordmark announces TOBY TV', (tester) async {
+  testWidgets('compact header monogram announces TOBY TV', (tester) async {
     final semantics = tester.ensureSemantics();
     await tester.pumpWidget(_onboardingHarness());
 
     expect(find.bySemanticsLabel('TOBY TV'), findsOneWidget);
-    expect(find.byKey(const ValueKey(TobyWordmark.assetPath)), findsOneWidget);
+    expect(find.byKey(const ValueKey('toby-monogram')), findsOneWidget);
     semantics.dispose();
   });
 
@@ -303,6 +302,36 @@ void main() {
     expect(callbackCount, 1);
   });
 
+  testWidgets('rapid Get Started taps request navigation only once', (
+    tester,
+  ) async {
+    var callbackCount = 0;
+    await tester.pumpWidget(
+      _onboardingHarness(onGetStarted: () => callbackCount++),
+    );
+    await tester.ensureVisible(find.text('Get Started'));
+    await tester.pump();
+
+    await tester.tap(find.text('Get Started'));
+    await tester.tap(find.text('Get Started'));
+
+    expect(callbackCount, 1);
+  });
+
+  testWidgets('rapid Sign In taps request navigation only once', (
+    tester,
+  ) async {
+    var callbackCount = 0;
+    await tester.pumpWidget(
+      _onboardingHarness(onSignIn: () => callbackCount++),
+    );
+
+    await tester.tap(find.text('Sign In'));
+    await tester.tap(find.text('Sign In'));
+
+    expect(callbackCount, 1);
+  });
+
   testWidgets('393 by 852 keeps both slides usable without overflow', (
     tester,
   ) async {
@@ -319,7 +348,7 @@ void main() {
     await tester.pump();
 
     final headerRect = _rectFor(tester, 'onboarding-header');
-    final wordmarkRect = _rectFor(tester, 'toby-wordmark');
+    final wordmarkRect = _rectFor(tester, 'toby-monogram');
     final signInTouchRect = _rectFor(tester, 'onboarding-sign-in');
     final signInVisualRect = _rectFor(tester, 'onboarding-sign-in-visual');
     final carouselRect = _rectFor(tester, 'onboarding-carousel-viewport');
@@ -327,7 +356,7 @@ void main() {
     final primaryButtonRect = _rectFor(tester, 'toby-primary-button');
 
     expect(headerRect.top - systemPadding.top, inInclusiveRange(22.0, 28.0));
-    expect(wordmarkRect.width, inInclusiveRange(104.0, 112.0));
+    expect(wordmarkRect.size, const Size(54, 54));
     expect(signInVisualRect.size, const Size(84, 42));
     expect(signInTouchRect.height, greaterThanOrEqualTo(48));
     expect(carouselRect.top, inInclusiveRange(142.0, 153.0));
@@ -386,6 +415,22 @@ void main() {
     secondRect = _rectFor(tester, 'onboarding-page-dot-1');
     expect(firstRect.size, const Size.square(7.5));
     expect(secondRect.size, const Size.square(8));
+  });
+
+  testWidgets('reduced motion removes the page indicator animation', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_onboardingHarness(disableAnimations: true));
+
+    final dots = tester.widgetList<AnimatedContainer>(
+      find.descendant(
+        of: find.byKey(const ValueKey('onboarding-page-indicator')),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+
+    expect(dots, hasLength(2));
+    expect(dots.every((dot) => dot.duration == Duration.zero), isTrue);
   });
 
   testWidgets('smaller phone remains scrollable and overflow-free', (
@@ -449,6 +494,7 @@ Widget _onboardingHarness({
   VoidCallback? onGetStarted,
   TextScaler textScaler = TextScaler.noScaling,
   EdgeInsets systemPadding = EdgeInsets.zero,
+  bool disableAnimations = false,
 }) {
   return MaterialApp(
     theme: AppTheme.dark,
@@ -457,6 +503,7 @@ Widget _onboardingHarness({
         padding: systemPadding,
         viewPadding: systemPadding,
         textScaler: textScaler,
+        disableAnimations: disableAnimations,
       ),
       child: OnboardingScreen(
         onSignIn: onSignIn ?? () {},
@@ -503,7 +550,12 @@ Future<void> _swipeToBenefits(
     await tester.pump();
   }
   await tester.drag(carouselFinder, const Offset(-320, 0));
-  await tester.pumpAndSettle();
+  await _pumpPageTransition(tester);
+}
+
+Future<void> _pumpPageTransition(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 500));
+  await tester.pump(const Duration(milliseconds: 200));
 }
 
 Rect _rectFor(WidgetTester tester, String key) {

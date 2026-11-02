@@ -1,0 +1,17 @@
+﻿{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "TOBY TV Web",
+      "request": "launch",
+      "type": "dart",
+      "program": "${workspaceFolder}/apps/mobile/lib/main.dart",
+      "cwd": "${workspaceFolder}/apps/mobile",
+      "deviceId": "chrome",
+      "toolArgs": [
+        "--web-port=5000",
+        "--dart-define=API_BASE_URL=http://localhost:3000/api/v1/"
+      ]
+    }
+  ]
+}

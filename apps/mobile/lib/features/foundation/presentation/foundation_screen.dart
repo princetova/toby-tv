@@ -1,14 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
-import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
 import '../../auth/domain/auth_models.dart';
+import '../../discovery/application/discovery_controller.dart';
 import '../../profile/application/viewing_profile_controller.dart';
+import '../../profile/application/profile_artwork_snapshot_store.dart';
 import '../../profile/presentation/profile_app_shell.dart';
 import '../../profile/presentation/profile_entry_screen.dart';
-import '../../profile/presentation/profile_loading_screen.dart';
 
 class FoundationScreen extends ConsumerStatefulWidget {
   const FoundationScreen({
@@ -26,18 +29,44 @@ class FoundationScreen extends ConsumerStatefulWidget {
 
 class _FoundationScreenState extends ConsumerState<FoundationScreen> {
   var _selected = false;
-  var _transitioning = false;
 
-  Future<void> _selectProfile() async {
-    if (_transitioning) return;
-    setState(() => _transitioning = true);
-    await Future<void>.delayed(const Duration(milliseconds: 650));
-    if (mounted) {
-      setState(() {
-        _selected = true;
-        _transitioning = false;
-      });
+  @override
+  void didUpdateWidget(covariant FoundationScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.id != widget.user.id) {
+      // Never carry a previous account's profile selection into a new owner.
+      _selected = false;
     }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Load the durable poster snapshot while the profile/session state is
+    // resolving. It is intentionally not awaited and never blocks splash or
+    // authentication, but makes returning Profile Entry launches immediate.
+    unawaited(ref.read(profileArtworkSnapshotProvider.future));
+    // Warm the independent Home cache in the background. This neither drives
+    // Profile Entry artwork nor delays selection; it simply lets the direct
+    // shell handoff reuse one already-active Home request.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(ref.read(homeDiscoveryProvider.notifier).refreshQuietly());
+    });
+  }
+
+  void _selectProfile() {
+    if (_selected) return;
+
+    // Profile Entry has its own narrow movie-artwork contract. Home retains
+    // its already-warmed cache through the direct shell handoff.
+    ref.invalidate(myListControllerProvider);
+    ref.invalidate(myListMembershipProvider);
+
+    // The active ViewingProfile is already resolved at this point. Move
+    // straight to the shell; Home's durable cache can render independently
+    // instead of being hidden behind a fabricated profile-loading page.
+    setState(() => _selected = true);
   }
 
   @override
@@ -45,20 +74,40 @@ class _FoundationScreenState extends ConsumerState<FoundationScreen> {
     final profile = ref.watch(viewingProfileControllerProvider);
     return profile.when(
       loading: () =>
-          const ProfileLoadingScreen(message: 'Preparing your profile'),
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (error, _) => _ProfileFailure(
         onRetry: () =>
             ref.read(viewingProfileControllerProvider.notifier).retry(),
+        onSignOut: widget.onSignOut,
       ),
       data: (value) {
-        if (_transitioning) return ProfileLoadingScreen(profile: value);
-        if (!_selected) {
-          return ProfileEntryScreen(profile: value, onSelected: _selectProfile);
-        }
-        return ProfileAppShell(
-          user: widget.user,
-          profile: value,
-          onSignOut: widget.onSignOut,
+        final reducedMotion = MediaQuery.disableAnimationsOf(context);
+        final child = !_selected
+            ? ProfileEntryScreen(
+                key: const ValueKey('profile-entry-transition'),
+                profile: value,
+                onSelected: _selectProfile,
+              )
+            : ProfileAppShell(
+                key: const ValueKey('profile-app-shell-transition'),
+                user: widget.user,
+                profile: value,
+                onSignOut: widget.onSignOut,
+              );
+        return AnimatedSwitcher(
+          duration: reducedMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 150),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.985, end: 1).animate(animation),
+              child: child,
+            ),
+          ),
+          child: child,
         );
       },
     );
@@ -66,14 +115,14 @@ class _FoundationScreenState extends ConsumerState<FoundationScreen> {
 }
 
 class _ProfileFailure extends StatelessWidget {
-  const _ProfileFailure({required this.onRetry});
+  const _ProfileFailure({required this.onRetry, required this.onSignOut});
 
   final Future<void> Function() onRetry;
+  final VoidCallback onSignOut;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -83,10 +132,10 @@ class _ProfileFailure extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.cloud_off_rounded,
                     size: 64,
-                    color: AppColors.muted,
+                    color: context.tobyColors.secondaryText,
                   ),
                   const SizedBox(height: AppSpacing.large),
                   Text(
@@ -95,9 +144,9 @@ class _ProfileFailure extends StatelessWidget {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: AppSpacing.small),
-                  const Text(
+                  Text(
                     'Check your connection and try again.',
-                    style: TextStyle(color: AppColors.muted),
+                    style: TextStyle(color: context.tobyColors.secondaryText),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: AppSpacing.large),
@@ -105,6 +154,11 @@ class _ProfileFailure extends StatelessWidget {
                     label: 'Retry',
                     fullWidth: true,
                     onPressed: () => onRetry(),
+                  ),
+                  const SizedBox(height: AppSpacing.small),
+                  TextButton(
+                    onPressed: onSignOut,
+                    child: const Text('Sign Out'),
                   ),
                 ],
               ),

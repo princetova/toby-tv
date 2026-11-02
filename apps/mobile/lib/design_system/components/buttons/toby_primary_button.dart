@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../tokens/app_colors.dart';
 import '../../tokens/app_radius.dart';
 import '../../tokens/app_spacing.dart';
 import '../../typography/app_text_styles.dart';
@@ -34,6 +33,7 @@ class TobyPrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
       enabled: _canPress,
@@ -72,17 +72,20 @@ class TobyPrimaryButton extends StatelessWidget {
                   : null,
               backgroundColor: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.disabled)) {
-                  return AppColors.brandBlue.withValues(alpha: 0.42);
+                  return scheme.primary.withValues(alpha: 0.42);
                 }
                 if (states.contains(WidgetState.pressed)) {
-                  return const Color(0xFF034E8F);
+                  return Color.alphaBlend(
+                    Colors.black.withValues(alpha: 0.16),
+                    scheme.primary,
+                  );
                 }
-                return AppColors.brandBlue;
+                return scheme.primary;
               }),
-              foregroundColor: const WidgetStatePropertyAll(Colors.white),
+              foregroundColor: WidgetStatePropertyAll(scheme.onPrimary),
               overlayColor: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.focused)) {
-                  return Colors.white.withValues(alpha: 0.12);
+                  return scheme.onPrimary.withValues(alpha: 0.12);
                 }
                 if (states.contains(WidgetState.pressed)) {
                   return Colors.black.withValues(alpha: 0.16);
@@ -91,7 +94,7 @@ class TobyPrimaryButton extends StatelessWidget {
               }),
               side: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.focused)) {
-                  return const BorderSide(color: Colors.white, width: 1.5);
+                  return BorderSide(color: scheme.onPrimary, width: 1.5);
                 }
                 return _isFlat
                     ? BorderSide.none
@@ -99,10 +102,10 @@ class TobyPrimaryButton extends StatelessWidget {
               }),
             ),
             child: isLoading
-                ? const SizedBox.square(
+                ? SizedBox.square(
                     dimension: 22,
                     child: CircularProgressIndicator(
-                      color: Colors.white,
+                      color: scheme.onPrimary,
                       strokeWidth: 2.4,
                     ),
                   )

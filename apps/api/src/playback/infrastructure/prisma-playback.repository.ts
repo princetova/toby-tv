@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { viewerTitleVisibility } from '../../catalogue/infrastructure/catalogue-visibility.js';
+import {
+  viewerEpisodeVisibility,
+  viewerTitleVisibility,
+} from '../../catalogue/infrastructure/catalogue-visibility.js';
 import type {
   FindPlayableContentInput,
   PlayableContent,
@@ -56,12 +59,43 @@ export class PrismaPlaybackRepository implements PlaybackRepository {
       select: { id: true, protectedPlaybackRef: true },
     });
     if (!title?.protectedPlaybackRef) return null;
+    const mediaAsset = await this.prisma.mediaIngestionJob.findFirst({
+      where: {
+        titleId: title.id,
+        state: 'READY',
+        muxAssetId: { not: null },
+        protectedPlaybackRef: title.protectedPlaybackRef,
+      },
+      orderBy: [{ readyAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        captionTracks: {
+          where: { status: 'READY' },
+          orderBy: [{ languageCode: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            languageCode: true,
+            displayLabel: true,
+          },
+        },
+      },
+    });
+    if (!mediaAsset) return null;
+    const mediaAssetId = mediaAsset.id;
     return {
       profileId,
       titleId: title.id,
       episodeId: null,
       provider: 'MUX',
       protectedPlaybackId: title.protectedPlaybackRef,
+      mediaAssetId,
+      subtitleTracks:
+        mediaAsset?.captionTracks.map((track) => ({
+          id: track.id,
+          mediaAssetId,
+          languageCode: track.languageCode,
+          displayLabel: track.displayLabel,
+        })) ?? [],
     };
   }
 
@@ -74,29 +108,53 @@ export class PrismaPlaybackRepository implements PlaybackRepository {
         id: input.episodeId!,
         playbackProvider: 'MUX',
         protectedPlaybackRef: { not: null },
-        AND: [publicationWindow(input.now)],
-        season: {
-          AND: [publicationWindow(input.now)],
-          seriesId: input.titleId,
-          series: {
-            kind: 'SERIES',
-            AND: [viewerTitleVisibility(input.now)],
-          },
-        },
+        AND: [viewerEpisodeVisibility(input.now, input.titleId)],
       },
       select: {
         id: true,
         protectedPlaybackRef: true,
         season: { select: { seriesId: true } },
+        mediaIngestionJobs: {
+          where: {
+            state: 'READY',
+            muxAssetId: { not: null },
+            protectedPlaybackRef: { not: null },
+          },
+          orderBy: [{ readyAt: 'desc' }, { id: 'desc' }],
+          select: {
+            id: true,
+            protectedPlaybackRef: true,
+            captionTracks: {
+              where: { status: 'READY' },
+              orderBy: [{ languageCode: 'asc' }, { id: 'asc' }],
+              select: {
+                id: true,
+                languageCode: true,
+                displayLabel: true,
+              },
+            },
+          },
+        },
       },
     });
     if (!episode?.protectedPlaybackRef) return null;
+    const mediaAsset = episode.mediaIngestionJobs.find(
+      (job) => job.protectedPlaybackRef === episode.protectedPlaybackRef,
+    );
+    if (!mediaAsset) return null;
     return {
       profileId,
       titleId: episode.season.seriesId,
       episodeId: episode.id,
       provider: 'MUX',
       protectedPlaybackId: episode.protectedPlaybackRef,
+      mediaAssetId: mediaAsset.id,
+      subtitleTracks: mediaAsset.captionTracks.map((track) => ({
+        id: track.id,
+        mediaAssetId: mediaAsset.id,
+        languageCode: track.languageCode,
+        displayLabel: track.displayLabel,
+      })),
     };
   }
 }

@@ -52,6 +52,15 @@ export interface HomeDiscovery {
   readonly rails: readonly DiscoveryRail[];
 }
 
+/**
+ * The deliberately narrow, viewer-safe source for Profile Entry artwork.
+ * It is ordered by the catalogue publication event rather than by a Home rail
+ * or client-side cache position.
+ */
+export interface ProfileEntryMovie extends CatalogueSummary {
+  readonly publishedAt: Date;
+}
+
 export interface SearchInput {
   readonly query: string;
   readonly kind?: CatalogueKind;

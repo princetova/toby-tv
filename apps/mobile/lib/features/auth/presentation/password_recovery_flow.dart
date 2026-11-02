@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../design_system/components/buttons/toby_primary_button.dart';
 import '../../../design_system/tokens/app_colors.dart';
 import '../../../design_system/tokens/app_spacing.dart';
@@ -33,6 +34,7 @@ class _PasswordRecoveryFlowState extends ConsumerState<PasswordRecoveryFlow> {
   }
 
   Future<void> _sendResetEmail() async {
+    if (_loading) return;
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _loading = true);
@@ -65,9 +67,13 @@ class _PasswordRecoveryFlowState extends ConsumerState<PasswordRecoveryFlow> {
               semanticLabel: 'Password reset email sent',
             ),
             const SizedBox(height: AppSpacing.large),
-            const Text(
+            Text(
               'If an account exists for that address, Firebase has sent password-reset instructions.',
-              style: TextStyle(color: Colors.white, fontSize: 16, height: 1.45),
+              style: TextStyle(
+                color: context.tobyColors.primaryText,
+                fontSize: 16,
+                height: 1.45,
+              ),
             ),
             const SizedBox(height: AppSpacing.large),
             TobyPrimaryButton(
@@ -108,7 +114,7 @@ class _PasswordRecoveryFlowState extends ConsumerState<PasswordRecoveryFlow> {
             ),
             const SizedBox(height: AppSpacing.medium),
             TobyPrimaryButton(
-              label: 'Send reset email',
+              label: _loading ? 'Sending reset email…' : 'Send reset email',
               fullWidth: true,
               treatment: TobyPrimaryButtonTreatment.flat,
               isLoading: _loading,
